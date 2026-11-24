@@ -27,9 +27,10 @@ The goal (Adam, 24 Nov): the harness gives Qwen enough that it does not *need* l
 | D (the old OpenCode baseline, same day, same provider) | Level 1 solved at move 41: 65 calls, median 219 and max 3,780 thinking tokens per call, 45k completion tokens, $0.14. |
 
 What went wrong:
-- With the picture, the lean harness starts cheap: replies 1–2 thought 139–1,683 tokens, against 14k by reply 2 in the smoke run, and no run fell into the number-puzzle reading.
-- But every FAIL comes when Qwen must explain the player's tile number, which changes with the floor under it (5 on dark, 6 on grey, 7 on white or target). It tries to write that hidden state into a board-to-board `step()`, guesses the goal, and simulates by hand.
-- The old harness never had to write a rule file. It played one move per call and thought little.
+- With the picture, the lean harness starts cheap: replies 1–2 thought 139–1,683 tokens, against 14k by reply 2 in the smoke run. None of A1–A3 fell into the number-puzzle reading; C1, the same code without the picture, did.
+- The FAILs of A1–A3 come when Qwen must explain the player's tile number, which changes with the floor under it (5 on dark, 6 on grey, 7 on white or target), or its first crate push. It tries to write that hidden state into a board-to-board `step()`, guesses the goal, and simulates by hand. C1's came from undo and the number-puzzle reading.
+- The old harness saw the same numbers and thought little at the same moments: 219–2,410 tokens in the calls after its first grey step, at most 3,780 around its first crate push. It wrote no script and no rule file, and kept the hidden floor in plain-prose notes ("House displays 5/6/7 = house + underlying tile").
+- So the likely cause is the demand to put the game into a rule file, not the encoding itself.
 
 So this bundle (the tools, the compact state, the reply format) does not yet make Qwen's thinking drop by itself. Stage 2 has not started.
 
@@ -48,8 +49,9 @@ Modality, level 1 only, 800 moves shown, at most 60 replies and 90 minutes per r
 | D1 | old OpenCode baseline | 1 | 41 | 65 calls | 219 / 2,063 / 3,780 | none (no such rule there; no call over 15k) | 45,064 | $0.1376 | level_target_reached |
 
 Notes on the table:
-- All 15k counts are the server's `reasoning_tokens`, not estimates. No run was cut early by the character counter: the failing replies had 2.3–3.2 characters per token, so they ran to the 23,000-token belt (or ended by themselves just over 15k).
-- Under the 4k cap every reply after the first was cut and answered by a thinking-off call (49 of 53 replies in B1, 18 of 19 in B2). No reply went over the cap.
+- All 15k counts are the server's `reasoning_tokens`, not estimates.
+- **The early cut never fired.** The failing replies had 2.3–3.2 characters per token, so none reached the 75,000-character cut: they ran to the 23,000-token belt, or ended by themselves just over 15k. So "do not pay for the rest" was met only by the belt; each FAIL reply cost $0.03–0.04. Across Stage 1, Chutes sent 0.34–0.47 thinking chunks per token. A chunk counter at about 7,100 chunks would never cut below 15k tokens and would cut number-heavy thinking earlier. Not built: it is Adam's call.
+- Under the 4k cap nearly every reply was cut and answered by a thinking-off call: 49 of 53 replies in B1, 18 of 19 in B2. Arm B therefore measured budget forcing on almost every reply, not a cap that rarely bites. No reply went over the cap.
 - Costs come from `calls/`, with OpenRouter's generation record for calls that had no usage.
 - Total: **$0.7980**, all from Chutes. Table and totals: `uv run python scripts/lean_stage1_report.py output/lean/stage1/*/` (also in `output/lean/stage1/report.json`).
 
@@ -82,10 +84,11 @@ Notes on the table:
   - *Trigger:* undo (ACTION7) seemed to move the player back and forth, which contradicted its model. No rule file yet, so the planner was idle.
   - *What the thinking did:* without the picture, Qwen read the board as a sliding number puzzle ("swapping the hole with a neighbor", a row-sorted goal, parity), the same reading as the smoke run. It then planned a full sort by hand, board by board, catching its own errors ("trace error… I wrote the wrong old value").
 
-The common thread:
-- In A1–A3 the long reply comes at the first move where the player's tile number depends on what it stands on, or where it pushes the crate.
+The common thread of A1–A3:
+- The long reply comes at the first move where the player's tile number depends on what it stands on, or where it pushes the crate.
 - A board-to-board rule cannot see what lies under the player. Qwen spends the reply designing around that hidden state, then guessing the goal, then tracing by hand.
-- It has no `won()` to plan with yet, because the prompt now asks for one only with evidence, so the planner cannot take over.
+- The planner cannot take over: A2 and A3 had no `won()` yet (the prompt now asks for one only with evidence), and A1's `won()` had just been refused by the check.
+- C1 is different: no picture, the number-puzzle reading, and undo.
 
 **The capped runs:**
 - **B1:**
@@ -100,8 +103,19 @@ The common thread:
 
 **The old baseline (D1):**
 - OpenCode on Chutes, today, same limits: one move per call, thinking per call median 219 and max 3,780.
-- Level 1 solved at move 41, with 45k completion tokens.
+- `reasoning_tokens` was present on all 65 calls.
+- Level 1 solved at move 41, with 45,064 completion tokens to the solve (of 45k+ in all; the run then wrote its report).
 - It is the first same-provider reference that solved anything (the 4 Nov run solved nothing in 327 moves).
+- At the moments where the lean runs failed it thought little:
+
+| D1 move | Event | Thinking of the next 3 calls |
+|---|---|---|
+| 15 | first step onto grey (6) | 219, 568, 424 |
+| 17 | onto grey again | 2,410, 2,193, 938 |
+| 34 | first crate push | 3,780, 311, 24 |
+| 41 | the winning push | 365, 757, 26 |
+
+- Its folder holds notes, `world_model.md` and a picture: no script, no rule file. The notes state the floor rule in prose: "House displays 5/6/7 = house+underlying tile"; it "may only move to a cell whose phase differs by <=1".
 
 **Commands** (run from this worktree; the launcher reads `OPENROUTER_API_KEY` from the environment or `.env`):
 
@@ -285,13 +299,13 @@ It also holds:
 - `test_correct_rules.py`: item 13.
 - `test_loop.py`: a full scripted run against the local game service, with the picture.
 
-Last run (24 Nov, own game service on 8100):
+Last run (24 Nov, at commit d99e42d, own game service on 8100):
 
 ```
 LEAN_TEST_BACKEND=http://127.0.0.1:8100 pytest frameworks/lean/tests tests/harnesses -p no:cacheprovider
-  164 passed in 65.99s
+  164 passed in 66.37s
 LEAN_TEST_BACKEND=http://127.0.0.1:8100 pytest tests/harnesses frameworks tests/workbench -p no:cacheprovider
-  464 passed, 1 warning, 7 subtests passed in 107.87s
+  464 passed, 1 warning, 7 subtests passed in 105.51s
 ```
 
 A scripted run also went through the real launcher in Docker with streaming and the picture: 1 level, 12 moves, `level_target_reached`.
@@ -300,8 +314,8 @@ A scripted run also went through the real launcher in Docker with streaming and 
 `output/lean/smoke-20261124-modality-uncapped-2`: no picture, 40 moves, cap off. Thinking per reply 1,018 → 13,932 → 10,172 → 17,739 → 23,920 → 34,711 → 54,401; 14 moves, no level, $0.20. It would have failed the 15k rule at reply 4. Over the same 14 moves, OpenCode thought at most 7.6k tokens on Chutes (4 Nov) and 11k on our vLLM (5 Nov).
 
 ### Known risks and open points
-- **The hidden floor under the player** is what every Stage 1 FAIL spent its thinking on. One sentence telling the model that the same object shows a different number on a different floor (decision point 15) is Adam's call. It is the cheapest test of whether this is the cause.
-- **The rule-file format** asks a small model for code that can carry hidden state. The old harness, which asks for no rule file, solved level 1 with little thinking.
+- **The rule-file format** asks a small model for code that can carry hidden state (the floor under the player). That is what A1–A3 spent their failing replies on. The old harness asked for no rule file, kept the same fact in prose notes, and solved level 1 with little thinking.
+- **The hidden floor under the player:** one sentence telling the model that the same object shows a different number on a different floor (decision point 15) is Adam's call. D1 found it alone, in notes, so the sentence may matter less than the rule-file demand.
 - **"No goal yet: the planner is idle"**: the prompt now asks for `won()` only with evidence, so in the failing replies the planner could not take over the search.
 - **Rule files that crash** (B1, B2) leave the planner without a plan. A failing `step()` gives error lines, and a capped model did not recover.
 - **A wording glitch seen in B1:** with errors but no contradictions, the check reads "0 of the 19 moves your rules predict contradict them. Earliest:" followed by the errors. Not changed during Stage 1, to keep all runs on the same code.
@@ -316,7 +330,13 @@ A scripted run also went through the real launcher in Docker with streaming and 
 - `scripts/lean_cap_probe.py`, `scripts/lean_stream_probe.py`, `scripts/lean_stage1_report.py`.
 
 ## Next
-Stage 2 waits; it is not started. The evidence points at one question to settle before any whole-game run: is it the hidden floor under the player that makes Qwen think long in this harness? Possible next steps, each a separate decision for Adam:
-1. Decision point 15: one sentence in the prompt saying that the same object can show a different number on a different floor. Then rerun arm A (3 runs, about $0.25).
-2. Read `fail/thinking.txt` of A1–A3 and C1 with a stronger reader, labelled with the audit's codebook.
-3. Give the rule file a way to keep hidden state across moves, or take the rule file out of the critical path, as the old harness does. Both are larger changes.
+Stage 2 waits; it is not started. The evidence points at one question to settle before any whole-game run: does the demand to put the game into a rule file make Qwen think long in this harness? D1, with the same tile numbers and no rule file, did not. Possible next steps, each a separate decision for Adam:
+1. Take the rule file off the critical path:
+   - let the model play and keep prose notes first, with the planner and checker used only once it writes `step()`;
+   - or let `step()` keep hidden state across moves.
+   Then rerun arm A (3 runs, about $0.25).
+2. Decision point 15: one sentence in the prompt saying that the same object can show a different number on a different floor. Cheap, but D1 suggests it matters less.
+3. Read `fail/thinking.txt` of A1–A3 and C1 with a stronger reader, labelled with the audit's codebook.
+4. A chunk counter (about 7,100 chunks) for an earlier 15k cut on Chutes.
+
+The Stage 1 outputs (`output/lean/stage1/`, including every `fail/`) are gitignored and exist only in this worktree. The FAIL readings above rest on them.
