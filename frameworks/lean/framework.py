@@ -28,6 +28,7 @@ def entry(spec: dict, resume: bool, results: Path, parent: Path) -> list[str]:
             "--thinking-cap", options["thinking_cap"], "--cap-method", options["cap_method"],
             "--plan-states", str(options["plan_states"]), "--plan-seconds", str(options["plan_seconds"]),
             "--recent", str(options["recent"]), "--keep-thinking", str(options["keep_thinking"]),
+            "--thinking-fail-limit", str(options["thinking_fail_limit"]),
             "--output-dir", str(results)]
     if options["max_replies"]:
         argv += ["--max-replies", str(options["max_replies"])]
@@ -36,6 +37,8 @@ def entry(spec: dict, resume: bool, results: Path, parent: Path) -> list[str]:
     argv += [f"--no-{name}" for name in SWITCHES if options[f"no_{name}"]]
     if options["autoplay"]:
         argv.append("--autoplay")
+    if options["no_picture"]:
+        argv.append("--no-picture")
     return argv + level_argv(options)
 
 
@@ -60,6 +63,8 @@ def variant(options: dict) -> str:
     off = [name for name in SWITCHES if options.get(f"no_{name}")]
     if off:
         label += " · without " + ", ".join(off)
+    if options.get("no_picture"):
+        label += " · no picture"
     if options.get("autoplay"):
         label += " · autoplay"
     if options.get("keep_thinking"):
@@ -88,6 +93,9 @@ LEAN = Framework(
         Option("cap_method", "str", "auto", "how a 4k/1k cap is enforced: server (vLLM thinking_token_budget, "
                "OpenRouter reasoning.max_tokens), forcing (budget forcing), auto (server on vLLM, forcing on "
                "OpenRouter)", choices=("auto", "server", "forcing")),
+        Option("thinking_fail_limit", "int", 15_000, "a reply that thinks more than this many tokens ends the run "
+               "as a FAIL (thinking_over_15k); 0 = off", minimum=0, maximum=200_000),
+        Option("no_picture", "bool", False, "do not send the board picture (frame.png) with each call"),
         Option("no_changes", "bool", False, "switch off the change report (only the actions are listed)"),
         Option("no_checker", "bool", False, "switch off the rule checker"),
         Option("no_planner", "bool", False, "switch off the planner"),

@@ -1,14 +1,23 @@
-"""The lean harness session against the fake model server: request fields per cap, budget forcing,
-the pinned-provider check, and recording (calls/, raw/, events)."""
+"""The lean harness session against the fake model server (streamed): request fields per cap, the 15k
+thinking limit, the wall deadline, the picture, budget forcing, the pinned-provider check, and recording
+(calls/, raw/, events)."""
 from __future__ import annotations
 
+import base64
 import json
+import time
 
 import pytest
 
+from frameworks.lean import prompt
+from frameworks.lean.player import LeanPlayer
 from frameworks.lean.tests.fake_model import FakeModel
+from frameworks.lean.tests.test_recorded import RecordedServer, load
 from harnesses.base import HarnessError
-from harnesses.lean import ChatClient, LeanSession, ProviderError
+from harnesses.lean import ChatClient, LeanSession, ProviderError, WrongProvider
+
+# A valid 1x1 PNG.
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
 
 
 @pytest.fixture
@@ -20,13 +29,20 @@ def fake(monkeypatch):
     model.stop()
 
 
-def session(tmp_path, cap="unlimited", method="auto"):
+def session(tmp_path, cap="unlimited", method="auto", limit=15_000, deadline=None):
     new = LeanSession()
-    new.thinking_cap, new.cap_method, new.driver = cap, method, "lean"
+    new.thinking_cap, new.cap_method, new.driver, new.thinking_fail_limit = cap, method, "lean", limit
+    new.deadline = deadline
     return new.start(tmp_path / "work", "SYSTEM", "vast/fake", "xhigh", "player", tmp_path / "out")
 
 
-def test_unlimited_sends_no_budget_and_records(fake, tmp_path):
+def player_for(lean, tmp_path, **tools) -> LeanPlayer:
+    """A player on recorded Modality moves (the first recorded action is ACTION1)."""
+    return LeanPlayer(RecordedServer(load("modality-0001-first60.jsonl")), lean, prompt.Tools(**tools), tmp_path / "work",
+                      tmp_path / "out", max_replies=1)
+
+
+def test_unlimited_streams_with_the_belt_and_records(fake, tmp_path):
     fake.replies = [{"thinking": "let me look", "text": "<act>ACTION1</act>", "reasoning_tokens": 120}]
     lean = session(tmp_path)
     result = lean.turn("STATE")
@@ -34,20 +50,144 @@ def test_unlimited_sends_no_budget_and_records(fake, tmp_path):
     body = fake.requests[0]
     assert body["messages"] == [{"role": "system", "content": "SYSTEM"}, {"role": "user", "content": "STATE"}]
     assert body["chat_template_kwargs"] == {"enable_thinking": True, "reasoning_effort": "xhigh"}
-    assert "thinking_token_budget" not in body and body["max_tokens"] == 64_000
+    assert body["stream"] is True and body["stream_options"] == {"include_usage": True}
+    assert "thinking_token_budget" not in body and body["max_tokens"] == 23_000  # 15k limit + 8k answer
     assert body["temperature"] == 1.0 and body["top_k"] == 20
     assert result.text == "<act>ACTION1</act>" and result.usage["reasoning"] == 120
-    assert lean.replies[0]["thinking_tokens"] == 120 and lean.replies[0]["calls"] == 1
+    record = lean.replies[0]
+    assert record["thinking_tokens"] == 120 and not record["estimated"] and record["thinking_chunks"] == 120
+    assert record["calls"] == 1 and not record.get("thinking_fail")
     out = tmp_path / "out"
-    assert json.loads((out / "calls" / "0001.json").read_text(encoding="utf-8"))["request"]["max_tokens"] == 64_000
+    assert json.loads((out / "calls" / "0001.json").read_text(encoding="utf-8"))["request"]["max_tokens"] == 23_000
     assert (out / "raw" / "turn-1.jsonl").is_file()
     kinds = [json.loads(line)["type"] for line in (out / "agent_events.jsonl").read_text(encoding="utf-8").splitlines()]
     assert kinds == ["reasoning", "message", "usage", "turn_end"]
-    assert json.loads((out / "session.json").read_text(encoding="utf-8"))["thinking_cap"] == "unlimited"
+    manifest = json.loads((out / "session.json").read_text(encoding="utf-8"))
+    assert manifest["thinking_cap"] == "unlimited" and manifest["thinking_fail_limit"] == 15_000
 
 
+def test_limit_off_keeps_the_old_output_limit(fake, tmp_path):
+    fake.replies = [{"thinking": "a", "text": "<act>ACTION1</act>", "reasoning_tokens": 1}]
+    lean = session(tmp_path, limit=0)
+    lean.turn("STATE")
+    lean.close()
+    assert fake.requests[0]["max_tokens"] == 64_000
+
+
+# -- item 1: the 15k thinking limit ------------------------------------------------------
+def test_20k_thinking_is_cut_early_and_ends_the_run_as_a_fail(fake, tmp_path):
+    fake.replies = [{"thinking": "step " * 20_000, "text": "<act>ACTION3</act>", "reasoning_tokens": 20_000,
+                     "pause": 0.001}]
+    lean = session(tmp_path)
+    player = player_for(lean, tmp_path)
+    reason = player.run()
+    closed = time.monotonic()
+    lean.close()
+    assert reason == "thinking_over_15k"
+    assert player.server.actions == []  # no move played after it
+    stream = fake.streams[0]
+    for _ in range(40):  # the server notices the hang-up at its next write
+        if stream["hung_up"] is not None:
+            break
+        time.sleep(0.05)
+    assert stream["hung_up"] is not None and stream["hung_up"] - closed < 2
+    assert stream["sent"] < stream["planned"] == 20_000
+    record = lean.replies[0]
+    assert record["thinking_fail"] and record["cut"] == "thinking_limit" and record["estimated"]
+    assert record["thinking_tokens"] == 15_001
+    out = tmp_path / "out"
+    for name in ("prompt.md", "thinking.txt", "why.md"):
+        assert (out / "fail" / name).is_file()
+    thinking = (out / "fail" / "thinking.txt").read_text(encoding="utf-8")
+    assert len(thinking) == record["thinking_chars"] > 16_000  # all of it, not the 16,000-character event text
+    assert "# State message (reply 1)" in (out / "fail" / "prompt.md").read_text(encoding="utf-8")
+    why = (out / "fail" / "why.md").read_text(encoding="utf-8")
+    assert "no model was called" in why and "| Section | Characters | About tokens |" in why
+    assert "Most repeated 6-word phrases" in why and "First paragraph" in why
+    assert player.fail["reply"] == 1 and player.fail["thinking_tokens"] == 15_001 and player.fail["estimated"]
+    rows = [json.loads(line) for line in (out / "replies.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert rows[-1]["error"] == "thinking_over_15k" and rows[-1]["played"] == 0
+    # the recorder saved the cut call
+    assert (out / "calls" / "0001.json").is_file()
+
+
+def test_14k_thinking_is_not_a_fail(fake, tmp_path):
+    fake.replies = [{"thinking": "step " * 14_000, "text": "<act>ACTION1</act>", "reasoning_tokens": 14_000, "pause": 0}]
+    lean = session(tmp_path)
+    player = player_for(lean, tmp_path)
+    reason = player.run()
+    lean.close()
+    assert reason == "reply_budget_exhausted" and player.server.actions == ["ACTION1"]
+    assert not lean.replies[0].get("thinking_fail") and lean.replies[0]["thinking_tokens"] == 14_000
+
+
+def test_a_finished_reply_over_the_limit_by_the_server_count_fails(fake, tmp_path):
+    fake.replies = [{"thinking": "short thinking", "chunks": 100, "text": "<act>ACTION3</act>", "reasoning_tokens": 15_001}]
+    lean = session(tmp_path)
+    player = player_for(lean, tmp_path)
+    assert player.run() == "thinking_over_15k"
+    lean.close()
+    record = lean.replies[0]
+    assert record["thinking_tokens"] == 15_001 and not record["estimated"] and not record.get("cut")
+    assert player.server.actions == []
+
+
+def test_the_wall_deadline_holds_inside_a_reply(fake, tmp_path):
+    fake.replies = [{"thinking": "slow " * 5_000, "text": "<act>ACTION3</act>", "reasoning_tokens": 5_000, "pause": 0.05}]
+    lean = session(tmp_path, deadline=time.monotonic() + 0.5)
+    player = player_for(lean, tmp_path)
+    started = time.monotonic()
+    reason = player.run()
+    lean.close()
+    assert reason == "wall_budget_exhausted" and time.monotonic() - started < 5
+    assert player.server.actions == []
+    rows = [json.loads(line) for line in (tmp_path / "out" / "replies.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert "wall-clock limit passed during the reply" in rows[-1]["error"]
+    assert rows[-1]["stops"] and "nothing was played" in rows[-1]["stops"][0]
+
+
+# -- item 2: the picture -----------------------------------------------------------------
+def test_the_picture_is_sent_as_one_image_part_and_saved_as_a_file(fake, tmp_path):
+    picture = tmp_path / "frame.png"
+    picture.write_bytes(PNG)
+    fake.replies = [{"thinking": "I see it", "text": "<act>ACTION1</act>", "reasoning_tokens": 3}]
+    lean = session(tmp_path)
+    lean.turn("STATE", [picture])
+    lean.close()
+    content = fake.requests[0]["messages"][1]["content"]
+    assert content[0] == {"type": "text", "text": "STATE"}
+    assert len(content) == 2 and content[1]["type"] == "image_url"
+    assert content[1]["image_url"]["url"].startswith("data:image/png;base64,")
+    saved = json.loads((tmp_path / "out" / "calls" / "0001.json").read_text(encoding="utf-8"))
+    assert saved["request"]["messages"][1]["content"][1]["image_url"]["url"] == "[image saved as 0001-image-1.png]"
+    assert (tmp_path / "out" / "calls" / "0001-image-1.png").read_bytes() == PNG
+    assert lean.replies[0]["picture"] is True
+
+
+def test_the_player_sends_frame_png_unless_switched_off(fake, tmp_path):
+    fake.replies = [{"thinking": "a", "text": "<act>ACTION3</act>", "reasoning_tokens": 1}]
+    (tmp_path / "work").mkdir()
+    (tmp_path / "work" / "frame.png").write_bytes(PNG)
+    lean = session(tmp_path)
+    player_for(lean, tmp_path).run()
+    lean.close()
+    assert isinstance(fake.requests[0]["messages"][1]["content"], list)
+    lean = session(tmp_path / "b")
+    player = LeanPlayer(RecordedServer(load("modality-0001-first60.jsonl")), lean, prompt.Tools(picture=False),
+                        tmp_path / "work", tmp_path / "b" / "out", max_replies=1)
+    player.run()
+    lean.close()
+    assert isinstance(fake.requests[1]["messages"][1]["content"], str)  # --no-picture: the plain text message
+
+
+def test_picture_sentence_only_when_on():
+    assert "A picture of the current board is attached" in prompt.system_prompt(prompt.Tools())
+    assert "picture" not in prompt.system_prompt(prompt.Tools(picture=False))
+
+
+# -- caps ----------------------------------------------------------------------------------
 def test_server_cap_on_vllm(fake, tmp_path):
-    fake.replies = [{"thinking": "short", "text": "<act>ACTION2</act>", "reasoning_tokens": 3900}]
+    fake.replies = [{"thinking": "short", "text": "<act>ACTION2</act>", "reasoning_tokens": 3900, "pause": 0}]
     lean = session(tmp_path, "4k")
     lean.turn("STATE")
     lean.close()
@@ -57,7 +197,7 @@ def test_server_cap_on_vllm(fake, tmp_path):
 
 
 def test_server_cap_violation_is_recorded(fake, tmp_path):
-    fake.replies = [{"thinking": "long", "text": "<act>ACTION2</act>", "reasoning_tokens": 9000}]
+    fake.replies = [{"thinking": "long", "text": "<act>ACTION2</act>", "reasoning_tokens": 9000, "pause": 0}]
     lean = session(tmp_path, "4k", "server")
     lean.turn("STATE")
     lean.close()
@@ -72,12 +212,13 @@ def test_budget_forcing_cuts_and_answers_with_thinking_off(fake, tmp_path):
     lean.close()
     first, second = fake.requests
     assert first["max_tokens"] == 1000 and "thinking_token_budget" not in first
-    assert second["chat_template_kwargs"]["enable_thinking"] is False
+    assert second["chat_template_kwargs"]["enable_thinking"] is False and second["max_tokens"] == 8000
     assert "cut at the limit of 1000 thinking tokens" in second["messages"][1]["content"]
     assert "searching searching" in second["messages"][1]["content"]
     assert result.text == "<act>ACTION3</act>"
     record = lean.replies[0]
     assert record["forced"] and record["calls"] == 2 and record["thinking_tokens"] == 1000 and not record["over_cap"]
+    assert not record["forced_answer_was_cut"]
 
 
 def test_thinking_off_and_forced_action_turn(fake, tmp_path):
@@ -126,6 +267,14 @@ def openrouter_session(tmp_path, fake, monkeypatch, cap):
     return new
 
 
+def test_openrouter_uncapped_has_the_belt(fake, tmp_path, monkeypatch):
+    fake.replies = [{"thinking": "a", "text": "<act>ACTION1</act>", "reasoning_tokens": 1, "provider": "Chutes"}]
+    lean = openrouter_session(tmp_path, fake, monkeypatch, "unlimited")
+    lean.turn("STATE")
+    lean.close()
+    assert fake.requests[0]["max_tokens"] == 23_000 and fake.requests[0]["reasoning"] == {"effort": "xhigh"}
+
+
 def test_openrouter_4k_auto_is_budget_forcing(fake, tmp_path, monkeypatch):
     fake.replies = [{"thinking": "x " * 100, "text": "", "finish": "length", "reasoning_tokens": 4000, "provider": "Chutes"},
                     {"text": "<act>ACTION1</act>", "reasoning_tokens": 0, "provider": "Chutes"}]
@@ -141,11 +290,6 @@ def test_openrouter_4k_auto_is_budget_forcing(fake, tmp_path, monkeypatch):
 
 
 def test_wrong_provider_stops_the_run_on_the_first_reply(fake, tmp_path, monkeypatch):
-    from frameworks.lean import prompt
-    from frameworks.lean.player import LeanPlayer
-    from frameworks.lean.tests.test_recorded import RecordedServer, load
-    from harnesses.lean import WrongProvider
-
     fake.replies = [{"text": "<act>ACTION3</act>", "provider": "SomeoneElse"}]
     lean = openrouter_session(tmp_path, fake, monkeypatch, "unlimited")
     player = LeanPlayer(RecordedServer(load("modality-0001-first60.jsonl")), lean, prompt.Tools(), tmp_path,

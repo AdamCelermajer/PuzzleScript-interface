@@ -1,31 +1,41 @@
-"""``lean`` harness: one model reply per turn, with a thinking cap the server enforces.
+"""``lean`` harness: one model reply per turn, streamed, with a 15k thinking limit and a thinking cap.
 
 Made for one model, Qwen 3.8-27B, and for the ``lean`` framework (frameworks/lean/), which builds
 the whole prompt itself on every turn: this session keeps no conversation. A turn sends the system
-prompt and one user message and returns one reply. Every call goes through the recorder
-(``calls/``), every reply is one line in ``raw/turn-<n>.jsonl`` and its thinking, text and usage
-are events, as in the other harnesses.
+prompt and one user message (plus the board picture when the caller passes one) and returns one
+reply. Every call goes through the recorder (``calls/``), every reply is one line in
+``raw/turn-<n>.jsonl`` (thinking at full length) and its thinking, text and usage are events.
 
 Providers: ``openrouter/<vendor>/<model>`` (key ``OPENROUTER_API_KEY``; ``--provider chutes`` pins
-one upstream with no fallbacks, and a reply from any other upstream stops the run) and
+one upstream with no fallbacks, and a reply from any other upstream stops the run at once) and
 ``vast/<served-name>``, any OpenAI-compatible vLLM server at ``VAST_LLM_BASE_URL``.
 
-The thinking cap (``thinking_cap``, set by the caller before ``start``):
+Every call is streamed. Three things can end it early, and each closes the connection so the rest
+is not paid for:
 
-- ``unlimited``: no cap (output limit ``OUTPUT_MAX``).
-- ``4k`` / ``1k``: at most 4,000 / 1,000 thinking tokens per reply. ``cap_method`` picks how:
-  ``server`` sends the cap with the request (vLLM: ``thinking_token_budget``; OpenRouter:
-  ``reasoning.max_tokens``) and leaves room for the answer; ``forcing`` (budget forcing) sets the
-  output limit to the cap itself, and when a reply is cut there, a second call with thinking off gets
-  the thinking so far as context and writes the answer; ``auto`` = ``server`` on vLLM, ``forcing``
-  on OpenRouter (``CAP_METHODS``, from the probe of 24 Nov 2026, scripts/lean_cap_probe.py). Every
-  reply records its thinking tokens and whether the cap held.
-- ``off``: thinking disabled (vLLM ``enable_thinking: false``; OpenRouter ``reasoning.enabled: false``).
+- **The 15k thinking limit** (``thinking_fail_limit``, default 15,000 tokens, 0 = off; Adam, 24 Nov):
+  a reply whose thinking passes it is a FAIL and the caller ends the run. While streaming, the
+  thinking is counted with ``fail_counter``: ``chunks`` (one thinking chunk = one token; the probe of
+  24 Nov found this exact on Chutes) or ``chars`` (cut only at ``FAIL_CHARS_PER_TOKEN`` characters per
+  token). A reply that ends by itself fails when the server's ``reasoning_tokens`` is over the limit.
+  The belt: ``max_tokens`` = limit + ``ANSWER_ROOM`` on every uncapped call, so no reply runs past
+  23,000 tokens even if the cut does not stop the upstream. The limit is never sent to the server
+  (that would make it a cap).
+- **The wall-clock deadline** (``deadline``, set by the caller): checked at every streamed line.
+- **A reply from an upstream other than the pinned one.**
+
+The thinking cap (``thinking_cap``) is separate from the limit: ``unlimited`` (no cap), ``4k`` /
+``1k`` (``cap_method``: ``server`` sends ``thinking_token_budget`` to vLLM or ``reasoning.max_tokens``
+to OpenRouter; ``forcing`` sets the output limit to the cap and, when a reply is cut there, a second
+call with thinking off gets what was written so far and writes the answer; ``auto`` = ``server`` on
+vLLM, ``forcing`` on OpenRouter, from the probe of 24 Nov, scripts/lean_cap_probe.py), ``off``
+(thinking disabled).
 
 The request code follows ``my_agent/providers/chat.py`` (Adam's agent loop), without its key bank.
 """
 from __future__ import annotations
 
+import base64
 import json
 import os
 import time
@@ -41,15 +51,20 @@ CAPS = {"unlimited": None, "4k": 4000, "1k": 1000, "off": 0}
 CAP_METHOD_CHOICES = ("auto", "server", "forcing")
 # What ``auto`` means per provider (see the module docstring and docs/board/2026-11-24-lean-harness.md).
 CAP_METHODS = {"vast": "server", "openrouter": "forcing"}
-OUTPUT_MAX = 64_000        # output limit with no cap (OpenCode's setting in the 5 Nov runs)
-ANSWER_ROOM = 8_000        # with a server cap: room for the answer on top of the thinking
-FORCED_ANSWER_MAX = 8_000  # the answer call after budget forcing (thinking off)
+FAIL_LIMIT = 15_000        # Adam's rule: a reply that thinks more than this ends the run as a FAIL
+FAIL_COUNTERS = ("chunks", "chars")
+FAIL_COUNTER = "chunks"    # set from the 24 Nov streaming probe (docs/board/2026-11-24-lean-harness.md)
+FAIL_CHARS_PER_TOKEN = 4.0  # the chars counter cuts only above this many characters per token
+OUTPUT_MAX = 64_000        # output limit when the 15k limit is off (OpenCode's setting in the old runs)
+ANSWER_ROOM = 8_000        # room for the answer on top of the thinking limit or a server cap
+FORCED_ANSWER_MAX = 8_000  # an answer written with thinking off (budget forcing, or the player's forced reply)
 # Thinking tokens may exceed the cap by this much before a reply counts as over it (the server
 # closes the thinking with a few tokens of its own).
 CAP_SLACK = 64
 # When a provider reports no reasoning-token count: characters per token of Qwen thinking
 # (2.1-3.0 in our runs, thinking-audit context/thinking-per-call.md).
 CHARS_PER_TOKEN = 2.4
+READ_TIMEOUT = 300         # seconds without a streamed line before a call counts as failed
 # Qwen 3.8's recommended sampling (model card): thinking mode, and non-thinking mode.
 SAMPLING_THINKING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}
 SAMPLING_PLAIN = {"temperature": 0.7, "top_p": 0.8, "top_k": 20}
@@ -57,6 +72,9 @@ EFFORT_SENT = {"max": "xhigh"}
 TRANSIENT = {408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529}
 FORCED_NOTE = ("\n\n[Your thinking for this reply so far, cut at the limit of {cap} thinking tokens:]\n{thinking}\n"
                "[End of your thinking. Do not think further: write your reply now, in the required format.]")
+FORCED_ANSWER_NOTE = ("\n\n[Your thinking for this reply was complete:]\n{thinking}\n[Your answer was cut at the "
+                      "output limit while you were writing it. What you had written:]\n{text}\n[Do not think "
+                      "further: write your whole reply again now, in the required format.]")
 
 
 class ProviderError(HarnessError):
@@ -67,11 +85,19 @@ class WrongProvider(ProviderError):
     """The reply came from another upstream than the pinned one: the run stops at once."""
 
 
+class _BeforeFirstChunk(Exception):
+    """The stream failed before any data arrived: the call may be retried."""
+
+
+def data_url(path: str | Path) -> str:
+    return "data:image/png;base64," + base64.b64encode(Path(path).read_bytes()).decode("ascii")
+
+
 class ChatClient:
-    """Chat completions, not streamed, with retries; checks the upstream when one is pinned."""
+    """Streamed chat completions; retries only failures before the first chunk; checks the pinned upstream."""
 
     def __init__(self, url: str, key: str, model: str, *, provider: str, pin: str = "",
-                 timeout: float = 900, attempts: int = 6) -> None:
+                 timeout: float = READ_TIMEOUT, attempts: int = 6) -> None:
         self.url, self.key, self.model, self.provider, self.pin = url, key, model, provider, pin
         self.timeout, self.attempts = timeout, attempts
 
@@ -102,46 +128,118 @@ class ChatClient:
                 body["provider"] = {"order": [self.pin], "allow_fallbacks": False}
         return body
 
-    def call(self, body: dict[str, Any]) -> dict[str, Any]:
-        """The reply as {text, thinking, finish, usage, provider, raw}."""
-        payload = json.dumps(body).encode("utf-8")
-        headers = {"Content-Type": "application/json"}
+    def call(self, body: dict[str, Any], *, cut_chunks: int | None = None, cut_chars: int | None = None,
+             deadline: float | None = None) -> dict[str, Any]:
+        """Stream one reply. Returns {text, thinking, finish, usage, provider, id, cut, chunks, chars}:
+        ``cut`` is "" (the reply ended by itself), "thinking_limit" or "deadline"; ``chunks`` and
+        ``chars`` count the thinking received."""
+        payload = json.dumps({**body, "stream": True, "stream_options": {"include_usage": True}}).encode("utf-8")
+        headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
         if self.key:
             headers["Authorization"] = f"Bearer {self.key}"
-        data: dict[str, Any] = {}
+        problem = ""
         for attempt in range(1, self.attempts + 1):
+            if deadline is not None and time.monotonic() >= deadline:
+                return {"text": "", "thinking": "", "finish": "", "usage": {}, "provider": "", "id": "",
+                        "cut": "deadline", "chunks": 0, "chars": 0}
             request = urllib.request.Request(self.url, data=payload, method="POST", headers=headers)
             try:
-                with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                    data = json.loads(response.read().decode("utf-8"))
-                if data.get("choices") and isinstance(data["choices"][0].get("message"), dict):
-                    break
-                problem = f"no message in reply: {json.dumps(data.get('error') or data)[:500]}"
+                response = urllib.request.urlopen(request, timeout=self.timeout)
             except urllib.error.HTTPError as exc:
                 problem = f"HTTP {exc.code}: {exc.read().decode('utf-8', errors='replace')[:1000]}"
                 if exc.code not in TRANSIENT:
                     raise ProviderError(problem) from None
-            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError, ValueError) as exc:
+            except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as exc:
                 problem = f"{type(exc).__name__}: {exc}"
+            else:
+                try:
+                    return self._read(response, cut_chunks, cut_chars, deadline)
+                except _BeforeFirstChunk as exc:
+                    problem = str(exc)
+                finally:
+                    response.close()  # also the early cut: closing the stream stops the upstream
             if attempt == self.attempts:
                 raise ProviderError(f"failed after {attempt} attempts: {problem}")
             time.sleep(min(60, 2 ** attempt))
-        upstream = str(data.get("provider") or "")
-        if self.pin and upstream.lower() != self.pin.lower():
-            raise WrongProvider(f"reply came from provider {upstream or '(none named)'!r}, not the pinned {self.pin!r}")
-        choice = data["choices"][0]
-        message = choice["message"]
-        usage = data.get("usage") or {}
-        return {"text": message.get("content") or "",
-                "thinking": message.get("reasoning") or message.get("reasoning_content") or "",
-                "finish": choice.get("finish_reason") or "", "usage": usage, "provider": upstream, "raw": data}
+        raise ProviderError("no attempt made")
+
+    def _read(self, response, cut_chunks: int | None, cut_chars: int | None, deadline: float | None) -> dict[str, Any]:
+        thinking: list[str] = []
+        text: list[str] = []
+        finish, provider, generation, cut = "", "", "", ""
+        usage: dict = {}
+        chunks = chars = 0
+        data_seen = False
+        while True:
+            if deadline is not None and time.monotonic() >= deadline:
+                cut = "deadline"
+                break
+            try:
+                raw = response.readline()
+            except (TimeoutError, ConnectionError, OSError) as exc:
+                if not data_seen:
+                    raise _BeforeFirstChunk(f"{type(exc).__name__}: {exc}") from None
+                raise ProviderError(f"the stream broke after {chunks} thinking chunks: {type(exc).__name__}: {exc}") from None
+            if not raw:
+                break
+            line = raw.decode("utf-8", errors="replace").strip()
+            if not line.startswith("data:"):
+                continue  # blank lines and comments (": OPENROUTER PROCESSING")
+            content = line[5:].strip()
+            if content == "[DONE]":
+                break
+            try:
+                event = json.loads(content)
+            except ValueError:
+                continue
+            if event.get("error"):
+                message = json.dumps(event["error"])[:500]
+                if not data_seen:
+                    raise _BeforeFirstChunk(f"error before the first chunk: {message}")
+                raise ProviderError(f"error in the stream: {message}")
+            data_seen = True
+            provider = str(event.get("provider") or provider)
+            generation = str(event.get("id") or generation)
+            if event.get("usage"):
+                usage = event["usage"]
+            if self.pin and provider and provider.lower() != self.pin.lower():
+                raise WrongProvider(f"reply came from provider {provider!r}, not the pinned {self.pin!r}")
+            for choice in event.get("choices") or []:
+                delta = choice.get("delta") or choice.get("message") or {}
+                piece = delta.get("reasoning") or delta.get("reasoning_content") or ""
+                if piece:
+                    thinking.append(piece)
+                    chunks += 1
+                    chars += len(piece)
+                if delta.get("content"):
+                    text.append(delta["content"])
+                finish = choice.get("finish_reason") or finish
+            if (cut_chunks and chunks > cut_chunks) or (cut_chars and chars > cut_chars):
+                cut = "thinking_limit"
+                break
+        if not data_seen and not cut:
+            raise _BeforeFirstChunk("the stream ended without data")
+        if self.pin and data_seen and not provider:
+            raise WrongProvider(f"reply named no provider, not the pinned {self.pin!r}")
+        return {"text": "".join(text), "thinking": "".join(thinking), "finish": finish, "usage": usage,
+                "provider": provider, "id": generation, "cut": cut, "chunks": chunks, "chars": chars}
 
 
-def thinking_tokens(reply: dict[str, Any]) -> tuple[int, bool]:
-    """(thinking tokens of one call, whether the count is an estimate from characters)."""
+def server_thinking(reply: dict[str, Any]) -> int | None:
+    """The server's thinking-token count of one call, or None when it gave none."""
     details = (reply.get("usage") or {}).get("completion_tokens_details") or {}
-    if details.get("reasoning_tokens") is not None:
-        return int(details["reasoning_tokens"]), False
+    value = details.get("reasoning_tokens")
+    return int(value) if value is not None else None
+
+
+def thinking_tokens(reply: dict[str, Any], counter: str = FAIL_COUNTER) -> tuple[int, bool]:
+    """(thinking tokens of one call, whether the count is an estimate). A cut call has no server count:
+    the estimate is the number of thinking chunks (``chunks``) or characters / ``CHARS_PER_TOKEN``."""
+    counted = server_thinking(reply)
+    if counted is not None and not reply.get("cut"):
+        return counted, False
+    if counter == "chunks" and reply.get("chunks") is not None:
+        return int(reply["chunks"]), True
     return round(len(reply.get("thinking") or "") / CHARS_PER_TOKEN), True
 
 
@@ -151,7 +249,10 @@ class LeanSession(CliSession):
     thinking_cap: str = "unlimited"  # set by the caller before start(): a key of CAPS
     cap_method: str = "auto"         # set by the caller before start(): one of CAP_METHOD_CHOICES
     temperature: float | None = None  # set by the caller before start(); None keeps Qwen's own
+    thinking_fail_limit: int = FAIL_LIMIT  # set by the caller before start(); 0 = off
+    fail_counter: str = FAIL_COUNTER  # set by the caller before start(): one of FAIL_COUNTERS
     driver: str = ""                  # set to "lean" by frameworks/lean/run.py; other frameworks cannot use it
+    deadline: float | None = None     # time.monotonic() at which every call stops (the run's wall limit)
 
     def prepare(self) -> None:
         if self.driver != "lean":
@@ -161,6 +262,8 @@ class LeanSession(CliSession):
             raise HarnessError(f"thinking_cap must be one of {', '.join(CAPS)}")
         if self.cap_method not in CAP_METHOD_CHOICES:
             raise HarnessError(f"cap_method must be one of {', '.join(CAP_METHOD_CHOICES)}")
+        if self.fail_counter not in FAIL_COUNTERS:
+            raise HarnessError(f"fail_counter must be one of {', '.join(FAIL_COUNTERS)}")
         if self.provider == "vast":
             endpoint = (os.environ.get("VAST_LLM_BASE_URL") or VAST_BASE_URL).rstrip("/")
             key = os.environ.get("VAST_LLM_API_KEY", "")
@@ -177,37 +280,65 @@ class LeanSession(CliSession):
         self.cap = CAPS[self.thinking_cap]
         self.method = (self.cap_method if self.cap_method != "auto" else CAP_METHODS[self.provider]) if self.cap else "none"
         self.session_id = f"lean-{self.private.name}"
-        self.replies: list[dict[str, Any]] = []  # one record per turn: thinking, calls, cap
+        self.replies: list[dict[str, Any]] = []  # one record per turn: thinking, calls, cap, limit
+        self.last_request: dict[str, Any] = {}   # the last turn as sent: system, user text, picture
+        self.last_thinking = ""                  # the last turn's thinking at full length
         self.manifest_extra = {"loop": "frameworks/lean (prompt rebuilt every turn; no conversation kept)",
-                               "api": "chat completions", "endpoint": endpoint, "thinking_cap": self.thinking_cap,
-                               "cap_method": self.method, "temperature": self.temperature,
+                               "api": "chat completions, streamed", "endpoint": endpoint,
+                               "thinking_cap": self.thinking_cap, "cap_method": self.method,
+                               "thinking_fail_limit": self.thinking_fail_limit, "fail_counter": self.fail_counter,
+                               "temperature": self.temperature,
                                "sampling": {"thinking": SAMPLING_THINKING, "plain": SAMPLING_PLAIN}}
+
+    @property
+    def belt(self) -> int:
+        """The output limit of an uncapped call."""
+        return self.thinking_fail_limit + ANSWER_ROOM if self.thinking_fail_limit else OUTPUT_MAX
 
     # -- one reply ---------------------------------------------------------------------
     def turn(self, instruction: str, images: Iterable[str | Path] = (), timeout: float | None = None, *,
              thinking: bool = True) -> TurnResult:
-        """One reply to ``instruction`` (with the system prompt, nothing else). ``thinking=False``
-        asks for an answer with thinking off (the caller's forced action)."""
+        """One reply to ``instruction`` (with the system prompt, nothing else). ``images``: PNG files
+        sent with it. ``thinking=False`` asks for an answer with thinking off (the caller's forced action).
+        The record of the reply is ``replies[-1]``; ``thinking_fail`` there means the 15k limit was passed."""
         if not self.started or self.log is None:
             raise HarnessError("Session has not been started")
         self.turn_number += 1
         number = self.turn_number
         self._text_parts, self._final_text, self._usage, self._turn_errors = [], "", {}, []
         events: list[dict[str, Any]] = []
-        self.save_input(number, instruction, [])
+        pictures = [Path(image).resolve() for image in images if Path(image).is_file()]
+        self.save_input(number, instruction, pictures)
+        self.last_request = {"system": self.system_prompt, "user": instruction,
+                             "images": [str(path) for path in pictures]}
+        self.last_thinking = ""
         think = thinking and self.cap != 0
         record: dict[str, Any] = {"turn": number, "thinking_on": think, "cap": self.cap, "method": self.method,
-                                  "calls": 0, "thinking_tokens": 0, "estimated": False, "forced": False}
-        error = ""
+                                  "fail_limit": self.thinking_fail_limit, "calls": 0, "thinking_tokens": 0,
+                                  "estimated": False, "forced": False, "picture": bool(pictures),
+                                  "player_forced": not thinking}
+        error, timed_out = "", False
         try:
-            first = self._call(number, events, instruction, think=think, record=record)
+            first = self._call(number, events, instruction, pictures, think=think, record=record, player_forced=not thinking)
+            self.last_thinking = first["thinking"]
             reply = first
-            if think and self.method == "forcing" and first["finish"] == "length":
-                # Budget forcing: the thinking stops at the cap; the answer is written with thinking off.
+            if first["cut"] == "deadline":
+                timed_out, error = True, "the run's wall-clock limit passed during the reply; nothing was played"
+                reply = {**first, "text": ""}
+            elif think and self.thinking_fail_limit and record["thinking_tokens"] > self.thinking_fail_limit:
+                record["thinking_fail"] = True  # the caller ends the run; the reply is not played
+                reply = {**first, "text": ""}
+            elif think and self.method == "forcing" and first["finish"] == "length":
+                # Budget forcing: the answer is written with thinking off, from what was written so far.
                 record["forced"] = True
-                reply = self._call(number, events, instruction + FORCED_NOTE.format(cap=self.cap,
-                                                                                     thinking=first["thinking"]),
-                                   think=False, record=record)
+                note = (FORCED_ANSWER_NOTE.format(thinking=first["thinking"], text=first["text"]) if first["text"].strip()
+                        else FORCED_NOTE.format(cap=self.cap, thinking=first["thinking"]))
+                record["forced_answer_was_cut"] = bool(first["text"].strip())
+                reply = self._call(number, events, instruction + note, pictures, think=False, record=record,
+                                   player_forced=False)
+                if reply["cut"] == "deadline":
+                    timed_out, error = True, "the run's wall-clock limit passed during the reply; nothing was played"
+                    reply = {**reply, "text": ""}
             self._final_text = reply["text"]
             record["finish"] = reply["finish"]
         except WrongProvider as exc:  # never retried: the run stops on the first such reply
@@ -219,29 +350,54 @@ class LeanSession(CliSession):
             self._turn_errors.append(error)
         if self.cap:
             record["over_cap"] = record["thinking_tokens"] > self.cap + CAP_SLACK
+        if error:
+            record["error"] = error
         self.replies.append(record)
-        return self._finish_turn(number, events, 1 if error else 0, False, error, timeout)
+        result = self._finish_turn(number, events, 1 if error and not timed_out else 0, timed_out, error, timeout)
+        if timed_out:
+            result.error = error  # the base class would say "turn timed out after 0 s"
+        return result
 
-    def _call(self, number: int, events: list, instruction: str, *, think: bool, record: dict) -> dict[str, Any]:
+    def _call(self, number: int, events: list, instruction: str, pictures: list[Path], *, think: bool,
+              record: dict, player_forced: bool) -> dict[str, Any]:
         assert self.log is not None
-        messages = [{"role": "system", "content": self.system_prompt}, {"role": "user", "content": instruction}]
+        content: Any = instruction
+        if pictures:  # as OpenCode sent it: a text part and one image part
+            content = [{"type": "text", "text": instruction},
+                       *[{"type": "image_url", "image_url": {"url": data_url(path)}} for path in pictures]]
+        messages = [{"role": "system", "content": self.system_prompt}, {"role": "user", "content": content}]
+        cut = think and bool(self.thinking_fail_limit)
         if not think:
-            limit = FORCED_ANSWER_MAX if record["calls"] else OUTPUT_MAX
-            budget = None
+            # the answer of a budget-forced reply, or the player's forced reply: answer room only;
+            # with thinking switched off for the whole run, a normal reply keeps the belt
+            limit, budget, cut = (FORCED_ANSWER_MAX if record["calls"] or player_forced else self.belt), None, False
         elif self.method == "server":
             limit, budget = self.cap + ANSWER_ROOM, self.cap
         elif self.method == "forcing":
-            limit, budget = self.cap, None
+            limit, budget, cut = self.cap, None, False  # its thinking cannot pass the cap
         else:
-            limit, budget = OUTPUT_MAX, None
+            limit, budget = self.belt, None
         body = self.client.body(messages, thinking=think, budget=budget, max_tokens=limit, effort=self.effort,
                                 temperature=self.temperature)
-        reply = self.client.call(body)
+        limit_chunks = self.thinking_fail_limit if cut and self.fail_counter == "chunks" else None
+        limit_chars = int(self.thinking_fail_limit * FAIL_CHARS_PER_TOKEN) if cut and self.fail_counter == "chars" else None
+        reply = self.client.call(body, cut_chunks=limit_chunks, cut_chars=limit_chars, deadline=self.deadline)
         record["calls"] += 1
-        tokens, estimated = thinking_tokens(reply) if think else (0, False)
-        record["thinking_tokens"] += tokens
-        record["estimated"] = record["estimated"] or estimated
         usage = reply["usage"]
+        counted = server_thinking(reply)
+        if think:
+            tokens, estimated = thinking_tokens(reply, self.fail_counter)
+            record["thinking_tokens"] += tokens
+            record["estimated"] = record["estimated"] or estimated
+            record["thinking_chunks"] = record.get("thinking_chunks", 0) + reply["chunks"]
+            record["thinking_chars"] = record.get("thinking_chars", 0) + reply["chars"]
+            if reply["cut"]:
+                record["cut"] = reply["cut"]
+        else:  # thinking was switched off: whatever the server still counts is kept apart
+            tokens = 0
+            record["thinking_off_tokens"] = record.get("thinking_off_tokens", 0) + (counted or 0)
+            if record["calls"] > 1:  # the answer call of budget forcing
+                record["forced_answer_tokens"] = record.get("forced_answer_tokens", 0) + int(usage.get("completion_tokens") or 0)
         prompt_details = usage.get("prompt_tokens_details") or {}
         part = usage_record(usage.get("prompt_tokens"), usage.get("completion_tokens"), tokens,
                             prompt_details.get("cached_tokens"), cost_usd=usage.get("cost"))
@@ -252,8 +408,10 @@ class LeanSession(CliSession):
             record["cost_usd"] = record.get("cost_usd", 0) + float(usage["cost"])
         with self.log.raw_path(number).open("a", encoding="utf-8") as stream:
             stream.write(json.dumps({"thinking": reply["thinking"], "text": reply["text"], "finish": reply["finish"],
-                                     "thinking_on": think, "max_tokens": limit, "thinking_budget": budget,
-                                     "provider": reply["provider"], "usage": usage}, default=str) + "\n")
+                                     "cut": reply["cut"], "thinking_chunks": reply["chunks"],
+                                     "thinking_chars": reply["chars"], "thinking_on": think, "max_tokens": limit,
+                                     "thinking_budget": budget, "provider": reply["provider"], "id": reply["id"],
+                                     "usage": usage}, default=str) + "\n")
         if reply["thinking"]:
             events.append(self.log.write(turn=number, type="reasoning", session=self.session_id, text=reply["thinking"]))
         if reply["text"].strip():

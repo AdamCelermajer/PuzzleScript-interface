@@ -5,7 +5,9 @@ log changed, planner if the rule file or the board changed, untried actions), re
 into one message and asks for one reply. It then installs the reply's notes and rule file, answers
 its query next time, and plays its moves: in order, stopping at a level end, at the end of the game,
 or at the first move whose result the rule file predicted wrong. A reply with no usable block is
-followed by one forced reply with thinking off. Nothing here knows any game.
+followed by one forced reply with thinking off. A reply whose thinking passes the 15k limit ends the run
+as a FAIL (nothing of it is played; the fail files are written); a reply cut by the wall-clock limit ends
+it too, with the reason recorded. Nothing here knows any game.
 """
 from __future__ import annotations
 
@@ -16,7 +18,7 @@ from typing import Any
 
 from frameworks.baseline.prompt import available
 from frameworks.lean import board as boards
-from frameworks.lean import movelog, prompt, rules
+from frameworks.lean import fail, movelog, prompt, rules
 from frameworks.lean.reply import Reply, parse
 from game.grid import last_grid
 
@@ -54,6 +56,7 @@ class LeanPlayer:
         self.idle = 0
         self.replies = 0
         self.game_errors = 0           # game-service failures in a row
+        self.fail: dict | None = None  # the fail object of result.json, after a 15k FAIL
         self.log = output / "replies.jsonl"
 
     # -- game ---------------------------------------------------------------------------
@@ -305,8 +308,13 @@ class LeanPlayer:
             self.stops.append("not understood in <act>: " + " ".join(reply.unknown_moves[:8]))
         asked = list(reply.moves)
         level = self.level
-        for chunk in self.chunks(asked):
-            if self.server.finished or self.level != level:  # the model has not seen the new level yet
+        for index, chunk in enumerate(self.chunks(asked)):
+            if self.server.finished:
+                self.stops.append(f"not played: {' '.join(chunk)}: the game session is over ({self.server.reason})")
+                break
+            if self.level != level:  # the model has not seen the new level yet
+                if index and not any("the level ended" in stop for stop in self.stops):
+                    self.stops.append(f"not played: {' '.join(chunk)}: the level ended before it")
                 break
             before = len(self.stops)
             if chunk == ["PLAN"]:
@@ -347,9 +355,22 @@ class LeanPlayer:
         text = text.strip()
         return text if len(text) <= REPLY_LIMIT else text[:REPLY_LIMIT] + " [cut]"
 
+    def picture(self) -> list[Path]:
+        """The board picture sent with every call (switch ``picture``): the game server keeps frame.png current."""
+        path = self.workspace / "frame.png"
+        return [path] if self.tools.picture and path.is_file() else []
+
     def ask(self, instruction: str, thinking: bool = True):
         """One model reply; transient failures are retried by the caller's loop."""
-        return self.session.turn(instruction, thinking=thinking)
+        return self.session.turn(instruction, self.picture(), thinking=thinking)
+
+    def over_limit(self) -> bool:
+        records = getattr(self.session, "replies", None) or []
+        return bool(records and records[-1].get("thinking_fail"))
+
+    def fail_reason(self) -> str:
+        limit = int(getattr(self.session, "thinking_fail_limit", 0) or 0)
+        return f"thinking_over_{limit // 1000}k" if limit and limit % 1000 == 0 else "thinking_over_limit"
 
     def run(self) -> str:
         """Play until the game ends, the reply budget is spent, or the model stops playing."""
@@ -361,6 +382,19 @@ class LeanPlayer:
             state = self.render()
             result = self.ask(state)
             self.replies += 1
+            if self.over_limit():  # Adam's rule: the run ends as a FAIL; nothing of this reply is played
+                record = self.session.replies[-1]
+                self.fail = fail.write(self.output, self.session, record, reply=self.replies, level=self.level + 1,
+                                       moves_used=len(self.server.actions),
+                                       limit=int(getattr(self.session, "thinking_fail_limit", 0) or 0))
+                self.stops = [f"reply {self.replies} thought {record['thinking_tokens']:,} tokens, over the limit; "
+                              "nothing of it was played"]
+                self.record(result, Reply(), [], forced=False, error=self.fail_reason())
+                return self.fail_reason()
+            if result.timed_out:
+                self.stops = [f"reply {self.replies}: {result.error or 'the wall-clock limit passed'}"]
+                self.record(result, Reply(), [], forced=False, error=result.error or "wall-clock limit")
+                return "wall_budget_exhausted"
             if result.error:
                 failed += 1
                 self.record(result, Reply(), [], forced=False, error=result.error)
@@ -375,7 +409,17 @@ class LeanPlayer:
                 self.record(result, reply, [], forced=False)
                 result = self.ask(state + FORCE, thinking=False)
                 self.replies += 1
-                reply = parse(result.text) if not result.error else Reply()
+                if result.timed_out:
+                    self.stops = [f"reply {self.replies} (forced): {result.error or 'the wall-clock limit passed'}"]
+                    self.record(result, Reply(), [], forced=True, error=result.error or "wall-clock limit")
+                    return "wall_budget_exhausted"
+                if result.error:  # a forced reply that fails counts as a failed call, with its error
+                    failed += 1
+                    self.record(result, Reply(), [], forced=True, error=result.error)
+                    if failed >= FAILED_LIMIT:
+                        raise RuntimeError(f"{failed} model calls failed in a row: {result.error}")
+                    continue
+                reply = parse(result.text)
             played_before = len(self.server.actions)
             asked = self.apply(reply)
             self.previous.append(self.shown_reply(result.text))

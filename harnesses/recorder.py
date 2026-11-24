@@ -210,6 +210,7 @@ class CallRecorder:
         headers = {k: v for k, v in handler.headers.items() if k.lower() not in HOP_HEADERS}
         received = bytearray()
         status, error = 0, ""
+        response = None
         try:
             request = urllib.request.Request(self.upstream.rstrip("/") + handler.path, data=body, headers=headers,
                                              method=handler.command)
@@ -231,7 +232,7 @@ class CallRecorder:
                 received += chunk
                 handler.wfile.write(chunk)
                 handler.wfile.flush()
-        except Exception as exc:  # the CLI sees a failed call; the record says why
+        except Exception as exc:  # the CLI sees a failed call (or closed it early); the record says why
             error = f"{type(exc).__name__}: {exc}"
             if not status:
                 try:
@@ -239,6 +240,11 @@ class CallRecorder:
                 except OSError:
                     pass
         finally:
+            if response is not None:  # a client that closed early closes the upstream too, so it stops
+                try:
+                    response.close()
+                except Exception:
+                    pass
             self._save(number, handler, headers, body, bytes(received), status, error, started,
                        time.monotonic() - clock)
 

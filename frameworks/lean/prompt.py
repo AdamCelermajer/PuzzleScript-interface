@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 INTRO = """You are playing an unknown grid puzzle game. Complete as many levels as you can within your move budget.
 
-Each message shows the game status, the current board and reports from the harness. The board is a grid of numbers, one number per kind of tile you can see; the numbers mean nothing by themselves. A cell is written (r,c): row r from the top, column c from the left, both from 0. The actions listed in the status (ACTION1, ACTION2, ...) are opaque: learn what they do by trying them. RESET restarts the current level. Every action, RESET included, costs one move.
+Each message shows the game status, the current board and reports from the harness. The board is a grid of numbers, one number per kind of tile you can see; the numbers mean nothing by themselves. A cell is written (r,c): row r from the top, column c from the left, both from 0.{picture} The actions listed in the status (ACTION1, ACTION2, ...) are opaque: learn what they do by trying them. RESET restarts the current level. Every action, RESET included, costs one move.
 
 Your job is the part only you can do: guess the rules of the game and the goal of a level, and decide what to try. The harness does the bookkeeping{search} for you:
 - It plays the moves you give, in order, and stops early when a level ends{surprise}.
@@ -44,6 +44,7 @@ Reply format: think, then write one or more of these blocks.
 <notes>...</notes> replaces your notes: confirmed facts, your goal guess, open questions, what to test next. Keep them short.{query}
 Play at least one move in most replies."""
 
+PICTURE = " A picture of the current board is attached to each message; it shows the same cells as the grid."
 QUERY = "\n<query>move 12 | moves 10-20 | action ACTION3 | tile 5</query> looks up the move log; the answer is shown next time."
 
 
@@ -60,6 +61,7 @@ class Tools:
     plan_states: int = 100_000
     plan_seconds: float = 10
     recent: int = 1           # earlier replies (text only, no thinking) shown again
+    picture: bool = True      # the board picture (frame.png) with every call, as the old runs could see it
     keep_thinking: int = 0    # earlier replies whose thinking is shown again (0: old thinking is dropped)
 
 
@@ -74,7 +76,8 @@ def system_prompt(tools: Tools) -> str:
     lines = [TOOL_LINES[name] for name in ("changes", "checker", "planner", "untried") if getattr(tools, name)]
     text = INTRO.format(search=" and the search" if tools.planner else "",
                         surprise=", or at the first move whose result your rules did not predict" if tools.player else "",
-                        tool_lines="\n".join(lines), memory=memory(tools.keep_thinking))
+                        tool_lines="\n".join(lines), memory=memory(tools.keep_thinking),
+                        picture=PICTURE if tools.picture else "")
     text += RULES.format(actions="ACTIONS = [...] (the actions the planner may use; default: all except RESET) and "
                          if tools.planner else "", no_plan=' "No plan" means your rules allow no plan from this board, not that the level '
                                  'cannot be done.' if tools.planner else "")

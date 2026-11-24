@@ -20,7 +20,7 @@ from frameworks.baseline.agentic import GameServer
 from frameworks.lean import prompt, stats
 from frameworks.lean.player import LeanPlayer
 from game.arcade_env import ArcadeEnv
-from harnesses.lean import CAP_METHOD_CHOICES, CAPS
+from harnesses.lean import CAP_METHOD_CHOICES, CAPS, FAIL_COUNTER, FAIL_COUNTERS, FAIL_LIMIT
 from harnesses.registry import create_session
 
 TOOL_SWITCHES = ("changes", "checker", "planner", "player", "untried", "movelog")
@@ -28,7 +28,8 @@ TOOL_SWITCHES = ("changes", "checker", "planner", "player", "untried", "movelog"
 
 def play(env, output: Path, *, model: str, effort: str, provider: str, max_steps: int, max_wall_seconds: float,
          tools: prompt.Tools, thinking_cap: str, cap_method: str, max_replies: int, start_level: int = 1,
-         stop_after_levels: int = 0, temperature: float | None = None, harness: str = "lean") -> dict:
+         stop_after_levels: int = 0, temperature: float | None = None, harness: str = "lean",
+         thinking_fail_limit: int = FAIL_LIMIT, fail_counter: str = FAIL_COUNTER) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     workspace = Path(tempfile.mkdtemp(prefix="lean-player-"))
     server = GameServer(env, workspace, output, max_steps, max_wall_seconds,
@@ -36,6 +37,8 @@ def play(env, output: Path, *, model: str, effort: str, provider: str, max_steps
     session = create_session(harness)
     session.thinking_cap, session.cap_method, session.temperature = thinking_cap, cap_method, temperature
     session.driver = "lean"
+    session.thinking_fail_limit, session.fail_counter = thinking_fail_limit, fail_counter
+    session.deadline = server.deadline  # the wall-clock limit holds inside a streamed call too
     player = None
     error, reason = "", "error"
     started = time.monotonic()
@@ -66,6 +69,7 @@ def play(env, output: Path, *, model: str, effort: str, provider: str, max_steps
               "levels_completed": server.frame.levels_completed, "win_levels": server.frame.win_levels,
               "stop_after_levels": stop_after_levels or None, "wall_seconds": round(time.monotonic() - started, 1),
               "world_model": str(output / "world_model.md") if (output / "world_model.md").is_file() else None,
+              "fail": player.fail if player else None,
               "lean": summary,
               **levels.result_fields(output / "transitions.jsonl", getattr(env, "game_id", ""), start_level,
                                      stop_after_levels)}
@@ -97,20 +101,26 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--plan-seconds", type=float, default=10)
     parser.add_argument("--recent", type=int, default=1, help="earlier replies shown again (text, no thinking)")
     parser.add_argument("--keep-thinking", type=int, default=0, help="earlier replies whose thinking is shown again")
+    parser.add_argument("--no-picture", action="store_true", help="do not send the board picture with each call")
+    parser.add_argument("--thinking-fail-limit", type=int, default=FAIL_LIMIT,
+                        help="a reply that thinks more than this ends the run as a FAIL (0 = off)")
+    parser.add_argument("--fail-counter", choices=FAIL_COUNTERS, default=FAIL_COUNTER,
+                        help="how the thinking is counted while streaming, for the early cut")
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.harness != "lean":
         raise SystemExit("error: the lean framework runs only with --harness lean")
     tools = prompt.Tools(**{name: not getattr(args, f"no_{name}") for name in TOOL_SWITCHES},
                          autoplay=args.autoplay, plan_states=args.plan_states, plan_seconds=args.plan_seconds,
-                         recent=args.recent, keep_thinking=args.keep_thinking)
+                         recent=args.recent, keep_thinking=args.keep_thinking, picture=not args.no_picture)
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
     config = {"framework": "lean", "driver": "agent", "harness": args.harness, "provider": args.provider,
               "model": args.model, "reasoning_effort": args.effort, "game_id": args.game_id,
               "backend_url": args.backend_url, "max_steps": args.max_steps, "max_replies": args.max_replies or args.max_steps,
               "max_wall_seconds": args.max_wall_seconds, "thinking_cap": args.thinking_cap,
-              "cap_method": args.cap_method, "temperature": args.temperature, "start_level": args.start_level,
+              "cap_method": args.cap_method, "thinking_fail_limit": args.thinking_fail_limit,
+              "fail_counter": args.fail_counter, "temperature": args.temperature, "start_level": args.start_level,
               "stop_after_levels": args.stop_after_levels or None, "tools": vars(tools)}
     (output / "run_config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
     try:
@@ -119,7 +129,8 @@ def main(argv: list[str] | None = None) -> None:
                       max_steps=args.max_steps, max_wall_seconds=args.max_wall_seconds, tools=tools,
                       thinking_cap=args.thinking_cap, cap_method=args.cap_method,
                       max_replies=args.max_replies or args.max_steps, start_level=args.start_level,
-                      stop_after_levels=args.stop_after_levels, temperature=args.temperature)
+                      stop_after_levels=args.stop_after_levels, temperature=args.temperature,
+                      thinking_fail_limit=args.thinking_fail_limit, fail_counter=args.fail_counter)
     except (ValueError, RuntimeError) as exc:
         raise SystemExit(f"error: {exc}") from exc
     lean = result["lean"]
