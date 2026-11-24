@@ -19,9 +19,9 @@ Your job is the part only you can do: guess the rules of the game and the goal o
 {memory}"""
 
 TOOL_LINES = {
-    "changes": "- After every move it says what changed, as event lines (what moved, appeared or vanished; nothing changed; same board as before an earlier move).",
+    "changes": "- After every move it says what changed: which tile moved where, every other changed cell as (r,c) old->new, \"nothing changed\", or \"same board as before move N\".",
     "checker": "- It replays your rule file on every recorded move and lists the moves it predicts wrong, earliest first.",
-    "planner": "- It searches with your rules from the current board for moves to a board your won() accepts, and shows the plan before you start thinking. Do not search for moves in your head: if there is no plan, fix or extend the rules and let the planner search again.",
+    "planner": "- It searches with your rules from the current board for moves to a board your won() accepts, and shows the plan before you start thinking. It tries every sequence of moves, shortest first, until it has seen {states:,} boards or {seconds:g} seconds. Do not search for moves in your head: if there is no plan, fix or extend the rules and let the planner search again.",
     "untried": "- It lists actions you have never tried on this level or with the tiles now on screen.",
 }
 
@@ -33,7 +33,7 @@ Rule file (rules.py), plain Python:
     def won(board):
         # return True if this board completes the level (your guess of the goal)
 board[r][c] is an int. Do not change the board you are given. Optional: {actions}view(board) (returns the board as it should be compared with what happened, e.g. with tiles you consider irrelevant replaced). Helpers you can use without import: copy(board), find(board, *ids) -> [(r, c), ...], count(board, *ids), inside(board, r, c).
-Write a first rules.py early, even a rough one, and improve it as you learn: the harness then tells you which moves it gets wrong. Return None for what you have no rule for yet; a None prediction never stops a sequence of moves.
+Try the actions first. Write step() once you have seen what they do; return None for what you have no rule for yet (a None never stops a sequence of moves). Add won() when you have evidence for a goal, and leave it out until then. A move is cheap: test a guess by playing it instead of proving it. Write rules.py once, in your answer, not in your thinking.
 Rules that fit every move so far can still be wrong.{no_plan}"""
 
 REPLY = """
@@ -73,7 +73,8 @@ def memory(keep_thinking: int) -> str:
 
 
 def system_prompt(tools: Tools) -> str:
-    lines = [TOOL_LINES[name] for name in ("changes", "checker", "planner", "untried") if getattr(tools, name)]
+    lines = [TOOL_LINES[name].format(states=tools.plan_states, seconds=tools.plan_seconds)
+             for name in ("changes", "checker", "planner", "untried") if getattr(tools, name)]
     text = INTRO.format(search=" and the search" if tools.planner else "",
                         surprise=", or at the first move whose result your rules did not predict" if tools.player else "",
                         tool_lines="\n".join(lines), memory=memory(tools.keep_thinking),

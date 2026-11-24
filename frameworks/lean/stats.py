@@ -4,7 +4,10 @@ Reads ``replies.jsonl`` (one line per model reply, written by the player). The p
 the ones the thinking audit reported for the old runs (median, p90, max, share of replies over 4k,
 share of thinking beyond each reply's 4,000th token), so the two can be set side by side. Plans of
 many moves per reply raise the per-reply numbers even when thinking falls, so thinking per move and
-per solved level are given too.
+per solved level are given too, and completion tokens (thinking plus answer) per move and per solved
+level: an answer written with thinking off can reason too, and counts as zero thinking. The fail
+fields say whether a reply passed the 15k limit. Cost: the calls that returned a usage (or, for a cut
+call, OpenRouter's billed record); for a whole pilot, add up ``calls/``.
 """
 from __future__ import annotations
 
@@ -28,7 +31,9 @@ def summarize(path: Path, *, moves: int, levels: int) -> dict[str, Any]:
     rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()] if path.is_file() else []
     thinking = [int(row.get("thinking_tokens") or 0) for row in rows if row.get("thinking_on")]
     total = sum(thinking)
-    sums = {key: sum(int(row.get(key) or 0) for row in rows) for key in ("input", "output", "cached", "calls")}
+    sums = {key: sum(int(row.get(key) or 0) for row in rows)
+            for key in ("input", "output", "cached", "calls", "thinking_off_tokens", "forced_answer_tokens")}
+    fails = [row for row in rows if row.get("thinking_fail")]
     cost = sum(float(row.get("cost_usd") or 0) for row in rows)
     per = lambda value, count: round(value / count, 1) if count else None  # noqa: E731
     return {
@@ -49,4 +54,10 @@ def summarize(path: Path, *, moves: int, levels: int) -> dict[str, Any]:
         "output_tokens": sums["output"], "cost_usd": round(cost, 6),
         "input_per_solved_level": per(sums["input"], levels), "output_per_solved_level": per(sums["output"], levels),
         "input_per_call": per(sums["input"], sums["calls"]),
+        "completion_per_move": per(sums["output"], moves), "completion_per_solved_level": per(sums["output"], levels),
+        "thinking_off_tokens": sums["thinking_off_tokens"], "forced_answer_tokens": sums["forced_answer_tokens"],
+        "player_forced_answer_tokens": sum(int(row.get("output") or 0) for row in rows if row.get("player_forced")),
+        "thinking_fail": bool(fails),
+        "fail": ({"reply": fails[0].get("reply"), "thinking_tokens": fails[0].get("thinking_tokens"),
+                  "estimated": bool(fails[0].get("estimated")), "cut": fails[0].get("cut") or ""} if fails else None),
     }

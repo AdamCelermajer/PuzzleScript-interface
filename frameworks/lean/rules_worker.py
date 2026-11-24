@@ -88,27 +88,47 @@ class Rules:
 
 
 def check(rules: Rules, job: dict) -> dict:
-    """Replay every recorded move. A move is {i, action, before, after, level_up}."""
-    fit, unmodelled, mismatches, errors = 0, 0, [], []
+    """Replay every recorded move. A move is {i, action, before, after, level_up}.
+
+    ``won()`` is tested on the board after every move that did not end a level, whatever ``step``
+    returned, and on the predicted board of every move that did. Moves where ``step`` returned None
+    are listed (RESET and actions outside ``ACTIONS`` are counted apart), so a None cannot hide a wrong rule.
+    """
+    fit, outside, mismatches, errors, none_moves = 0, 0, [], [], []
     won_false_at_win, won_true_no_win, won_errors = [], [], []
     checked = 0
     deadline = time.monotonic() + float(job.get("seconds", 10))
     moves = job["moves"]
 
     def summary() -> dict:
-        return {"ok": True, "moves": len(moves), "checked": checked, "fit": fit, "unmodelled": unmodelled,
+        return {"ok": True, "moves": len(moves), "checked": checked, "fit": fit,
+                "unmodelled": outside + len(none_moves), "outside": outside,
+                "none_moves": none_moves[:15], "none_count": len(none_moves),
                 "mismatches": mismatches[:5], "mismatch_count": len(mismatches),
                 "mismatch_moves": [item["i"] for item in mismatches][:30],
                 "errors": errors[:3], "error_count": len(errors), "won_defined": callable(rules.won_fn),
                 "won_false_at_win": won_false_at_win[:10], "won_true_no_win": won_true_no_win[:10],
                 "won_true_no_win_count": len(won_true_no_win), "won_errors": won_errors[:2]}
 
+    def test_won(move: dict, board) -> None:
+        if not callable(rules.won_fn) or board is None:
+            return
+        try:
+            if move["level_up"] and not rules.won(board):
+                won_false_at_win.append(move["i"])
+            elif not move["level_up"] and rules.won(board):
+                won_true_no_win.append(move["i"])
+        except Exception as exc:  # noqa: BLE001
+            won_errors.append({"i": move["i"], "error": short_error(exc)})
+
     for done, move in enumerate(moves):
         if time.monotonic() > deadline:
             return {**summary(), "stopped_at": done}
         action = move["action"]
+        if not move["level_up"]:  # the level went on: the board after the move must not be won
+            test_won(move, move["after"])
         if action == "RESET" or (rules.actions is not None and action not in rules.actions):
-            unmodelled += 1
+            outside += 1
             continue
         try:
             predicted = rules.step(move["before"], action)
@@ -116,17 +136,10 @@ def check(rules: Rules, job: dict) -> dict:
             errors.append({"i": move["i"], "action": action, "error": short_error(exc)})
             continue
         if predicted is None:
-            unmodelled += 1
+            none_moves.append(move["i"])
             continue
-        if callable(rules.won_fn):
-            try:
-                if move["level_up"] and not rules.won(predicted):
-                    won_false_at_win.append(move["i"])
-                elif not move["level_up"] and rules.won(move["after"]):
-                    won_true_no_win.append(move["i"])
-            except Exception as exc:  # noqa: BLE001
-                won_errors.append({"i": move["i"], "error": short_error(exc)})
         if move["level_up"]:  # the board after it is the next level: only won() is tested
+            test_won(move, predicted)
             continue
         checked += 1
         try:
@@ -142,9 +155,14 @@ def check(rules: Rules, job: dict) -> dict:
 
 
 def plan(rules: Rules, job: dict) -> dict:
-    """Breadth-first search from the board to one ``won`` accepts, with the rule file's ``step``."""
+    """Breadth-first search from the board to one ``won`` accepts, with the rule file's ``step``.
+
+    Every sequence of actions is tried, shortest first, until ``max_states`` different boards or
+    ``seconds``; there is no depth limit. Reports how often ``step`` returned None per action (the
+    search cannot pass a None) and, when a limit stops it, the plan length it searched completely.
+    """
     if not callable(rules.won_fn):
-        return {"ok": False, "error": "rules.py defines no won(board)"}
+        return {"ok": True, "found": False, "no_goal": True}
     actions = rules.actions if rules.actions is not None else list(job["actions"])
     start = [list(row) for row in job["board"]]
     max_states, deadline = int(job.get("max_states", 100_000)), time.monotonic() + float(job.get("seconds", 10))
@@ -154,19 +172,23 @@ def plan(rules: Rules, job: dict) -> dict:
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "error": "won() failed: " + short_error(exc)}
     parents: dict = {key(start): None}
+    depth: dict = {key(start): 0}
     queue = deque([start])
     changed = {action: 0 for action in actions}   # how often each action changed a board in the search
-    unmodelled = {action: 0 for action in actions}
+    nones = {action: 0 for action in actions}     # how often step returned None, per action
     errors: list[str] = []
-    limit = ""
+    limit, complete = "", 0
     while queue:
+        board = queue[0]
+        complete = depth[key(board)]  # every plan of this many moves or fewer has been tried
         if len(parents) >= max_states:
-            limit = f"stopped at {max_states} boards"
+            limit = f"stopped at {max_states:,} boards"
             break
         if time.monotonic() > deadline:
             limit = f"stopped after {job.get('seconds', 10)} s"
             break
-        board = queue.popleft()
+        queue.popleft()
+        here = depth[key(board)]
         for action in actions:
             try:
                 after = rules.step(board, action)
@@ -175,7 +197,7 @@ def plan(rules: Rules, job: dict) -> dict:
                     errors.append(f"{action}: {short_error(exc)}")
                 continue
             if after is None:
-                unmodelled[action] += 1
+                nones[action] += 1
                 continue
             if after == board:
                 continue
@@ -184,6 +206,7 @@ def plan(rules: Rules, job: dict) -> dict:
             if state in parents:
                 continue
             parents[state] = (key(board), action)
+            depth[state] = here + 1
             try:
                 done = rules.won(after)
             except Exception as exc:  # noqa: BLE001
@@ -201,8 +224,10 @@ def plan(rules: Rules, job: dict) -> dict:
                         "explored": len(parents), "errors": errors}
             queue.append(after)
     return {"ok": True, "found": False, "explored": len(parents), "exhausted": not limit, "limit": limit,
+            "complete_depth": complete, "deepest": max(depth.values()),
             "never_changed": [action for action in actions if not changed[action]],
-            "unmodelled": [action for action in actions if unmodelled[action] and not changed[action]],
+            "nones": {action: count for action, count in nones.items() if count},
+            "unmodelled": [action for action in actions if nones[action] and not changed[action]],
             "errors": errors}
 
 

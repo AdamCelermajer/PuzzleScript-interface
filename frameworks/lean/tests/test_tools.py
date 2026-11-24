@@ -125,7 +125,8 @@ def test_planner_finds_plan_and_reports_no_plan():
     stuck = PUSH_RULES.replace("        b[r2][c2] = 3\n", "        return b\n")
     none = rules.plan(stuck, START, ["ACTION1", "ACTION2", "ACTION3", "ACTION4"], 10_000, 10)
     assert none["ok"] and not none["found"] and none["exhausted"] and none["explored"] == 7
-    assert not rules.plan("def step(b, a):\n    return b\n", START, ["ACTION1"], 100, 5)["ok"]  # no won()
+    idle = rules.plan("def step(b, a):\n    return b\n", START, ["ACTION1"], 100, 5)  # no won(): idle, not an error
+    assert idle["ok"] and idle["no_goal"]
 
 
 def test_planner_limits_and_hang():

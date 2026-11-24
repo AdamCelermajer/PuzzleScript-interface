@@ -26,7 +26,7 @@ NOTES_LIMIT, RULES_LIMIT, REPLY_LIMIT = 4_000, 16_000, 1_500
 IDLE_LIMIT = 6          # replies in a row that play no move before the run ends as idle
 NUDGE_AFTER = 2         # replies in a row without a move before the prompt asks for one
 FAILED_LIMIT = 3        # failed model calls in a row before the run ends with an error
-SHOWN_MOVES = 12
+SHOWN_MOVES = 40        # moves of the current level shown in every prompt; older ones as a count
 FORCE = ("\n\n[Your last reply had no <act>, <rules>, <notes> or <query> block the harness could use. "
          "Reply now with at least one move in an <act> block.]")
 WORLD_MODEL = "world_model.md"
@@ -45,6 +45,8 @@ class LeanPlayer:
         self.rules_error = ""
         self.check: dict | None = None
         self.check_key: tuple | None = None
+        self.checked_before: tuple[str, int] | None = None  # (rule-file digest, moves it predicted) of the last check
+        self.fewer = ""                 # "the new rule file predicts fewer moves than the one before"
         self.plan: dict | None = None
         self.plan_key: tuple | None = None
         self.autoplayed: set = set()
@@ -137,6 +139,11 @@ class LeanPlayer:
         if self.tools.checker and self.check_key != (digest, len(self.moves)):
             self.check = rules.check(self.code, [move.as_job() for move in self.moves])
             self.check_key = (digest, len(self.moves))
+            checked = int((self.check or {}).get("checked") or 0)
+            if self.checked_before and self.checked_before[0] != digest:
+                self.fewer = (f"This rules.py predicts {checked} moves; the one before it predicted "
+                              f"{self.checked_before[1]}." if checked < self.checked_before[1] else "")
+            self.checked_before = (digest, checked)
         board = self.board
         plan_key = (digest, boards.key(board), tuple(self.actions()))
         if self.tools.planner and self.plan_key != plan_key:
@@ -174,7 +181,7 @@ class LeanPlayer:
         if start is not None and start != self.board:
             parts.append(prompt.section("Board at the start of this level", boards.render(start)))
         parts.append(prompt.section("Current board", boards.render(self.board)))
-        parts.append(prompt.section(*self.recent_moves()))
+        parts.append(prompt.section(*self.level_moves()))
         if self.code and self.rules_error:
             parts.append(prompt.section("Rule file", self.rules_error))
         if self.tools.checker and self.code:
@@ -207,19 +214,35 @@ class LeanPlayer:
                 return move.after
         return self.moves[0].before if self.moves else None
 
-    def recent_moves(self) -> tuple[str, str]:
-        moves = self.since or self.moves[-6:]
-        title = "Moves since your last reply" if self.since else ("Last moves" if moves else "Moves")
+    def level_moves(self) -> tuple[str, str]:
+        """Every move of the current level, one line each (the last ``SHOWN_MOVES``), with a mark before
+        the moves of the last reply; moves of the last reply on the level before are included."""
+        since = {move.i for move in self.since}
+        moves = [move for move in self.moves if move.level == self.level or move.i in since]
+        title = "Moves on this level"
         if not moves:
-            return title, "(no move yet)"
-        if not self.tools.changes:
-            lines = [f"#{move.i} {move.action}" + (f" [{move.note}]" if move.level_up else "") for move in moves]
-        else:
-            lines = [move.line() for move in moves]
-        if len(lines) > SHOWN_MOVES:
-            lines = lines[:2] + [f"... {len(lines) - SHOWN_MOVES} moves ..."] + lines[-(SHOWN_MOVES - 2):]
-        if self.stops:
-            lines += self.stops
+            return title, "(no move yet)" + ("\n" + "\n".join(self.stops) if self.stops else "")
+
+        def line(move: movelog.Move) -> str:
+            if self.tools.changes:
+                return move.line()
+            return f"#{move.i} {move.action}" + (f" [{move.note}]" if move.level_up else "")
+
+        lines: list[str] = []
+        shown = moves[-SHOWN_MOVES:]
+        if len(moves) > len(shown):
+            lines.append(f"({len(moves) - len(shown)} earlier moves on this level not shown)")
+        marked = False
+        for move in shown:
+            if move.i in since and not marked:
+                lines.append("--- moves played after your last reply:")
+                marked = True
+            lines.append(line(move))
+        if since and not marked:
+            lines.append("--- your last reply's moves are above the cut")
+        if not since and self.moves:
+            lines.append("--- your last reply played no move")
+        lines += self.stops
         return title, "\n".join(lines)
 
     def check_lines(self) -> list[str]:
@@ -229,22 +252,31 @@ class LeanPlayer:
         by_index = {move.i: move for move in self.moves}
         checked, fit = result["checked"], result["fit"]
         lines = []
-        skipped = f" ({result['unmodelled']} not modelled: RESET, outside ACTIONS, or step returned None)" if result["unmodelled"] else ""
         if result.get("stopped_at") is not None:
             lines.append(f"(the check stopped at move {result['stopped_at']}: rules.py is too slow)")
-        if not result["mismatch_count"] and not result["error_count"]:
-            lines.append(f"No contradiction in {checked} checked moves{skipped}. That does not prove the rules right.")
+        if not checked and not result["mismatch_count"] and not result["error_count"]:
+            lines.append("Your rules predict nothing yet: step returned None (or the move was RESET or outside ACTIONS) "
+                         "for every recorded move.")
+        elif not result["mismatch_count"] and not result["error_count"]:
+            lines.append(f"No contradiction in the {checked} moves your rules predict. That does not prove them right.")
         else:
-            lines.append(f"{checked - fit} of {checked} checked moves contradict your rules{skipped}. Earliest:")
+            lines.append(f"{checked - fit} of the {checked} moves your rules predict contradict them. Earliest:")
             for item in result["mismatches"][:3]:
                 move = by_index.get(item["i"])
                 if move is not None:
                     lines.append(f"  #{move.i} {move.action}: " + boards.describe_diff(move.before, item["predicted"], move.after))
             more = [i for i in result["mismatch_moves"][3:]]
             if more:
-                lines.append(f"  also wrong: " + " ".join(f"#{i}" for i in more[:15]) + (" ..." if len(more) > 15 else ""))
+                lines.append("  also wrong: " + " ".join(f"#{i}" for i in more[:15]) + (" ..." if len(more) > 15 else ""))
             for item in result["errors"][:2]:
                 lines.append(f"  #{item['i']} {item['action']}: error {item['error']}")
+        if result.get("none_count"):
+            lines.append(f"step returned None for {result['none_count']} moves: "
+                         + " ".join(f"#{i}" for i in result["none_moves"])
+                         + (" ..." if result["none_count"] > len(result["none_moves"]) else "")
+                         + " (not checked: a None predicts nothing)")
+        if self.fewer:
+            lines.append(self.fewer)
         if result["won_defined"]:
             if result["won_false_at_win"]:
                 lines.append("won() is False on the predicted board after moves that completed a level: "
@@ -255,7 +287,7 @@ class LeanPlayer:
             for item in result["won_errors"][:1]:
                 lines.append(f"won() error after #{item['i']}: {item['error']}")
         else:
-            lines.append("rules.py has no won(board): the goal is not checked and the planner cannot run.")
+            lines.append("rules.py has no won(board) yet: the goal is not checked and the planner is idle.")
         conflicts = movelog.conflicts(self.moves)
         if conflicts:
             lines.append("The same board and action gave different results, so the result depends on more than the "
@@ -263,32 +295,38 @@ class LeanPlayer:
         return lines
 
     def plan_lines(self) -> list[str]:
+        """At most 3 lines: the plan, or why there is none."""
         if not self.code:
-            return ["(no rule file yet: write rules.py with step() and won() and the planner will search with it)"]
+            return ["(no rule file yet: once rules.py has step() and won(), the planner searches with it)"]
         result = self.plan or {}
         if not result.get("ok"):
             return [result.get("error") or "not run"]
+        if result.get("no_goal"):
+            return ["No goal yet (rules.py has no won()): the planner is idle."]
         if result.get("found"):
             plan = result["plan"]
             if not plan:
                 return ["won() is already True on the current board, but the level has not ended: your goal guess is wrong."]
-            line = f"Plan found ({len(plan)} moves, {result['explored']} boards searched): {' '.join(plan)}"
+            line = f"Plan found ({len(plan)} moves, {result['explored']:,} boards searched): {' '.join(plan)}"
             return [line, "Reply <act>PLAN</act> to play it; it stops at the first move your rules get wrong."]
-        never = result.get("never_changed") or []
-        unmodelled = result.get("unmodelled") or []
+        nones = result.get("nones") or {}
+        none_line = ("step returned None " + ", ".join(f"{action} x{count}" for action, count in nones.items())
+                     + " times in the search; the planner cannot pass a None." if nones else "")
         if result.get("exhausted"):
-            line = (f"No plan: your rules allow no board that won() accepts from here (searched every board they "
-                    f"reach: {result['explored']}). This is about your rules, not the level.")
+            reached = result["explored"]
+            lines = [f"No plan: your rules reach {reached:,} board{'s' if reached != 1 else ''} from here and none satisfies won(). "
+                     f"The search has no depth limit (it stops only at {self.tools.plan_states:,} boards or "
+                     f"{self.tools.plan_seconds:g} s). This is about your rules, not the level."]
         else:
-            line = f"No plan found: {result['limit']} ({result['explored']} boards searched, not all)."
-        lines = [line]
-        if never:
-            lines.append("In the search these actions never changed a board: " + " ".join(never)
-                         + (f" (step returned None for {' '.join(unmodelled)})" if unmodelled else ""))
-        lines += [f"error: {error}" for error in result.get("errors") or []]
-        return lines
+            lines = [f"No plan of {result.get('complete_depth', 0)} moves or fewer under your rules ({result['limit']}, "
+                     f"{result['explored']:,} boards); longer plans were not searched."]
+        if none_line:
+            lines.append(none_line)
+        errors = result.get("errors") or []
+        if errors:
+            lines.append("error: " + "; ".join(errors))
+        return lines[:3]
 
-    # -- one reply ------------------------------------------------------------------------
     def apply(self, reply: Reply) -> list[str]:
         """Install notes and rules, answer the query, then play the moves. Returns the moves asked for."""
         if reply.notes is not None:

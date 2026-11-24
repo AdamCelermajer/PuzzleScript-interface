@@ -94,12 +94,13 @@ def test_state_message_from_recorded_moves(tmp_path):
     player.since = player.moves[-20:]
     player.refresh()
     text = player.render()
-    for title in ("# Game status", "# Your rule file, rules.py", "# Current board", "# Moves since your last reply",
+    for title in ("# Game status", "# Your rule file, rules.py", "# Current board", "# Moves on this level",
                   "# Rule check", "# Planner", "# Untried"):
         assert title in text
-    assert "contradict your rules" in text
-    assert "No plan: your rules allow no board" in text and "This is about your rules, not the level." in text
-    assert "... 8 moves ..." in text
+    assert "contradict them" in text
+    assert "No plan: your rules reach 1 board from here and none satisfies won()" in text
+    assert "The search has no depth limit" in text and "This is about your rules, not the level." in text
+    assert "--- moves played after your last reply:" in text
     assert "# Board at the start of this level" not in text  # the last move was a RESET
     assert len(text) < 12_000
 
@@ -131,3 +132,39 @@ def test_old_thinking_is_dropped_unless_kept(tmp_path):
     assert "tile 5 is the player" not in player.render()
     player.tools.keep_thinking = 1
     assert "# Your thinking in your last replies\nI think tile 5 is the player." in player.render()
+
+
+def test_a_100_move_level_shows_40_lines_and_a_count(tmp_path):
+    from frameworks.lean import movelog
+    player = replay("modality-0001-first60.jsonl", tmp_path)
+    board = [[0, 1], [2, 3]]
+    player.moves = [movelog.Move(i, "ACTION1", board, board, player.level, False, ["nothing changed"])
+                    for i in range(1, 101)]
+    player.since = player.moves[-3:]
+    title, body = player.level_moves()
+    lines = body.splitlines()
+    assert title == "Moves on this level" and lines[0] == "(60 earlier moves on this level not shown)"
+    assert sum(1 for line in lines if line.startswith("#")) == 40
+    assert lines.index("--- moves played after your last reply:") == 38
+
+
+def test_checker_none_cannot_hide(tmp_path):
+    player = replay("modality-0001-first60.jsonl", tmp_path)
+    jobs = [move.as_job() for move in player.moves]
+    always = "def step(board, action):\n    return None\n\ndef won(board):\n    return True\n"
+    result = rules.check(always, jobs)
+    assert result["checked"] == 0 and result["won_true_no_win_count"] > 0 and result["none_count"] > 0
+    player.code, player.check = always, result
+    lines = player.check_lines()
+    assert lines[0].startswith("Your rules predict nothing yet")
+    assert any(line.startswith("won() is True on") for line in lines)
+    assert any(line.startswith("step returned None for") for line in lines)
+
+
+def test_a_new_rule_file_that_predicts_fewer_moves_is_named(tmp_path):
+    player = replay("modality-0001-first60.jsonl", tmp_path)
+    player.code = "def step(board, action):\n    return copy(board)\n"
+    player.refresh()
+    player.code = "def step(board, action):\n    return None\n"
+    player.refresh()
+    assert any(line.startswith("This rules.py predicts 0 moves; the one before it predicted") for line in player.check_lines())
