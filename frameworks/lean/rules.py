@@ -7,19 +7,29 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 WORKER = Path(__file__).resolve().with_name("rules_worker.py")
+# The only variables the worker gets: what the interpreter itself needs on each system. No key, no URL.
+KEEP_ENV = ("SYSTEMROOT", "SystemRoot", "TEMP", "TMP", "TMPDIR", "LANG", "LC_ALL")
+
+
+def worker_env() -> dict[str, str]:
+    return {name: value for name, value in os.environ.items() if name in KEEP_ENV}
 
 
 def run(code: str, task: str, seconds: float = 10, **job) -> dict:
     """Run one task of the worker on ``code``; always returns a dict with ``ok``."""
     payload = json.dumps({"code": code, "task": task, "seconds": seconds, **job})
     try:
-        done = subprocess.run([sys.executable, "-I", str(WORKER)], input=payload.encode("utf-8"),
-                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=seconds + 10)
+        with tempfile.TemporaryDirectory(prefix="lean-rules-") as folder:
+            done = subprocess.run([sys.executable, "-I", str(WORKER)], input=payload.encode("utf-8"),
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=seconds + 10,
+                                  env=worker_env(), cwd=folder)
     except subprocess.TimeoutExpired:
         return {"ok": False, "error": f"rules.py did not finish within {int(seconds + 10)} s"}
     try:

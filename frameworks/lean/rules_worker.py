@@ -9,9 +9,15 @@ The rule file defines ``step(board, action)`` (the next board, or None for "no r
 ``won(board)``; optionally ``ACTIONS`` (the actions the planner may use) and ``view(board)`` (the board
 as compared: predicted and observed boards are equal when their views are equal). Helpers are put in
 its namespace: copy, find, count, inside.
+
+The rule file may not reach files, processes or the network (``scan``): importing os, sys, subprocess,
+socket, urllib, http, pathlib, shutil, importlib or ctypes, or calling open, __import__, eval, exec or
+compile, gives an error line for the model. Other imports (math, itertools, re, random, ...) are fine.
+The caller also starts this process with an empty environment in a temporary folder.
 """
 from __future__ import annotations
 
+import ast
 import io
 import json
 import sys
@@ -39,6 +45,32 @@ def inside(board, r, c):
 
 
 HELPERS = {"copy": copy, "find": find, "count": count, "inside": inside}
+FORBIDDEN_MODULES = ("os", "sys", "subprocess", "socket", "urllib", "http", "pathlib", "shutil", "importlib", "ctypes")
+FORBIDDEN_CALLS = ("open", "__import__", "eval", "exec", "compile")
+
+
+def scan(code: str) -> tuple[list[str], list[str]]:
+    """(every module the rule file imports, the reasons it may not run). A file that does not parse
+    gives no reasons here: compiling it reports the syntax error."""
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return [], []
+    imports: list[str] = []
+    problems: list[str] = []
+    for node in ast.walk(tree):
+        names = []
+        if isinstance(node, ast.Import):
+            names = [alias.name for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names = [node.module]
+        for name in names:
+            imports.append(name)
+            if name.split(".")[0] in FORBIDDEN_MODULES:
+                problems.append(f"import {name} (line {node.lineno})")
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in FORBIDDEN_CALLS:
+            problems.append(f"{node.func.id}() (line {node.lineno})")
+    return sorted(set(imports)), problems
 
 
 def short_error(exc: BaseException) -> str:
@@ -63,6 +95,9 @@ def as_board(value):
 
 class Rules:
     def __init__(self, code: str) -> None:
+        problems = scan(code)[1]
+        if problems:
+            raise PermissionError("rules.py may not use files, processes or the network: " + "; ".join(problems))
         self.namespace: dict = dict(HELPERS)
         self.namespace["__name__"] = "rules"
         exec(compile(code, "rules.py", "exec"), self.namespace)

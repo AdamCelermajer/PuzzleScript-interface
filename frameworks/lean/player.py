@@ -20,6 +20,7 @@ from frameworks.baseline.prompt import available
 from frameworks.lean import board as boards
 from frameworks.lean import fail, movelog, prompt, rules
 from frameworks.lean.reply import Reply, parse
+from frameworks.lean.rules_worker import scan
 from game.grid import last_grid
 
 NOTES_LIMIT, RULES_LIMIT, REPLY_LIMIT = 4_000, 16_000, 1_500
@@ -332,8 +333,10 @@ class LeanPlayer:
         if reply.notes is not None:
             self.notes = reply.notes.strip()
             (self.workspace / "notes.md").write_text(self.notes + "\n", encoding="utf-8")
+        self.imports = None
         if reply.rules is not None:
             code = reply.rules.strip("\n") + "\n"
+            self.imports = scan(code)[0]  # recorded with the reply, so a run can be audited
             loaded = rules.run(code, "predict", 5, board=self.board, actions=[])
             if loaded.get("ok"):
                 self.code, self.rules_error = code, ""
@@ -483,6 +486,7 @@ class LeanPlayer:
         info.update({"reply": self.replies, "forced_action_reply": forced, "asked": asked, "played": played,
                      "moves_total": len(self.server.actions), "level": self.level,
                      "rules_updated": reply.rules is not None, "notes_updated": reply.notes is not None,
+                     "rules_imports": getattr(self, "imports", None) if reply.rules is not None else None,
                      "query": reply.query, "stops": list(self.stops), "error": error or None})
         with self.log.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(info) + "\n")

@@ -213,3 +213,26 @@ def test_change_report_drops_no_cell_and_names_no_far_jump():
         assert f"({r},{c})" in text, (r, c)
     far = boards.events([[8, 0, 0, 0, 0], [0, 0, 0, 0, 9]], [[9, 0, 0, 0, 0], [0, 0, 0, 0, 8]])
     assert far == ["cells changed: (0,0) 8->9, (1,4) 9->8"]
+
+
+def test_rule_file_gets_no_key_and_no_files_processes_or_network(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "secret-test-key")
+    env = rules.worker_env()
+    assert "OPENROUTER_API_KEY" not in env and "secret-test-key" not in env.values()
+    reads_env = "import os\nKEY = os.environ.get('OPENROUTER_API_KEY')\ndef step(board, action):\n    return None\n"
+    refused = rules.run(reads_env, "predict", 5, board=[[0]], actions=[])
+    assert not refused["ok"] and "import os (line 1)" in refused["error"]
+    for code, word in (("import socket", "import socket"), ("from urllib import request", "import urllib"),
+                       ("x = open('f')", "open()"), ("m = __import__('os')", "__import__()")):
+        result = rules.run(code + "\ndef step(board, action):\n    return None\n", "predict", 5, board=[[0]], actions=[])
+        assert not result["ok"] and word in result["error"], code
+    allowed = "import itertools, math, re\ndef step(board, action):\n    return None\n"
+    assert rules.run(allowed, "predict", 5, board=[[0]], actions=["ACTION1"])["ok"]
+
+
+def test_rule_file_imports_are_recorded(tmp_path):
+    from frameworks.lean.reply import parse
+    from frameworks.lean.tests.test_recorded import replay
+    player = replay("modality-0001-first60.jsonl", tmp_path)
+    player.apply(parse("<rules>import math\nfrom itertools import product\ndef step(board, action):\n    return None\n</rules>"))
+    assert player.imports == ["itertools", "math"]
