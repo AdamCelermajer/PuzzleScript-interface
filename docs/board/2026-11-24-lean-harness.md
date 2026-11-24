@@ -37,13 +37,36 @@ Next suggested step: no rule file at all (below).
 
 What went wrong:
 - With the picture, the lean harness starts cheap: replies 1–2 thought 139–1,683 tokens, against 14k by reply 2 in the smoke run. None of A1–A3 fell into the number-puzzle reading; C1, the same code without the picture, did.
-- The FAILs of A1–A3 come when Qwen must explain the player's tile number, which changes with the floor under it (5 on dark, 6 on grey, 7 on white or target), or its first crate push. It tries to write that hidden state into a board-to-board `step()`, guesses the goal, and simulates by hand. C1's came from undo and the number-puzzle reading.
-- The old harness saw the same numbers and thought little at the same moments: 219–2,410 tokens in the calls after its first grey step, at most 3,780 around its first crate push. It wrote no script and no rule file, and kept the hidden floor in plain-prose notes ("House displays 5/6/7 = house + underlying tile").
-- So the likely cause is the demand to put the game into a rule file, not the encoding itself.
+- The FAILs are the top of a ramp, not spikes (corrected after the independent reading, `fail-readings.md`): the reply before each FAIL already thought 5,000–14,000 tokens. In all six runs that wrote a `rules.py`, thinking jumped at that reply: under 4,400 tokens before it, a median of about 10,000 from it on. The floor-dependent tile number or the first crate push decides only which reply tips over.
+- Two patterns: a surprise answered with rule, goal, code and the next batch at once (A1, A2, A3, A'2), and a guessed "sorted board" goal planned by hand after the planner's "no plan within the limit" (C1, A'1, A'3).
+- The old harness saw the same events, made the same wrong guesses, and dropped each one at the next single move: 2,138 tokens in the call that thought about its first grey step, at most 3,780 around its first crate push. It wrote no script and no rule file; its 15 shell calls only read the picture, `ls` or `wc`. It kept the hidden floor in plain-prose notes ("House displays 5/6/7 = house + underlying tile").
+- So the best-supported cause is the rule file and its tools (demanded or offered), not the encoding itself. It was never tested cleanly: C1 went long with no file on disk, under the demand alone.
 
 So this bundle (the tools, the compact state, the reply format) does not yet make Qwen's thinking drop by itself. Stage 2 has not started.
 
 ## Evidence
+### Round 4, part 1: with the plan handed to it, does Qwen play it briefly? (24 Nov, 6 calls, $0.088)
+A diagnostic only: those rules never ship. `scripts/lean_plan_probe.py` replays the recorded 5 Nov moves (read-only, from the main checkout) to the start of level 3 and of level 4. It checks every board against the recording: 96 and 216 moves matched exactly. It then loads the correct test-data rules (comments stripped, so nothing names the game), and the lean state message carries:
+- the check: 89 and 207 moves predicted, 0 wrong;
+- the planner's plan: 66 moves (501 boards searched) and 158 moves (5,406 boards).
+
+One Qwen call per state, 3 times each, the lean prompt (rules required), Chutes, 15k rule on. Output: `output/lean/probe-plan-20261124/`.
+
+| State | Call | Thinking tokens | Answer |
+|---|---|---|---|
+| Level 3 start | 1 | 9,197 | PLAN |
+| Level 3 start | 2 | 20,695 | FAIL: cut by the chunk counter, no answer |
+| Level 3 start | 3 | 18,323 | FAIL: ended by itself with PLAN, but over 15k, so not played |
+| Level 4 start | 1 | 5,682 | PLAN |
+| Level 4 start | 2 | 4,221 | PLAN |
+| Level 4 start | 3 | 10,784 | PLAN |
+
+**Reading:**
+- Qwen takes the plan every time it answers: 5 of 5 answers are `<act>PLAN</act>`, with notes that restate the rules correctly.
+- It does not think briefly. Before accepting, it re-traces the plan by hand against the rules, push by push. Its worry is the plan's length ("158 moves seems long for what looks like a simple push", "158 moves is expensive if it's wrong"), and at level 3 whether its push rule is right ("I don't have the log at hand").
+- Median 9,990 tokens; 2 of the 3 level-3 calls went over 15k.
+- So the tool premise holds only half-way in this format. A correct plan is accepted, but checking it by hand costs 4–20k tokens. These are single calls with rules Qwen did not write in this conversation, which invites the doubt.
+
 ### Arm A': rules optional (24 Nov, Adam's go)
 **Hypothesis:** demanding the game as a rule file triggers the long replies. D1 kept prose notes and thought little at the same moments.
 
@@ -130,16 +153,16 @@ Notes on the table:
   - *What the thinking did:* worked out which floors can be entered from which, by the player's number (2→{2,4}, 4→{1}, 1→{0,1}), which is the start of Modality's hidden floor-colour rule. It then designed how to carry "the floor under the player" through a board-only `step()`, and guessed goals.
 - **A3 (reply 6, 15,562 tokens; at move 10).**
   - *Trigger:* move 10 was the first surprise. Stepping off the grey tile undid its rule "the player collected the 4 and became 6": the 4 came back and the player was 5 again. No `won()` yet.
-  - *What the thinking did:* weighed "carry" against "terrain" for the 4, guessed goals ("collect all items? 0 and 3 are unreachable"), re-read the picture, and simulated alternative rules for its next batch by hand.
+  - *What the thinking did* (corrected): it had the answer at 16% of the reply ("So the robot is a 5 that shows 6 when standing on a 4-cell"). The other 84% went on goal guessing and on designing a batch around the stop at a wrong prediction ("If it's wrong, the harness stops at the first mispredict, wasting the batch"), not on hidden state in `step()` (code was 9%). At 15,562 tokens it is an ordinary long lean reply, not a runaway.
 - **C1, no picture (reply 3, 23,001 tokens; at move 11).**
-  - *Trigger:* undo (ACTION7) seemed to move the player back and forth, which contradicted its model. No rule file yet, so the planner was idle.
-  - *What the thinking did:* without the picture, Qwen read the board as a sliding number puzzle ("swapping the hole with a neighbor", a row-sorted goal, parity), the same reading as the smoke run. It then planned a full sort by hand, board by board, catching its own errors ("trace error… I wrote the wrong old value").
+  - *Trigger* (corrected): undo (ACTION7) took the first quarter and was solved ("Yes! A7 = undo"). The long part came from the planner limit in the prompt ("until it has seen 100,000 boards or 10 seconds") and a goal with no evidence: it decided a sorted board would be out of the planner's reach. It had only walked on black, so nothing had contradicted the swap reading. No rule file yet.
+  - *What the thinking did:* without the picture, Qwen read the board as a sliding number puzzle ("swapping the hole with a neighbor", a row-sorted goal, parity), the same reading as the smoke run. It then planned a full sort by hand, board by board (45% of the reply), catching its own errors ("trace error… I wrote the wrong old value").
 
-The common thread of A1–A3:
-- The long reply comes at the first move where the player's tile number depends on what it stands on, or where it pushes the crate.
-- A board-to-board rule cannot see what lies under the player. Qwen spends the reply designing around that hidden state, then guessing the goal, then tracing by hand.
-- The planner cannot take over: A2 and A3 had no `won()` yet (the prompt now asks for one only with evidence), and A1's `won()` had just been refused by the check.
-- C1 is different: no picture, the number-puzzle reading, and undo.
+The common thread (corrected after `fail-readings.md`):
+- The FAIL reply is the top of a ramp. The reply before it already thought 5–14k tokens, and five of the seven runs (A1, A2, A3, A'2, A'3) had thought 2.5–3.3 times as much as D1 at the same move count before the FAIL. C1 and A'1 were at 1.3 times: there the FAIL reply itself is the excess.
+- The ramp starts at the reply that first writes `rules.py`, in all six runs that wrote one.
+- A1, A2 and A'2 answer a surprise with the rule, the goal, the code and the next batch at once. A1 and A2 reach "let me just act" only at 61–70% of the reply, around token 14–15k.
+- The planner made the sorted-goal pattern worse: on a guessed goal, "no plan within the limit" read as "close, finish it yourself" (C1, A'1, A'3).
 
 **The capped runs:**
 - **B1:**
@@ -161,7 +184,7 @@ The common thread of A1–A3:
 
 | D1 move | Event | Thinking of the next 3 calls |
 |---|---|---|
-| 15 | first step onto grey (6) | 219, 568, 424 |
+| 15 | first step onto grey (6) | 219, 568, 424 (shell calls reading the picture), then 2,138 in the call that thought about the event |
 | 17 | onto grey again | 2,410, 2,193, 938 |
 | 34 | first crate push | 3,780, 311, 24 |
 | 41 | the winning push | 365, 757, 26 |

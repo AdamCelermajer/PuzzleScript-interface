@@ -104,6 +104,7 @@ def row_for(run: Path, key: str, cache: dict) -> dict:
         fails = [r for r in rows if r.get("thinking_fail")]
         kind, replies = "lean", len(rows)
         fail = f"reply {fails[0]['reply']} ({fails[0]['thinking_tokens']:,})" if fails else "none"
+        thinking_total = sum(thinking)
     else:  # the old OpenCode baseline: one reply = one call
         thinking = [int(call["reasoning"] or 0) for call in recorded]
         transitions = [json.loads(line) for line in (run / "transitions.jsonl").read_text(encoding="utf-8").splitlines()] \
@@ -116,10 +117,19 @@ def row_for(run: Path, key: str, cache: dict) -> dict:
         else:
             to_solve = None
         over = [index + 1 for index, value in enumerate(thinking) if value > LIMIT]
-        kind, replies = "opencode", len(recorded)
-        fail = f"{len(over)} calls over 15k (no rule): first call {over[0]}" if over else "none (no rule in this harness)"
+        kind, replies = ("lean_oc" if (run / "run_config.json").is_file() and
+                         json.loads((run / "run_config.json").read_text(encoding="utf-8")).get("framework") == "lean_oc"
+                         else "opencode"), len(recorded)
+        if result.get("fail"):
+            fail = f"FAIL ({result['fail']['thinking_tokens']:,}{', estimate' if result['fail'].get('estimated') else ''})"
+        else:
+            fail = (f"{len(over)} calls over 15k: first call {over[0]}" if over else "none")
+        thinking_total = sum(thinking)
     completion = sum(int(call["completion"] or 0) for call in recorded)
-    return {"run": run.name, "kind": kind, "reason": result.get("reason"), "levels": result.get("levels_completed"),
+    moves, levels = int(result.get("action_count") or 0), int(result.get("levels_completed") or 0)
+    return {"run": run.name, "kind": kind, "thinking_total": thinking_total,
+            "thinking_per_move": round(thinking_total / moves) if moves else None,
+            "completion_per_level": round(completion / levels) if levels else None, "reason": result.get("reason"), "levels": result.get("levels_completed"),
             "moves": result.get("action_count"), "replies": replies, "calls": len(recorded),
             "median": percentile(thinking, 0.5), "p90": round(percentile(thinking, 0.9)), "max": max(thinking, default=0),
             "fail": fail, "completion_to_solve": to_solve, "completion_total": completion, "cost_usd": round(cost, 4),
@@ -135,15 +145,17 @@ def main() -> None:
     key = api_key("openrouter", env_file=args.env_file)
     cache: dict = {}
     rows = [row_for(run, key, cache) for run in args.runs if run.is_dir()]
-    print("| Run | Harness | Levels | Moves | Replies | Thinking per reply: median / p90 / max | 15k fails | "
-          "Completion tokens to the solve | Cost | End |")
-    print("|---|---|---|---|---|---|---|---|---|---|")
+    print("| Run | Harness | Levels | Moves | Replies (calls) | Thinking per reply: median / p90 / max | Thinking per move | "
+          "15k fails | Completion tokens to the level-1 solve | Completion tokens per solved level | Cost | End |")
+    print("|---|---|---|---|---|---|---|---|---|---|---|---|")
     for row in rows:
         solve = f"{row['completion_to_solve']:,}" if row["completion_to_solve"] is not None else \
             f"not solved ({row['completion_total']:,} in all)"
-        print(f"| {row['run']} | {row['kind']} | {row['levels']} | {row['moves']} | {row['replies']} | "
-              f"{row['median']:,.0f} / {row['p90']:,} / {row['max']:,} | {row['fail']} | {solve} | "
-              f"${row['cost_usd']:.4f} | {row['reason']} |")
+        per_level = f"{row['completion_per_level']:,}" if row["completion_per_level"] is not None else "—"
+        per_move = f"{row['thinking_per_move']:,}" if row["thinking_per_move"] is not None else "—"
+        print(f"| {row['run']} | {row['kind']} | {row['levels']} | {row['moves']} | {row['replies']} ({row['calls']}) | "
+              f"{row['median']:,.0f} / {row['p90']:,} / {row['max']:,} | {per_move} | {row['fail']} | {solve} | "
+              f"{per_level} | ${row['cost_usd']:.4f} | {row['reason']} |")
     total = sum(row["cost_usd"] for row in rows)
     print(f"\ntotal cost: ${total:.4f}; providers: {sorted({p for row in rows for p in row['providers']})}")
     if args.json:
