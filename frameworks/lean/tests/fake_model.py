@@ -40,6 +40,7 @@ class FakeModel:
     def __init__(self, replies: list[dict], port: int = 0, log: Path | None = None) -> None:
         self.replies, self.requests, self.log = list(replies), [], log
         self.streams: list[dict] = []
+        self.generation: dict = {}  # served on GET (the generation record)
         self.served = 0
         model = self
 
@@ -48,6 +49,14 @@ class FakeModel:
 
             def log_message(self, *args) -> None:
                 pass
+
+            def do_GET(self) -> None:  # OpenRouter's generation record (what a call was billed)
+                answer = json.dumps({"data": model.generation}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(answer)))
+                self.end_headers()
+                self.wfile.write(answer)
 
             def do_POST(self) -> None:
                 body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")

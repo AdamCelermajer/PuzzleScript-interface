@@ -15,12 +15,15 @@ is not paid for:
 
 - **The 15k thinking limit** (``thinking_fail_limit``, default 15,000 tokens, 0 = off; Adam, 24 Nov):
   a reply whose thinking passes it is a FAIL and the caller ends the run. While streaming, the
-  thinking is counted with ``fail_counter``: ``chunks`` (one thinking chunk = one token; the probe of
-  24 Nov found this exact on Chutes) or ``chars`` (cut only at ``FAIL_CHARS_PER_TOKEN`` characters per
-  token). A reply that ends by itself fails when the server's ``reasoning_tokens`` is over the limit.
-  The belt: ``max_tokens`` = limit + ``ANSWER_ROOM`` on every uncapped call, so no reply runs past
-  23,000 tokens even if the cut does not stop the upstream. The limit is never sent to the server
-  (that would make it a cap).
+  thinking is counted with ``fail_counter``: ``chars`` (the default: cut only above
+  ``FAIL_CHARS_PER_TOKEN`` characters per token, so a cut is never early) or ``chunks`` (one chunk = one
+  token; the Step 0 probe of 24 Nov found Chutes sends about 2.5 tokens per chunk, so not on Chutes).
+  A reply that ends by itself fails when the server's ``reasoning_tokens`` is over the limit. A cut
+  reply has no usage in its stream: on OpenRouter its billed count is read afterwards from the
+  generation record (no model call); a character cut that turns out to be under the limit is a failed
+  call, not a FAIL. The belt: ``max_tokens`` = limit + ``ANSWER_ROOM`` on every uncapped call, so no reply
+  runs past 23,000 tokens even if the cut comes late or does not stop the upstream. The limit is never
+  sent to the server (that would make it a cap).
 - **The wall-clock deadline** (``deadline``, set by the caller): checked at every streamed line.
 - **A reply from an upstream other than the pinned one.**
 
@@ -53,8 +56,10 @@ CAP_METHOD_CHOICES = ("auto", "server", "forcing")
 CAP_METHODS = {"vast": "server", "openrouter": "forcing"}
 FAIL_LIMIT = 15_000        # Adam's rule: a reply that thinks more than this ends the run as a FAIL
 FAIL_COUNTERS = ("chunks", "chars")
-FAIL_COUNTER = "chunks"    # set from the 24 Nov streaming probe (docs/board/2026-11-24-lean-harness.md)
-FAIL_CHARS_PER_TOKEN = 4.0  # the chars counter cuts only above this many characters per token
+FAIL_COUNTER = "chars"     # from the 24 Nov Step 0 probe: Chutes streams about 2.5 tokens per chunk
+# The chars counter cuts only above this many characters per token: Qwen's thinking had 2.3-3.9 in the
+# smoke run and 4.21 on prose in the probe; a later cut costs at most the belt, an early one a false FAIL.
+FAIL_CHARS_PER_TOKEN = 5.0
 OUTPUT_MAX = 64_000        # output limit when the 15k limit is off (OpenCode's setting in the old runs)
 ANSWER_ROOM = 8_000        # room for the answer on top of the thinking limit or a server cap
 FORCED_ANSWER_MAX = 8_000  # an answer written with thinking off (budget forcing, or the player's forced reply)
@@ -97,9 +102,25 @@ class ChatClient:
     """Streamed chat completions; retries only failures before the first chunk; checks the pinned upstream."""
 
     def __init__(self, url: str, key: str, model: str, *, provider: str, pin: str = "",
-                 timeout: float = READ_TIMEOUT, attempts: int = 6) -> None:
+                 timeout: float = READ_TIMEOUT, attempts: int = 6, stats_url: str = "") -> None:
         self.url, self.key, self.model, self.provider, self.pin = url, key, model, provider, pin
         self.timeout, self.attempts = timeout, attempts
+        self.stats_url = stats_url  # OpenRouter's generation record, for what a cut call was billed
+
+    def billed(self, generation: str, attempts: int = 6) -> dict[str, Any]:
+        """What OpenRouter billed for one generation (it appears a few seconds after the call); {} when unknown."""
+        if not (self.stats_url and generation):
+            return {}
+        request = urllib.request.Request(f"{self.stats_url}?id={generation}", headers={"Authorization": f"Bearer {self.key}"})
+        for attempt in range(attempts):
+            try:
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    data = json.loads(response.read().decode("utf-8")).get("data") or {}
+                return {key: data.get(key) for key in ("native_tokens_prompt", "native_tokens_completion",
+                                                       "native_tokens_reasoning", "total_cost", "cancelled")}
+            except Exception:  # not there yet, or a hiccup
+                time.sleep(2 + 2 * attempt)
+        return {}
 
     def body(self, messages: list[dict], *, thinking: bool, budget: int | None, max_tokens: int,
              effort: str, temperature: float | None) -> dict[str, Any]:
@@ -276,7 +297,8 @@ class LeanSession(CliSession):
         else:
             raise HarnessError("lean runs openrouter/<vendor>/<model> or vast/<served-name> models")
         self.client = ChatClient(self.record_calls(endpoint + "/chat/completions"), key, self.native_model,
-                                 provider=self.provider, pin=self.pin_provider)
+                                 provider=self.provider, pin=self.pin_provider,
+                                 stats_url=endpoint + "/generation" if self.provider == "openrouter" else "")
         self.cap = CAPS[self.thinking_cap]
         self.method = (self.cap_method if self.cap_method != "auto" else CAP_METHODS[self.provider]) if self.cap else "none"
         self.session_id = f"lean-{self.private.name}"
@@ -324,6 +346,11 @@ class LeanSession(CliSession):
             reply = first
             if first["cut"] == "deadline":
                 timed_out, error = True, "the run's wall-clock limit passed during the reply; nothing was played"
+                reply = {**first, "text": ""}
+            elif think and first["cut"] == "thinking_limit" and record["thinking_tokens"] <= self.thinking_fail_limit:
+                # a character cut that the billed count shows came below the limit: a failed call, not a FAIL
+                error = (f"the reply was cut at {first['chars']:,} thinking characters, but it had only "
+                         f"{record['thinking_tokens']:,} tokens; the call is lost")
                 reply = {**first, "text": ""}
             elif think and self.thinking_fail_limit and record["thinking_tokens"] > self.thinking_fail_limit:
                 record["thinking_fail"] = True  # the caller ends the run; the reply is not played
@@ -385,8 +412,20 @@ class LeanSession(CliSession):
         record["calls"] += 1
         usage = reply["usage"]
         counted = server_thinking(reply)
+        if reply["cut"]:  # no usage in a cut stream: what was billed, from the generation record
+            billed = self.client.billed(reply["id"])
+            if billed:
+                record["billed"] = billed
+                usage = {"prompt_tokens": billed.get("native_tokens_prompt"),
+                         "completion_tokens": billed.get("native_tokens_completion"),
+                         "completion_tokens_details": {"reasoning_tokens": billed.get("native_tokens_reasoning")},
+                         "cost": billed.get("total_cost")}
         if think:
             tokens, estimated = thinking_tokens(reply, self.fail_counter)
+            if reply["cut"] and record.get("billed", {}).get("native_tokens_reasoning") is not None:
+                # all the thinking generated, the tokens after the cut included: not an estimate
+                tokens, estimated = int(record["billed"]["native_tokens_reasoning"]), False
+                record["thinking_source"] = "billed (includes tokens generated after the cut)"
             record["thinking_tokens"] += tokens
             record["estimated"] = record["estimated"] or estimated
             record["thinking_chunks"] = record.get("thinking_chunks", 0) + reply["chunks"]

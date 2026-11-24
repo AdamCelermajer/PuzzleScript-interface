@@ -29,10 +29,10 @@ def fake(monkeypatch):
     model.stop()
 
 
-def session(tmp_path, cap="unlimited", method="auto", limit=15_000, deadline=None):
+def session(tmp_path, cap="unlimited", method="auto", limit=15_000, deadline=None, counter="chars"):
     new = LeanSession()
     new.thinking_cap, new.cap_method, new.driver, new.thinking_fail_limit = cap, method, "lean", limit
-    new.deadline = deadline
+    new.deadline, new.fail_counter = deadline, counter
     return new.start(tmp_path / "work", "SYSTEM", "vast/fake", "xhigh", "player", tmp_path / "out")
 
 
@@ -94,7 +94,8 @@ def test_20k_thinking_is_cut_early_and_ends_the_run_as_a_fail(fake, tmp_path):
     assert stream["sent"] < stream["planned"] == 20_000
     record = lean.replies[0]
     assert record["thinking_fail"] and record["cut"] == "thinking_limit" and record["estimated"]
-    assert record["thinking_tokens"] == 15_001
+    assert record["thinking_chars"] > 75_000  # the character counter cuts above 5 characters per token
+    assert record["thinking_tokens"] == round(record["thinking_chars"] / 2.4)  # no billed count on vLLM: estimate
     out = tmp_path / "out"
     for name in ("prompt.md", "thinking.txt", "why.md"):
         assert (out / "fail" / name).is_file()
@@ -104,11 +105,48 @@ def test_20k_thinking_is_cut_early_and_ends_the_run_as_a_fail(fake, tmp_path):
     why = (out / "fail" / "why.md").read_text(encoding="utf-8")
     assert "no model was called" in why and "| Section | Characters | About tokens |" in why
     assert "Most repeated 6-word phrases" in why and "First paragraph" in why
-    assert player.fail["reply"] == 1 and player.fail["thinking_tokens"] == 15_001 and player.fail["estimated"]
+    assert player.fail["reply"] == 1 and player.fail["thinking_tokens"] > 15_000 and player.fail["estimated"]
     rows = [json.loads(line) for line in (out / "replies.jsonl").read_text(encoding="utf-8").splitlines()]
     assert rows[-1]["error"] == "thinking_over_15k" and rows[-1]["played"] == 0
     # the recorder saved the cut call
     assert (out / "calls" / "0001.json").is_file()
+
+
+def test_the_chunk_counter_cuts_after_15000_chunks(fake, tmp_path):
+    fake.replies = [{"thinking": "step " * 20_000, "text": "<act>ACTION1</act>", "reasoning_tokens": 20_000}]
+    lean = session(tmp_path, counter="chunks")
+    player = player_for(lean, tmp_path)
+    assert player.run() == "thinking_over_15k"
+    lean.close()
+    assert lean.replies[0]["thinking_tokens"] == 15_001 and lean.replies[0]["thinking_chunks"] == 15_001
+
+
+def test_a_character_cut_under_the_limit_by_the_billed_count_is_a_failed_call(fake, tmp_path):
+    # prose of 6 characters per token: the character cut comes at 12,500 tokens
+    fake.replies = [{"thinking": "abcdef" * 20_000, "chunks": 20_000, "text": "<act>ACTION1</act>", "reasoning_tokens": 20_000}]
+    fake.generation = {"native_tokens_reasoning": 12_600, "native_tokens_completion": 12_600, "total_cost": 0.016,
+                       "cancelled": True}
+    lean = session(tmp_path)
+    lean.client.stats_url = fake.url + "/generation"
+    result = lean.turn("STATE")
+    lean.close()
+    record = lean.replies[0]
+    assert not record.get("thinking_fail") and record["thinking_tokens"] == 12_600 and not record["estimated"]
+    assert "the call is lost" in result.error and record["cost_usd"] == 0.016
+
+
+def test_a_cut_reply_is_counted_by_its_billed_record(fake, tmp_path):
+    fake.replies = [{"thinking": "step " * 20_000, "text": "<act>ACTION1</act>", "reasoning_tokens": 20_000}]
+    fake.generation = {"native_tokens_reasoning": 15_400, "native_tokens_completion": 15_400, "total_cost": 0.019,
+                       "cancelled": True}
+    lean = session(tmp_path)
+    lean.client.stats_url = fake.url + "/generation"
+    player = player_for(lean, tmp_path)
+    assert player.run() == "thinking_over_15k"
+    lean.close()
+    record = lean.replies[0]
+    assert record["thinking_tokens"] == 15_400 and not record["estimated"] and record["billed"]["cancelled"]
+    assert record["thinking_source"].startswith("billed")
 
 
 def test_14k_thinking_is_not_a_fail(fake, tmp_path):
@@ -264,6 +302,7 @@ def openrouter_session(tmp_path, fake, monkeypatch, cap):
     new.start(tmp_path / "work", "SYSTEM", "openrouter/qwen/qwen3.8-27b", "xhigh", "player", tmp_path / "out",
               provider="chutes")
     new.client.url = fake.url + "/chat/completions"
+    new.client.stats_url = ""  # never ask the real OpenRouter for a generation record in a test
     return new
 
 
