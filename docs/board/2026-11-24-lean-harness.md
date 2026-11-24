@@ -5,63 +5,204 @@ order: 5
 threads: [token-cut]
 links:
   - "Token cut (12 Nov) | docs/board/2026-11-12-token-cut.md"
-  - "Cap probe script | scripts/lean_cap_probe.py"
   - "Lean framework | frameworks/lean/framework.py"
   - "Lean harness | harnesses/lean.py"
-runs: []
+  - "Stage 1 report script | scripts/lean_stage1_report.py"
+  - "Step 0 probe script | scripts/lean_stream_probe.py"
+runs: [output/lean/stage1/A1, output/lean/stage1/A2, output/lean/stage1/A3, output/lean/stage1/B1, output/lean/stage1/B2, output/lean/stage1/C1, output/lean/stage1/D1]
 ---
 ## Question
 Can Qwen 3.8-27B keep its levels with much less thinking, if the harness hands it everything a program can do?
 
-The goal (Adam, 24 Nov): the harness gives Qwen enough that it does not *need* long thinking, so its thinking drops on its own, with no cap. The cap stays as a backstop and as a comparison condition.
+The goal (Adam, 24 Nov): the harness gives Qwen enough that it does not *need* long thinking, so its thinking drops on its own, with no cap. The cap stays as a backstop and as a comparison condition. Adam's rule: a reply that thinks more than 15,000 tokens ends the run as a FAIL.
 
 ## Current answer
-The harness is built and tested: framework `lean` plus harness `lean`, on branch `t3/qwen-lean-harness`.
-- Every call rebuilds a compact state.
-- The harness runs the planner, the rule checker, the change report and the untried-action report itself.
-- A reply can play a whole plan.
-- The thinking cap is a switch: `unlimited` (default), `4k`, `1k` or `off`.
+**Stage 1 is a no-go.** It ran Modality level 1 on Chutes, 7 runs, $0.80 in total.
 
-On OpenRouter/Chutes, the server ignores both cap fields. The cap there is enforced by budget forcing, which works.
+| Arm | Result |
+|---|---|
+| A (all tools, picture, no cap) | 3 of 3 runs FAIL on the 15k rule, at replies 6, 9 and 6, after 10–19 moves. No level. |
+| B (4k cap) | The cap held in every reply (max 4,003 tokens), but no level: one run ran out of time after 94 moves, the other went idle after 39. |
+| C (no picture) | FAIL at reply 3. |
+| D (the old OpenCode baseline, same day, same provider) | Level 1 solved at move 41: 65 calls, median 219 and max 3,780 thinking tokens per call, 45k completion tokens, $0.14. |
 
-The one paid smoke run (Modality, cap off, 7 replies, 14 moves, $0.20) did **not** show thinking dropping on its own. It rose from 1k to 54k tokens per reply while Qwen built a wrong theory of the game, and no level was solved. Over the same first 14 moves, the same model through OpenCode thought far less:
-- on the same provider (Chutes, 4 Nov), at most 7.6k tokens;
-- on our vLLM (5 Nov), 11k;
-- this run, 156k.
+What went wrong:
+- With the picture, the lean harness starts cheap: replies 1–2 thought 139–1,683 tokens, against 14k by reply 2 in the smoke run, and no run fell into the number-puzzle reading.
+- But every FAIL comes when Qwen must explain the player's tile number, which changes with the floor under it (5 on dark, 6 on grey, 7 on white or target). It tries to write that hidden state into a board-to-board `step()`, guesses the goal, and simulates by hand.
+- The old harness never had to write a rule file. It played one move per call and thought little.
 
-So the rise comes from this harness, not from the provider.
-
-That is a single short run, but it is a warning. Three general fixes came out of it and are in the code; the run did not use them yet. Pilot commands are below, waiting for Adam's go.
+So this bundle (the tools, the compact state, the reply format) does not yet make Qwen's thinking drop by itself. Stage 2 has not started.
 
 ## Evidence
+### Stage 1 (24 Nov, Adam's go)
+Modality, level 1 only, 800 moves shown, at most 60 replies and 90 minutes per run, effort xhigh, OpenRouter pinned to Chutes, no fallbacks. The 15k rule was on for every lean run. The runs used my own copy of the game service (ports 3643/8100), at most 2 at a time. Spending was checked after every run (hard stop $5).
+
+| Run | Arm | Levels | Moves | Replies | Thinking per reply: median / p90 / max | 15k fails | Completion tokens to the solve | Cost | End |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 | tools, picture, no cap | 0 | 19 | 9 | 8,573 / 14,392 / 21,626 | reply 9 (21,626) | not solved (80,071 in all) | $0.0999 | thinking_over_15k |
+| A2 | tools, picture, no cap | 0 | 15 | 6 | 5,622 / 18,435 / 22,832 | reply 6 (22,832) | not solved (53,227 in all) | $0.0664 | thinking_over_15k |
+| A3 | tools, picture, no cap | 0 | 10 | 6 | 4,271 / 12,594 / 15,562 | reply 6 (15,562) | not solved (37,111 in all) | $0.0464 | thinking_over_15k |
+| B1 | as A, 4k cap | 0 | 94 | 53 | 4,001 / 4,003 / 4,003 | none | not solved (220,502 in all) | $0.2949 | wall_budget_exhausted (5,408 s) |
+| B2 | as A, 4k cap | 0 | 39 | 19 | 4,001 / 4,003 / 4,003 | none | not solved (83,156 in all) | $0.1106 | agent_idle |
+| C1 | as A, no picture | 0 | 11 | 3 | 9,623 / 20,325 / 23,001 | reply 3 (23,001) | not solved (33,959 in all) | $0.0422 | thinking_over_15k |
+| D1 | old OpenCode baseline | 1 | 41 | 65 calls | 219 / 2,063 / 3,780 | none (no such rule there; no call over 15k) | 45,064 | $0.1376 | level_target_reached |
+
+Notes on the table:
+- All 15k counts are the server's `reasoning_tokens`, not estimates. No run was cut early by the character counter: the failing replies had 2.3–3.2 characters per token, so they ran to the 23,000-token belt (or ended by themselves just over 15k).
+- Under the 4k cap every reply after the first was cut and answered by a thinking-off call (49 of 53 replies in B1, 18 of 19 in B2). No reply went over the cap.
+- Costs come from `calls/`, with OpenRouter's generation record for calls that had no usage.
+- Total: **$0.7980**, all from Chutes. Table and totals: `uv run python scripts/lean_stage1_report.py output/lean/stage1/*/` (also in `output/lean/stage1/report.json`).
+
+**Gate (decision.md):**
+
+| Condition | Required | Got | Verdict |
+|---|---|---|---|
+| Arm A, 15k fails | none in 3 runs | 3 of 3 | fail |
+| Arm A, level 1 solved | in at least 2 of 3 | 0 of 3 | fail |
+| Arm B, level 1 solved | in at least 1 of 2, no reply over the cap | 0 of 2 (the cap held) | fail |
+
+**No-go** (2 or more 15k fails in arm A). As the decision asks, I read the `why.md` files of A1 and A2 before the next run started. I then ran the rest of the set Adam had approved: it stayed far below the budget, and arm B answers whether the cap holds where arm A fails.
+
+**Each 15k FAIL, from its `why.md` and its thinking:**
+- **A2 (reply 6, 22,832 tokens; at move 15).**
+  - *Trigger:* move 15 was its first crate push, which its rules mispredicted. Its rules had no `won()`, so the planner was idle.
+  - *What the thinking did:*
+    - rebuilt a "player stands on tiles that reappear when it leaves" model;
+    - then guessed goals: "push 3 onto 0?", "crush the 1s?", "collect 0?";
+    - re-read the picture;
+    - wrote a rule file with a hand-kept table of the tiles hidden under the player;
+    - checked that file against all 15 moves in its head.
+- **A1 (reply 9, 21,626 tokens; at move 19).**
+  - *Trigger:* move 19 was its first crate push. Its rules returned None for moves 18 and 19. The check showed `won()` True after move 18, a board where the level went on, which refuted its goal guess "player on 0". The planner reached only 5 boards.
+  - *What the thinking did:* worked out which floors can be entered from which, by the player's number (2→{2,4}, 4→{1}, 1→{0,1}), which is the start of Modality's hidden floor-colour rule. It then designed how to carry "the floor under the player" through a board-only `step()`, and guessed goals.
+- **A3 (reply 6, 15,562 tokens; at move 10).**
+  - *Trigger:* move 10 was the first surprise. Stepping off the grey tile undid its rule "the player collected the 4 and became 6": the 4 came back and the player was 5 again. No `won()` yet.
+  - *What the thinking did:* weighed "carry" against "terrain" for the 4, guessed goals ("collect all items? 0 and 3 are unreachable"), re-read the picture, and simulated alternative rules for its next batch by hand.
+- **C1, no picture (reply 3, 23,001 tokens; at move 11).**
+  - *Trigger:* undo (ACTION7) seemed to move the player back and forth, which contradicted its model. No rule file yet, so the planner was idle.
+  - *What the thinking did:* without the picture, Qwen read the board as a sliding number puzzle ("swapping the hole with a neighbor", a row-sorted goal, parity), the same reading as the smoke run. It then planned a full sort by hand, board by board, catching its own errors ("trace error… I wrote the wrong old value").
+
+The common thread:
+- In A1–A3 the long reply comes at the first move where the player's tile number depends on what it stands on, or where it pushes the crate.
+- A board-to-board rule cannot see what lies under the player. Qwen spends the reply designing around that hidden state, then guessing the goal, then tracing by hand.
+- It has no `won()` to plan with yet, because the prompt now asks for one only with evidence, so the planner cannot take over.
+
+**The capped runs:**
+- **B1:**
+  - decided white floor (1) is a wall, so it never stepped from grey onto white;
+  - read undo as a hidden "facing";
+  - its rule file returned a list of boards for ACTION7, which errored in the harness;
+  - still blocked after 94 moves.
+- **B2:**
+  - learned that number 7 hides what the player stands on ("the robot's true ground is hidden state") and learned the push;
+  - guessed a wrong goal ("push 3 off the board");
+  - its rule file then raised an error on every action, and it played nothing for its last 6 replies (idle).
+
+**The old baseline (D1):**
+- OpenCode on Chutes, today, same limits: one move per call, thinking per call median 219 and max 3,780.
+- Level 1 solved at move 41, with 45k completion tokens.
+- It is the first same-provider reference that solved anything (the 4 Nov run solved nothing in 327 moves).
+
+**Commands** (run from this worktree; the launcher reads `OPENROUTER_API_KEY` from the environment or `.env`):
+
+```powershell
+$common = "--framework lean --harness lean --model openrouter/qwen/qwen3.8-27b --provider chutes --effort xhigh --game-id ps_modality-v1 --backend-url http://127.0.0.1:8100 --max-steps 800 --stop-after-levels 1 --max-replies 60 --max-wall-seconds 5400"
+# A1, A2, A3
+uv run python -m harnesses.launch $common --output-dir output/lean/stage1/A1
+# B1, B2
+uv run python -m harnesses.launch $common --thinking-cap 4k --output-dir output/lean/stage1/B1
+# C1
+uv run python -m harnesses.launch $common --no-picture --output-dir output/lean/stage1/C1
+# D1: the old OpenCode baseline
+uv run python -m harnesses.launch --framework baseline --driver agent --harness opencode --model openrouter/qwen/qwen3.8-27b --provider chutes --effort xhigh --game-id ps_modality-v1 --backend-url http://127.0.0.1:8100 --max-steps 800 --stop-after-levels 1 --max-wall-seconds 5400 --output-dir output/lean/stage1/D1
+```
+
+### Round 2: the council's work order (24 Nov)
+Two reviews and the judge's decision are in `lean-harness-council-20261124/`, next to the repository. Every item of the work order is done, in its order:
+
+| # | Item | What changed |
+|---|---|---|
+| 1 | 15k thinking limit (Adam) | Every call is streamed. A reply whose thinking passes 15,000 tokens ends the run as a FAIL: `reason: thinking_over_15k`, nothing of it played, a `fail` object in `result.json`, and three files: `fail/prompt.md`, `fail/thinking.txt` (all of it) and `fail/why.md` (written by code, no model call). The rest of the mechanics are in "How the limit and the cap are enforced" below. |
+| 2 | Picture | `frame.png` goes with every call as one image part, as OpenCode sent it (`--no-picture` turns it off). The system prompt gets one sentence when it is on. |
+| 3 | Pilot settings | Stage 1 as above. |
+| 4 | Planner report | It counts None returns per action and tracks the depth searched. It says "no depth limit" or "no plan of N moves or fewer", and "no goal yet: the planner is idle". At most 3 lines. The system prompt says the planner tries every sequence, shortest first, up to its limits. |
+| 5 | Level move log | "Moves on this level" lists every move of the level (the last 40; older ones as a count), with a mark before the last reply's moves. |
+| 6 | Checker | `won()` is tested on every board where the level went on. Moves where `step` returned None are listed by number. It says "your rules predict nothing yet", and when a new rule file predicts fewer moves than the one before. |
+| 7 | Prompt text | The change-report line is fixed. New sentences: try the actions first, add `won()` only with evidence, a move is cheap, write rules.py once in the answer. The system prompt grew by about 60 tokens. |
+| 8 | No paid reply thrown away | `A1`…`A7` are read as actions. An `<act>` with only unknown words keeps the reply's notes and rules. A rule file that does not load keeps the last good one (the rejected one is saved as `rules_rejected.py`). Forcing passes a cut answer on. A forced reply gets 8,000 tokens. A forced reply that fails is recorded. |
+| 9 | Change report | No changed cell is dropped beyond the line limit. A far jump is printed as cells, not as a move. |
+| 10 | Rule-file process | Empty environment, temporary folder. os, sys, subprocess, socket, urllib, http, pathlib, shutil, importlib and ctypes are refused, and so are open, __import__, eval, exec and compile. A refusal gives the model an error line. Imports are recorded per reply. |
+| 11 | Stats | Completion tokens per move and per solved level; thinking counted when it is switched off; forced answers; the fail fields. |
+| 12 | Offline smoke replay | `test_smoke_replay.py` replays the 14 recorded moves and 7 replies: the run FAILs at reply 4 (17,739 tokens, server count) after 9 moves, as required. New prompt sizes are in the table below. |
+| 13 | Correct Modality rules (test data) | See "Correct rules for one recorded game" below. |
+
+Found on the way: an error line from the rule file named its line number but printed no source text, because the file is compiled from a string. It now quotes the line.
+
+Offline replay, prompt sizes (old smoke prompts against the new code, no picture):
+
+| Prompt | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+|---|---|---|---|---|---|---|---|
+| Old, characters | 654 | 2,122 | 3,859 | 4,435 | 4,212 | 6,058 | 5,408 |
+| New, characters | 708 | 2,500 | 4,616 | 5,429 | 5,150 | 7,317 | 6,883 |
+| New, about tokens | 177 | 625 | 1,154 | 1,357 | 1,287 | 1,829 | 1,720 |
+
+### Step 0 probe (24 Nov, 2 calls, $0.00168)
+`scripts/lean_stream_probe.py`: both calls went through the harness's own client and recorder, pinned to Chutes, with test limit 300.
+
+| Question | Result |
+|---|---|
+| Does thinking arrive in the stream? | Yes, as `reasoning` deltas. |
+| Do chunks match tokens? | **No.** The picture call ended at the server's 300-token limit after 118 thinking chunks: 0.39 chunks per token, about 2.5 tokens per chunk. Characters: 4.21 per token (prose describing the picture). |
+| What does a cut call cost? | The client cut after 301 chunks (1,722 characters) and closed the stream. OpenRouter's generation record: `cancelled: true`, 1,050 thinking tokens billed for about 770 received (about 280 ran on after the cut), $0.0013. Billing stops at the cancellation. |
+| Is the picture accepted? | Yes. Prompt tokens were 175 with the picture against 96 without, and the thinking describes the board correctly ("a blue square… an orange square… the right half has a dark background"). |
+
+### Correct rules for one recorded game (item 13, test data only)
+`frameworks/lean/tests/data/modality_rules.py`, a correct `rules.py` for Modality in the model's format, written by hand from the game's source:
+- **Length:** 80 lines (60 without comments and blank lines), 3,809 characters.
+- **It needs a table of tile numbers.** One number is one picture, combining floor, target and thing: white 1, black 2, grey 4, targets 0 and 9, crate on white/black/grey 3/8/10, player on white/black/grey 7/5/6.
+- **Two things in the encoding make a board-only rule hard:**
+  - the player covers a target completely, so the rule must infer the target under the player from "no target visible";
+  - a crate on a target is never seen, because every level has one crate and the winning board turns into the next level at once. `won()` must recognise a board never observed.
+- **Checker:** no contradiction in any of the 54 checked moves of the 60 recorded ones (the other 6 are RESET, undo or the level-ending move, where `won()` was correct).
+- **Planner, default limits (100,000 boards, 10 s):** shortest plans for all four levels: 6 moves (15 boards), 33 (92), 66 (501) and 158 (5,406 boards, 0.75 s). The planner limit does not bind on Modality.
+
+These are the same difficulties the Stage 1 runs died on (the hidden floor under the player). Nothing from this file went into the prompt or the tools.
+
+### Where I departed from the decision, and why
+- **The counter cuts at 5.0 characters per token, not 4.0.** The Step 0 probe measured 4.21 characters per token on prose thinking. At 4.0, such a reply would be cut at about 14,250 tokens: a false FAIL, which spoils the primary number. A later cut costs at most the belt (23,000 tokens; the failing Stage 1 replies cost $0.03–0.04 each). The decision had expected the chunk counter instead, but the probe found Chutes sends about 2.5 tokens per chunk, so chunks cannot count tokens there.
+- **A character cut that the billed count shows was under 15k is a failed call, not a FAIL.** The reply is lost and retried, as any failed call. This uses OpenRouter's generation record, which the harness now reads for every cut call (a cut stream carries no usage). It never happened in Stage 1.
+- **eval, exec and compile are refused too**, next to open and __import__: each can run an import past the check.
+- **`status` stays `completed` on a FAIL**, with `reason: thinking_over_15k` and the `fail` object. The workbench catalog shows `status` as it is, and knows only `completed` and `error`.
+- **`why.md` has no model-written part**, per Adam's lead. A stronger reader can label `thinking.txt` afterwards.
+- **A forced reply that fails is counted as a failed call**, but, as with every failure, a good reply after it resets the "three in a row" count. Such a run ends on its reply limit.
+- **I ran the full Stage 1 set after the no-go**, as Adam's go listed it, after reading the A1 and A2 `why.md` files.
+
 ### Design, and why
 **Base: our own loop**, as a new framework `lean` (`frameworks/lean/`) with a new harness `lean` (`harnesses/lean.py`).
-- Why not OpenCode: we must decide exactly what each request holds: no old thinking, a state rebuilt every call. Budget forcing also needs a second call with thinking off. OpenCode allows neither.
+- Why not OpenCode: we must decide exactly what each request holds: no old thinking, a state rebuilt every call. Budget forcing also needs a second call with thinking off, and the 15k rule needs our own stream. OpenCode allows none of these.
 - Why not Pi: another dependency, with the same limits.
 - Why not `my_agent` as is: its loop keeps a growing conversation. Here there is no conversation at all. Only its request code (`providers/chat.py`) was reused, without the key bank.
 
-**One call = one reply, with the prompt rebuilt from the run's state.** Each call is the system prompt plus one message holding:
-- the model's rule file `rules.py` and its notes;
-- the board at the level start, if it differs from now;
-- the current board, with row and column numbers;
-- what the moves since the last reply did;
+**One call = one reply, with the prompt rebuilt from the run's state.** Each call is the system prompt, the board picture and one message holding:
+- the model's `rules.py` and notes;
+- the level's start board (when it differs from now) and the current board, with row and column numbers;
+- every move of the level, with what it changed;
 - the rule check, the planner's result and untried actions;
 - the answer to its last query;
 - its previous reply, without thinking.
 
-Old thinking is never sent again (switch `keep_thinking`, default 0). Requests were 1.1–3.0k tokens in the smoke run. The 5 Nov run sent 318k input tokens over the same 14 moves.
+Old thinking is never sent again (`--keep-thinking`, default 0). Stage 1 requests were about 1–3k tokens plus the picture.
 
 **The model's job is rules and goal; the harness's job is bookkeeping and search.**
 - The model writes `rules.py`: `step(board, action)` returns the next board, or None for "no rule yet"; `won(board)` is its goal guess.
-- The tools run that file in a separate `python -I` process with a time limit. A broken, slow or printing file only gives an error line.
-- No tool knows any game; every rule and goal comes from the model.
+- The tools run that file in a separate `python -I` process with a time limit, an empty environment and no file, process or network access.
+- No tool knows any game.
 
 **A reply can play many moves.**
 - `<act>ACTION3*3 ACTION2</act>` plays moves in order; `<act>PLAN</act>` plays the planner's plan.
-- A sequence stops at a level end, or at the first move whose board the rules predicted wrong. A None prediction never stops it.
-- `<rules>…</rules><act>PLAN</act>` installs the rules, plans and plays in one reply.
+- A sequence stops at a level end, or at the first move the rules predicted wrong. A None prediction never stops it.
 
-**Reply format:** blocks `<act>`, `<rules>`, `<notes>` and `<query>` in the answer text. Plain text rather than tool calls, so the format is the same with thinking on or off and on any provider, and Python needs no JSON escaping. A reply with no usable block gets one forced reply with thinking off.
+**Reply format:** blocks `<act>`, `<rules>`, `<notes>` and `<query>` in the answer text. Plain text rather than tool calls, so the format is the same with thinking on or off and on any provider. A reply with no usable block gets one forced reply with thinking off.
 
 ### What each part answers in the audit
 Audit: `thinking-audit-20261124/REPORT.md`, next to the repository.
@@ -69,158 +210,113 @@ Audit: `thinking-audit-20261124/REPORT.md`, next to the repository.
 | Part | Audit finding |
 |---|---|
 | Planner run by the harness from the board it holds, before the model thinks; its result is in the prompt | Hand search is 50% of all thinking and 68% of what a 4k cap cuts. 64% of hand search came after the model had written its own search script. |
-| "No plan" worded as "your rules allow no plan … about your rules, not the level", with boards searched and the actions that never changed a board | With a wrong rule, a planner says "no plan" faster and with more authority. |
-| Plan player that stops at the first surprise | Executors built by closed models (and once by Qwen). Playing a 158-move plan one call per move cost 21,685 thinking tokens. |
-| Rule checker over every recorded move, run whenever rules or moves change; `won()` tested against level ends | Rule guessing is 17%, and more than half of the checked rule segments were wrong. |
-| "No contradiction in N moves. That does not prove the rules right." | Wrong rules can fit every move so far. |
+| "No plan" with boards searched, None counts and "no depth limit" | With a wrong rule, a planner says "no plan" faster and with more authority; in the smoke run "8 boards" was read as a shallow planner. |
+| Plan player that stops at the first surprise | Executors built by closed models (and once by Qwen). |
+| Rule checker over every recorded move; `won()` on every board; None moves listed | Rule guessing is 17%, and more than half of the checked rule segments were wrong. |
 | "The same board and action gave different results" | Hidden state, animation and undo cannot be fitted by board-to-board rules. |
-| Change report: moves, then every other changed cell as old->new, and "same board as before move N" | Misreads seed long wrong-rule thinking; undo was never recognised in three runs. |
-| `<query>` move-log query | Tracking from memory: 40% of checked tracking segments were wrong. |
+| Change report with every changed cell, and "same board as before move N" | Misreads seed long wrong-rule thinking; undo was never recognised in three runs. |
+| The level's move log in every prompt; `<query>` | Tracking from memory: 40% of checked tracking segments were wrong. |
 | Untried-action report | All three unfinished Knightoban runs failed on one untried action. |
 | Old thinking dropped; rule file and notes always shown | Old thinking was 57–73% of all input on 5 Nov. |
-| Forced reply when a reply has no block | Three 5 Nov IceCrates replies (101k tokens) ended with no action. |
-| Thinking cap as a backstop | Looping is 5% of thinking, and no tool does that work. |
+| 15k rule and thinking cap | Looping is 5% of thinking, and no tool does that work. |
 
-### How the cap is enforced
-`thinking_cap`: `unlimited` (default, no cap), `4k`, `1k` or `off` (thinking disabled). `cap_method`: `auto`, `server` or `forcing`.
-- **vLLM (`vast/<name>`), `server` (what `auto` picks there):**
-  - The request carries `thinking_token_budget` at the top level, with `max_tokens` = cap + 8,000 for the answer. vLLM then forces the end-of-thinking string (vLLM docs, "Thinking Budget Control").
-  - The server needs `--reasoning-parser qwen3`.
-  - **Not tried on a real server yet.**
-- **OpenRouter/Chutes, `forcing` (what `auto` picks there):** the probe showed Chutes ignores both cap fields (table below). Budget forcing works instead:
-  - the first call has `max_tokens` = cap, so its thinking cannot pass the cap;
-  - if it ends on the limit, a second call with thinking off (`reasoning.enabled: false`) gets the cut thinking as context and writes the answer.
-- **`off`:** `reasoning.enabled: false` on OpenRouter (0 thinking tokens on Chutes), `enable_thinking: false` on vLLM.
-- **Every reply records** its thinking tokens and `over_cap`. The count is the server's `reasoning_tokens`, or an estimate from characters when there is none. We trust the cap only where no reply is over it.
+### How the limit and the cap are enforced
+**The 15k limit** (`--thinking-fail-limit`, default 15,000; 0 = off):
+- Every call is streamed and counted as it arrives. The counter cuts above 5.0 characters per token (75,000 characters), then closes the connection.
+- A reply that ends by itself fails when the server's `reasoning_tokens` is over the limit.
+- A cut reply's count comes from OpenRouter's billed record.
+- The belt: every uncapped call has `max_tokens` = 23,000 (limit + 8,000), on OpenRouter and on vLLM. The limit is never sent to the server, because that would make it a cap.
+- The recorder closes the upstream when our client hangs up, and still saves the call.
+- The run's wall-clock limit is checked at every streamed line (B1 ended at 5,408 s on a 5,400 s limit).
+- A call is retried only if it failed before its first chunk.
 
-Probe, 24 Nov (`scripts/lean_cap_probe.py`, 5 calls, $0.0102): a prompt that asks for long thinking, a cap of 300 tokens, the reply pinned to Chutes.
+**The cap** (`--thinking-cap`: `unlimited` default, `4k`, `1k`, `off`):
+- **vLLM, `server`:** `thinking_token_budget` at the top level of the request. Not tried on a real server.
+- **OpenRouter/Chutes, `forcing`:** Chutes ignores both cap fields (probe, round 1). So the first call has `max_tokens` = the cap. If it ends on the limit, a thinking-off call gets what was written and writes the answer. In Stage 1 no reply passed 4,003 tokens.
+- **`off`:** thinking disabled on both providers.
+
+Round 1 cap probe (5 calls, $0.0102), cap 300:
 
 | Request | Finish | Thinking tokens | Cap held? |
 |---|---|---|---|
 | `reasoning.max_tokens: 300` | stop | 1,713 | no |
-| `thinking_token_budget: 300` (top level) | length (at `max_tokens` 3,000) | 3,001 | no |
+| `thinking_token_budget: 300` | length (at 3,000) | 3,001 | no |
 | `reasoning.enabled: false` | stop | 0 | yes (thinking off) |
-| forcing, call 1: `max_tokens: 300` | length | 301 | yes |
-| forcing, call 2: thinking off, cut thinking in the prompt | stop | 0 | answered (95 primes) |
+| forcing: `max_tokens: 300`, then thinking off | length, then stop | 301, then 0 | yes |
 
 ### Tools and their switches
-All tools are on by default. Each can be turned off alone, as a framework option and as a flag of `python -m harnesses.launch --framework lean`.
+All tools are on by default. Each can be turned off alone (framework option and launcher flag):
 
-| Tool | Runs | Off with |
-|---|---|---|
-| Change report (event lines; off: only the actions are listed) | every move | `--no-changes` |
-| Rule checker (all recorded moves; `won()` against level ends; contradictions) | before each call, if rules.py or the moves changed | `--no-checker` |
-| Planner (breadth-first; at most `--plan-states` boards and `--plan-seconds` s) | before each call, if rules.py or the board changed; on `<act>PLAN</act>` | `--no-planner` |
-| Plan player (stops at the first wrong prediction) | while a sequence plays | `--no-player` |
-| Untried actions (this level; with the tiles now on screen) | before each call | `--no-untried` |
-| Move-log query (`move N`, `moves A-B`, `action X`, `tile T`) | on `<query>` | `--no-movelog` |
-| Autoplay (play a found plan without asking the model) | before each call | off by default; `--autoplay` |
-| Old thinking shown again | — | default 0; `--keep-thinking N` |
+| Switch | Effect |
+|---|---|
+| `--no-changes` | change report off (only the actions are listed) |
+| `--no-checker` | rule checker off |
+| `--no-planner` | planner off |
+| `--no-player` | sequences do not stop at a wrong prediction |
+| `--no-untried` | untried-action report off |
+| `--no-movelog` | `<query>` off |
+| `--no-picture` | board picture off |
+| `--autoplay` | play a found plan without asking (off by default) |
+| `--keep-thinking N` | show the thinking of the last N replies (default 0) |
+| `--thinking-fail-limit N` | the FAIL limit (default 15,000; 0 = off) |
+| `--thinking-cap`, `--cap-method` | the cap (above) |
 
-Other options: `--max-replies`, `--recent` (earlier replies shown again, default 1), `--temperature`, `--start-level`, `--stop-after-levels` and `--one-level`.
+Other options: `--max-replies`, `--recent`, `--plan-states`, `--plan-seconds`, `--temperature`, `--start-level`, `--stop-after-levels`, `--one-level`.
 
 ### Records
-A run folder holds the baseline records (`transitions.jsonl`, `frames/`, `agent_files/`, `result.json`), and the workbench catalog lists it as framework `lean` (checked on a Docker run). Every model call is in `calls/`, exactly as sent and received.
+A run folder holds the baseline records (`transitions.jsonl`, `frames/`, `agent_files/`, `result.json`), and the workbench lists it as framework `lean`. Every model call is in `calls/`, exactly as sent (the picture saved as a file) and received.
 
 It also holds:
-- `replies.jsonl`: one line per reply, with thinking tokens, calls, cap, the moves asked and played, and why a sequence stopped;
+- `replies.jsonl`: one line per reply, with thinking tokens, how they were counted, any cut, cap and FAIL flags, moves asked and played, stop reasons and rule-file imports;
 - `thinking_stats.json`, also under `lean` in `result.json`;
+- `fail/`, after a FAIL;
 - `rules.py`, `notes.md` and `world_model.md`.
 
-`thinking_stats.json` gives per reply: the median, p90 and max, the share of replies over 4k, and the share of thinking beyond each reply's 4,000th token. It also gives thinking per move and per solved level, and input, output, calls and cost.
-
 ### Tests
-33 offline tests, `frameworks/lean/tests/`:
-- `test_tools.py`: the change report, the rule checker and planner on synthetic boards (fit, mismatch, `won()` against level ends, errors, None, the state limit, a hanging rule file, `view()`), the move-log query, untried actions, contradictions, reply parsing, and system-prompt switches. It also checks that no game words appear in the prompt.
-- `test_recorded.py`: 60 recorded Modality moves and 80 recorded IceCrates moves (5 Nov runs) replayed through the player. The change report is checked on every move; undo and RESET are named "same board as before move N"; the checker runs on real moves. It also covers the state message, the level-start board, keeping thinking, and game-service failures.
-- `test_session.py`: the harness against a fake OpenAI-compatible server: request fields for each cap, server-cap violation, budget forcing, thinking off, the forced action, the OpenRouter body, OpenRouter `4k` + `auto` resolving to budget forcing (`max_tokens` 4000), and the Chutes check (a reply from another provider ends the whole run on the first reply, with no retry). It also checks that the lean harness refuses other frameworks, and that calls, raw replies and events are recorded.
-- `test_loop.py`: a full run against the local game service with a scripted fake model. It covers exploring, a wrong rule file stopping at the first surprise, a reply with no block (followed by a forced reply), a query, an impossible plan, then solving Modality level 1. It runs only when `LEAN_TEST_BACKEND` is set.
+65 offline tests in `frameworks/lean/tests/`, plus the harness tests:
+- `test_session.py`: streaming; the 15k cut with the server seeing the hang-up within 2 s; 14k passes; a finished reply at 15,001 fails; the billed count of a cut call; a character cut under 15k; the belt on both providers; the wall deadline inside a reply; the picture as an image part saved in `calls/`; `--no-picture`; caps; forcing with a cut answer; Chutes check; other frameworks refused.
+- `test_smoke_replay.py`: the smoke run replayed offline.
+  - It FAILs at reply 4 (17,739 tokens, server count, 9 moves played).
+  - Prompt 6 shows moves 10–13 and prompt 7 moves 1–14.
+  - Prompt 7's planner says 8 boards, the None counts and "no depth limit".
+  - The checker lists moves 12 and 13 as None.
+  - Completion tokens per move = 162,915 / 14.
+- `test_tools.py`, `test_recorded.py`: change report (60 + 80 recorded moves, six movers, far jump), checker (`won()` with a None step, stub file, fewer moves), planner limits, level move log (100 moves → 40 lines), reply parsing (`A1`), rule-file refusals and recorded imports, broken rule file kept out, forced-reply failures.
+- `test_correct_rules.py`: item 13.
+- `test_loop.py`: a full scripted run against the local game service, with the picture.
 
-Last run (24 Nov, own game service on port 8100):
+Last run (24 Nov, own game service on 8100):
 
 ```
-LEAN_TEST_BACKEND=http://127.0.0.1:8100 pytest frameworks/lean/tests
-  33 passed in 23.71s
-pytest tests/harnesses frameworks tests/workbench   (no game service: test_loop skipped)
-  431 passed, 1 skipped, 1 warning, 7 subtests passed in 69.72s
+LEAN_TEST_BACKEND=http://127.0.0.1:8100 pytest frameworks/lean/tests tests/harnesses -p no:cacheprovider
+  164 passed in 65.99s
+LEAN_TEST_BACKEND=http://127.0.0.1:8100 pytest tests/harnesses frameworks tests/workbench -p no:cacheprovider
+  464 passed, 1 warning, 7 subtests passed in 107.87s
 ```
 
-The same scripted run also went through the real launcher in Docker (`--framework lean --harness lean --model vast/fake`): 1 level, 12 moves, 6 replies, `reason=level_target_reached`.
+A scripted run also went through the real launcher in Docker with streaming and the picture: 1 level, 12 moves, `level_target_reached`.
 
-### Smoke run (paid, OpenRouter, pinned to Chutes)
-`output/lean/smoke-20261124-modality-uncapped-2`: Modality, all tools, cap `unlimited`, effort xhigh, 40 moves, 30 replies, 40 min. It ended on the wall-clock limit after 7 replies and 14 moves, with no level solved. (A first attempt ended after 1 move because my local game service died. The harness now reports a game-service error and ends only after 3 in a row.)
+### Round 1 smoke run (kept for reference)
+`output/lean/smoke-20261124-modality-uncapped-2`: no picture, 40 moves, cap off. Thinking per reply 1,018 → 13,932 → 10,172 → 17,739 → 23,920 → 34,711 → 54,401; 14 moves, no level, $0.20. It would have failed the 15k rule at reply 4. Over the same 14 moves, OpenCode thought at most 7.6k tokens on Chutes (4 Nov) and 11k on our vLLM (5 Nov).
 
-| Reply | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
-|---|---|---|---|---|---|---|---|
-| Thinking tokens | 1,018 | 13,932 | 10,172 | 17,739 | 23,920 | 34,711 | 54,401 |
-| Moves played | 5 | 2 | 2 | 3 (plan, stopped at a surprise) | 1 (plan, stopped) | 1 | 0 |
-
-Same model, Modality, agent-driven, effort xhigh:
-
-| | Lean smoke (Chutes), first 14 moves | 4 Nov OpenCode (Chutes), first 14 moves | 5 Nov OpenCode (our vLLM), first 14 moves | 5 Nov, whole run (467 moves, 4/4) |
-|---|---|---|---|---|
-| Model calls | 7 | 17 | 21 | 505 |
-| Thinking tokens | 155,893 | at most 7,649 (all completion tokens; Chutes then reported no thinking count) | 11,085 | 168,430 |
-| Per call: median / max | 17,739 / 54,401 | at most 257 / 1,275 | 190 / 4,095 | 26 / 23,528 |
-| Calls over 4k | 86% | 0 | 1 of 21 | 2.2% |
-| Input tokens | 15,722 | 190,223 | 318,345 | 50.6M |
-
-The 4 Nov run is `output/workbench/20261104T171137-800-xhigh-3games-2baselines-2da872e3/run-0001`; the 5 Nov run is `…20261105T080749-vast-4x5090-800-xhigh-merged/run-0001`. Both were cut at the time of each run's 14th move, from their `calls/`.
-
-What happened:
-- Replies 1–4 worked as designed:
-  - probes of several moves;
-  - a rule file from reply 1 (first a stub, then "the tile swaps with its neighbour" plus a goal guess);
-  - `<act>PLAN</act>`, which stopped at the first wrong prediction.
-- At moves 12–13 the player stepped onto another kind of floor, and its tile number changed. The change report printed only "tile 4 appeared at (1,2); tile 7 appeared at (2,2)", losing what the cells were before. Qwen built a theory of merging tiles and a sorting goal on it, made its own planner useless with it, and went back to tracking moves by hand: "I keep making tracking errors. This is too error-prone without a simulator."
-- Every reply also re-derived the whole situation from scratch ("Let me analyze what I know so far"). This is the proposal's risk: dropped thinking paid back by re-thinking.
-
-Fixes made after the run. All are general, and the run did not use them yet:
-1. The change report lists every cell no move explains as "(r,c) old->new". The same move now reads "cells changed: (1,2) 6->4, (2,2) 1->7".
-2. A moved tile says what its new cell held and what its old cell now shows. Qwen also misread a shorter first wording of this ("onto 2, leaving 2").
-3. Other changes:
-   - the status says the move budget is one budget for the whole game;
-   - the board at the level start is shown;
-   - the system prompt asks for an early rough rule file, says a None prediction never stops a sequence, and says to try several actions per reply;
-   - a `keep_thinking` switch measures re-thinking.
-
-Paid calls in all (all from Chutes): 14 calls, 18,645 prompt tokens, 177,045 completion tokens (166,658 of them thinking), **$0.2197**.
-
-### Known risks
-- **The smoke run's thinking rose rather than fell, about 20 times the old harness's on the same provider.** It is one run of 14 moves, in the hardest phase (Modality's hidden floor rule). Likely causes: every reply makes a whole decision from scratch, with no history; the lossy change report (now fixed); and a prompt that asks for rules and a goal every time. The pilot has to show whether the fixes and the cap change this.
-- **The fixes made after the smoke run are untested on the real model**, and so is the 4k condition: with a smoke median of 17.7k, nearly every capped reply will be cut at 4,000 tokens and answered by a second, thinking-off call.
-- **`--max-wall-seconds` is not a hard limit.** It is checked between replies, so the smoke run took 3,153 s on a 2,400 s limit. Killing the launcher process also left the container running; it ended by itself after the reply in progress.
-- **`thinking_stats.json` counts the cost only of calls that returned a reply.** The totals above come from `calls/`.
-- **A fixed rule-file shape is a new demand on a small model.** With a wrong `step`, the planner and the player are confidently wrong, and the wording is the only guard.
-- **Board-to-board rules cannot model hidden state or history** (undo, a lifted crate). The checker shows these as contradictions. The model can return None or leave the action out of `ACTIONS`; `view(board)` can hide animation.
-- **Dropped thinking may be paid back by re-thinking** (seen in the smoke run). `--keep-thinking 1` tests this.
-- **Multi-move replies raise per-reply thinking** even when thinking per move falls. Compare per move and per solved level too.
-- **Budget forcing also cuts a long answer** (for example, a rule file written after 3,500 tokens of thinking). It is then rewritten with thinking off, which costs one extra call.
-- **The vLLM `thinking_token_budget` path is untested.**
-- The planner is plain breadth-first search; a long level (158 moves) can hit its state or time limit, which is reported as a limit.
-- Chutes generates about 50 tokens/s, so uncapped replies took 3–15 minutes each.
+### Known risks and open points
+- **The hidden floor under the player** is what every Stage 1 FAIL spent its thinking on. One sentence telling the model that the same object shows a different number on a different floor (decision point 15) is Adam's call. It is the cheapest test of whether this is the cause.
+- **The rule-file format** asks a small model for code that can carry hidden state. The old harness, which asks for no rule file, solved level 1 with little thinking.
+- **"No goal yet: the planner is idle"**: the prompt now asks for `won()` only with evidence, so in the failing replies the planner could not take over the search.
+- **Rule files that crash** (B1, B2) leave the planner without a plan. A failing `step()` gives error lines, and a capped model did not recover.
+- **A wording glitch seen in B1:** with errors but no contradictions, the check reads "0 of the 19 moves your rules predict contradict them. Earliest:" followed by the errors. Not changed during Stage 1, to keep all runs on the same code.
+- **The vLLM paths** (`thinking_token_budget`, stream usage) are untested.
+- One run per arm (three in A) at temperature 1.0 gives a go/no-go, not a measured effect.
 
 ### Changes outside the new folders
-- `harnesses/registry.py`: harness id `lean` (providers `openrouter` and `vast`), added as single lines next to where the main checkout has uncommitted `my-agent` lines.
+- `harnesses/registry.py`: harness id `lean`.
+- `harnesses/recorder.py`: a client that closes a stream early closes the upstream too; the call is still saved.
 - `frameworks/registry.py`: framework `lean`.
-- `tests/workbench/test_runs_api.py`: the expected framework list now includes `lean`.
-- `scripts/lean_cap_probe.py`: the cap probe.
+- `tests/workbench/test_runs_api.py`: the expected framework list includes `lean`.
+- `scripts/lean_cap_probe.py`, `scripts/lean_stream_probe.py`, `scripts/lean_stage1_report.py`.
 
 ## Next
-Pilot, waiting for Adam's go. It is one game, two conditions, the same settings otherwise. Run it from a checkout of this branch, with `OPENROUTER_API_KEY` in `.env` and the game service on port 8000. Each run is limited to 50 moves and about 3 hours; the time limit is checked between replies, so a run can go one reply over. A rough estimate from the smoke run: well under $1 per run. The uncapped run is likely to reach the time limit.
-
-```powershell
-# 1. All tools, no cap
-uv run python -m harnesses.launch --framework lean --harness lean --model openrouter/qwen/qwen3.8-27b --provider chutes --effort xhigh --game-id ps_modality-v1 --backend-url http://127.0.0.1:8000 --max-steps 50 --thinking-cap unlimited --max-wall-seconds 10800 --output-dir output/lean/pilot-modality-tools-uncapped
-
-# 2. All tools, 4k cap (budget forcing on OpenRouter)
-uv run python -m harnesses.launch --framework lean --harness lean --model openrouter/qwen/qwen3.8-27b --provider chutes --effort xhigh --game-id ps_modality-v1 --backend-url http://127.0.0.1:8000 --max-steps 50 --thinking-cap 4k --max-wall-seconds 10800 --output-dir output/lean/pilot-modality-tools-4k
-```
-
-On the self-hosted vLLM, the 4k cap is enforced by the server instead: replace `--model … --provider chutes` with `--model vast/<served-name>`, and set `VAST_LLM_BASE_URL`. vLLM needs `--reasoning-parser qwen3`.
-
-A third condition worth a run if the pilot repeats the smoke result: `--keep-thinking 1` (does keeping the last reply's thinking stop the re-thinking?).
-
-Reading of the brief: "cap OFF" (Adam's update) is taken as `--thinking-cap unlimited`, the default. `--thinking-cap off` means thinking disabled.
-
-Read each run's `thinking_stats.json`, `replies.jsonl` and `result.json`.
+Stage 2 waits; it is not started. The evidence points at one question to settle before any whole-game run: is it the hidden floor under the player that makes Qwen think long in this harness? Possible next steps, each a separate decision for Adam:
+1. Decision point 15: one sentence in the prompt saying that the same object can show a different number on a different floor. Then rerun arm A (3 runs, about $0.25).
+2. Read `fail/thinking.txt` of A1–A3 and C1 with a stronger reader, labelled with the audit's codebook.
+3. Give the rule file a way to keep hidden state across moves, or take the rule file out of the critical path, as the old harness does. Both are larger changes.
