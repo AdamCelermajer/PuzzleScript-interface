@@ -9,7 +9,10 @@ links:
   - "Lean harness | harnesses/lean.py"
   - "Stage 1 report script | scripts/lean_stage1_report.py"
   - "Step 0 probe script | scripts/lean_stream_probe.py"
-runs: [output/lean/stage1b/Ap1, output/lean/stage1b/Ap2, output/lean/stage1b/Ap3, output/lean/stage1/A1, output/lean/stage1/A2, output/lean/stage1/A3, output/lean/stage1/B1, output/lean/stage1/B2, output/lean/stage1/C1, output/lean/stage1/D1]
+  - "Hybrid framework (rule and goal languages) | frameworks/hybrid/README.md"
+  - "Hybrid report script | scripts/hybrid_report.py"
+  - "Hybrid offline tests | scripts/hybrid_offline.py"
+runs: [output/hybrid/modality1, output/hybrid/modality2, output/hybrid/icecrates1, output/hybrid/knightoban1, output/lean/stage1b/Ap1, output/lean/stage1b/Ap2, output/lean/stage1b/Ap3, output/lean/stage1/A1, output/lean/stage1/A2, output/lean/stage1/A3, output/lean/stage1/B1, output/lean/stage1/B2, output/lean/stage1/C1, output/lean/stage1/D1]
 ---
 ## Question
 Can Qwen 3.8-27B keep its levels with much less thinking, if the harness hands it everything a program can do?
@@ -17,6 +20,11 @@ Can Qwen 3.8-27B keep its levels with much less thinking, if the harness hands i
 The goal (Adam, 24 Nov): the harness gives Qwen enough that it does not *need* long thinking, so its thinking drops on its own, with no cap. The cap stays as a backstop and as a comparison condition. Adam's rule: a reply that thinks more than 15,000 tokens ends the run as a FAIL.
 
 ## Current answer
+**Hybrid (25 Nov): with a program as the player, the games get solved, but Qwen's answers barely helped.** A deterministic controller learns rules in a small general rule language and plans; Qwen is asked only for goals and surprises (section Hybrid below).
+- Modality 4/4 in 352 and 398 moves, IceCrates 6/6 in 231, Knightoban 0/6 (outside the rule language). The plain OpenCode reference had 2 levels in 197 moves, $0.81, 3 hours; this round cost $0.23 in all.
+- 12 of the 14 solved levels were won by the controller's exploration, 1 by a plan with Qwen's goal and 1 with a goal made by code.
+- Qwen still thinks long on the small questions: 16 calls, median 10,859 thinking tokens, max 19,142, 4 over 15k (logged and dropped).
+
 **Arm A' (rules optional) is a no-go too.** All 3 runs FAIL on the 15k rule, at replies 3, 8 and 5, after 8–17 moves, with no level ($0.17).
 
 The hypothesis was that demanding the game as a rule file triggers the long replies. Arm A' did not test it cleanly:
@@ -45,6 +53,67 @@ What went wrong:
 So this bundle (the tools, the compact state, the reply format) does not yet make Qwen's thinking drop by itself. Stage 2 has not started.
 
 ## Evidence
+### Hybrid: a deterministic player that asks Qwen small questions (25 Nov, Adam's go, $0.23)
+**The idea (Adam):** a program plays and learns the game, close to Shen's LIVE, and calls Qwen only for what it cannot work out: the goal, and hypotheses when its rules break. `frameworks/hybrid/` (README: both languages), harness `hybrid` (the lean harness's calls, unchanged). Commit 365ccb9.
+
+**Rule language** (the built-in assumptions; no game knowledge):
+- One agent moves with the move actions, each with a fixed direction. A step back that equals an undo is tested (perpendicular step, then the action).
+- Movers stand on floors. Tile = floor, or (mover, floor) through a learned appearance table. The floor under a mover is remembered (this handles the target hidden under the player).
+- A move changes only cells on the agent's line. Its effect: movers advance or vanish (`[[0,1],[1,2]]` = push), floors change.
+- The effect depends on the window: the agent's floor, plus the mover and floor of the next 3 cells. The four directions share rules.
+- Slides repeat until blocked. Tiles that change in place off the line are one animated tile. Undo and RESET are learned.
+- The learner is a decision tree, always split on the cell ahead and the agent's floor. A pair it never met is a guess, and a guess onto a tile never walked on is "blocked".
+
+**Goal language:** `all_on`, `all_covered`, `some_on`, `none_left` over tile numbers. A goal is refuted when it holds on a board where the level went on.
+
+**Loop:** try new actions → ask Qwen for a goal → plan (only rule-backed steps; else guessed steps cost 4) and play until the first wrong prediction → else walk to the nearest window never tried → else RESET or next goal. If Qwen gives no usable goal, code proposes goals of the same language from rare floors; each goal records its source.
+
+**Offline (free; `scripts/hybrid_offline.py`, the 5 Nov runs, read-only):**
+
+| Test | Modality r1 / r2 | IceCrates r3 / r4 | Knightoban r5 / r6 |
+|---|---|---|---|
+| Online: fit on the moves before, predict the next board (right / scored) | 95.8% / 97.2% | 96.4% / 92.7% | 78.5% / 84.8% |
+| Fit on the first half, predict the second half | 94.4% / 100% | 100% / 99.5% | 80.2% / 93.4% |
+
+- Modality, fit on run 1 and predict run 2: 98.8% (569/576).
+- **Planner gate:** with rules induced from either Modality run and the right goal, plans from each level's first board, using only rule-backed steps, are **6 / 33 / 66 / 158 moves**. They searched 15 / 92 / 501 / 5,406 boards, the same counts as the hand-written correct rules. With guessed steps allowed, the planner finds wrong shortcuts (8 and 12 moves for levels 3 and 4).
+- IceCrates (run 4): learned water animation, sliding and the crate filling the water. 409 of 410 moves explained. Knightoban: 50 moves unexplained (ACTION5 selection, knight jumps).
+- Fake-model loop on my own service (ports 3743/8200): Modality 4/4 in 352 moves; IceCrates with code-made goals 6/6 in 208; Knightoban stuck at move 29.
+
+**Paid runs** (Chutes only, effort xhigh, no cap, 800 moves, 90-minute limit; report: `scripts/hybrid_report.py`):
+
+| Run | Levels | Moves | Qwen calls | Thinking per call: median / p90 / max | 15k FAILs | Completion tokens per solved level | Wall | Cost | How the levels were won |
+|---|---|---|---|---|---|---|---|---|---|
+| modality1 | 4/4 | 352 | 9 (all goal) | 14,235 / 18,368 / 19,142 | 3 | 27,080 | 39 min | $0.134 | L1, L2 exploration; L3 plan, Qwen goal; L4 plan, code goal |
+| modality2 | 4/4 | 398 | 1 (goal) | 11,777 | 0 | 2,950 | 4 min | $0.015 | all by exploration |
+| icecrates1 | 6/6 | 231 | 2 (goal, surprise) | 11,821 / 13,676 / 14,140 | 0 | 3,998 | 10 min | $0.030 | all by exploration |
+| knightoban1 | 0/6 | 29 | 4 (3 goal, 1 surprise) | 8,089 / 15,432 / 18,383 | 1 | – | 18 min | $0.049 | stopped itself after 29 moves (`controller_stuck`) |
+| plain1 (reference) | 2/4 | 197 | 221 | 31 / 1,637 / 8,811 | 0 | 22,175 to level 1 | 3 h | $0.81 | – |
+
+The 5 Nov OpenCode runs (vLLM, the whole game) reached Modality 4/4 in 467 and 602 moves, IceCrates 3/6 and 6/6, Knightoban 0/6 and 2/6.
+
+**What Qwen was asked, and its answers:**
+- **Goal calls (14).** Each held the board as numbers, the picture and what the program had found out: the player's tiles and their floors, pushable things, floors, tiles not yet walked on, goals already ruled out. The answer was JSON, at most 3 candidates.
+  - Of the 11 answered, only 3 named the real goal (crate on target), all in modality1 after the program knew the crate was pushable.
+  - The first answers were player-on-a-floor guesses (refuted by code), "no player left" (read as leaving the board) and "player on tile 8" in IceCrates (an inner wall; the goal is tile 5).
+  - The early legend line "tiles never seen to move or be walked on: 0, 1, 3, 4" was read as "walls".
+- **Surprise calls (2).** IceCrates: one rule was kept, because a refit predicted one more recorded move (56 → 57). It is an odd rule, so the acceptance test is too weak. Knightoban: dropped at 18,383 tokens.
+- **Thinking:** 16 calls, median 10,859, p90 18,278, max 19,142. 4 FAILs (25%), all logged and dropped, and every run went on.
+
+**Reading:**
+- **The controller did the playing, and it is strong on these games.** Rule induction from the moves alone predicts 92.7–100% of held-out moves on Modality and IceCrates, and its plans are optimal.
+- **Exploration alone wins Modality and IceCrates.** Each level has one crate and few targets, so "try every new window" lands the crate on the target. 12 of 14 levels were won without any goal. These games therefore barely test what Qwen adds.
+- **A small question did not mean short thinking.** The goal question ("what ends this level?") is the hard part of the game, and Qwen thought 4–19k tokens on it, often wrongly. Per move, thinking fell a lot: 30–307 tokens per move on Modality, against 563 for plain1, because calls are rare.
+- **Knightoban is outside the rule language** (selection mode, knight jumps), and the controller stopped after 29 of 800 moves.
+
+**Weak points seen:**
+- The first goal call comes too early (move 5–13) with a misleading legend.
+- A goal that can never hold ("no player left") is never refuted.
+- The surprise test keeps over-fitted rules.
+- The controller gives up instead of exploring at random.
+
+Outputs: `adam_project/lean-harness-runs-20261124/hybrid/` (the 4 runs, the report and the offline results).
+
 ### Round 4, part 1: with the plan handed to it, does Qwen play it briefly? (24 Nov, 6 calls, $0.088)
 A diagnostic only: those rules never ship. `scripts/lean_plan_probe.py` replays the recorded 5 Nov moves (read-only, from the main checkout) to the start of level 3 and of level 4. It checks every board against the recording: 96 and 216 moves matched exactly. It then loads the correct test-data rules (comments stripped, so nothing names the game), and the lean state message carries:
 - the check: 89 and 207 moves predicted, 0 wrong;
@@ -432,7 +501,13 @@ A scripted run also went through the real launcher in Docker with streaming and 
 - `scripts/lean_cap_probe.py`, `scripts/lean_stream_probe.py`, `scripts/lean_stage1_report.py`.
 
 ## Next
-**Suggested next hypothesis test: no rule file at all** (`--rules off`, not built yet).
+**Hybrid, suggested next steps (each Adam's call):**
+1. A free control: `--no-qwen` (goals made by code only) on the three games, to measure what Qwen adds over exploration.
+2. Games where blind exploration cannot stumble on the win (several crates, larger levels), so that the goal matters.
+3. Ask for the goal later (after the first push) and word the legend as "not yet walked on (unknown)"; refute a goal that the planner shows can never hold.
+4. A stricter surprise test (the hypothesis must explain the moves it was asked about, and lose no right prediction), and random exploration instead of stopping when nothing is left.
+
+**Earlier suggestion (lean): no rule file at all** (`--rules off`, not built yet).
 - The prompt would not mention `rules.py`. There would be no checker, no planner and no plan stop; the picture, the level's move log, the change report, untried actions and the notes stay. That is as close to D1 as this harness gets.
 - 3 runs at the Stage 1 settings, about $0.25.
 - If they still FAIL, the cause is not the rule file. The next candidates are the one-reply-per-decision format and dropped thinking: D1 kept its conversation and its old thinking, and made one small step per call. `--keep-thinking 1` would be the next arm.
