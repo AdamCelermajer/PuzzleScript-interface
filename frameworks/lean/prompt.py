@@ -33,12 +33,13 @@ Rule file (rules.py), plain Python:
     def won(board):
         # return True if this board completes the level (your guess of the goal)
 board[r][c] is an int. Do not change the board you are given. Optional: {actions}view(board) (returns the board as it should be compared with what happened, e.g. with tiles you consider irrelevant replaced). Helpers you can use without import: copy(board), find(board, *ids) -> [(r, c), ...], count(board, *ids), inside(board, r, c).
+Write a first rules.py early, even a rough one, and improve it as you learn: the harness then tells you which moves it gets wrong. Return None for what you have no rule for yet; a None prediction never stops a sequence of moves.
 Rules that fit every move so far can still be wrong.{no_plan}"""
 
 REPLY = """
 
 Reply format: think, then write one or more of these blocks.
-<act>ACTION1 ACTION1 ACTION4*3</act> moves to play now, in order (ACTION4*3 = three times).{plan_act}
+<act>ACTION1 ACTION1 ACTION4*3</act> moves to play now, in order (ACTION4*3 = three times). To learn what actions do, try several in one reply; the harness reports what each one did.{plan_act}
 <rules>...the whole of rules.py...</rules> replaces your rule file{rules_effect}.
 <notes>...</notes> replaces your notes: confirmed facts, your goal guess, open questions, what to test next. Keep them short.{query}
 Play at least one move in most replies."""

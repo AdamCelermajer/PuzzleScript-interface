@@ -101,3 +101,16 @@ def test_state_message_from_recorded_moves(tmp_path):
     assert "No plan: your rules allow no board" in text and "This is about your rules, not the level." in text
     assert "... 8 moves ..." in text
     assert len(text) < 12_000
+
+
+def test_game_service_failure_is_reported_then_ends_the_run(tmp_path):
+    class Failing(RecordedServer):
+        def handle(self, command, action):
+            raise ConnectionError("502 Bad Gateway")
+
+    player = LeanPlayer(Failing(load("modality-0001-first60.jsonl")), SimpleNamespace(replies=[]), prompt.Tools(),
+                        tmp_path, tmp_path, max_replies=1)
+    assert player.play_one("ACTION1") is None and "the game service failed" in player.stops[-1]
+    assert player.play_one("ACTION1") is None
+    with pytest.raises(RuntimeError, match="3 times in a row"):
+        player.play_one("ACTION1")

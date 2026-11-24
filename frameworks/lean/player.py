@@ -52,6 +52,7 @@ class LeanPlayer:
         self.previous: list[str] = []
         self.idle = 0
         self.replies = 0
+        self.game_errors = 0           # game-service failures in a row
         self.log = output / "replies.jsonl"
 
     # -- game ---------------------------------------------------------------------------
@@ -69,7 +70,15 @@ class LeanPlayer:
     def play_one(self, action: str) -> movelog.Move | None:
         """Play one action through the game server (it records the move); None when it was refused."""
         before, level = self.board, self.level
-        ok, text = self.server.handle("do", action)
+        try:
+            ok, text = self.server.handle("do", action)
+        except Exception as exc:  # the game service failed: report it, end the run if it keeps failing
+            self.game_errors += 1
+            if self.game_errors >= FAILED_LIMIT:
+                raise RuntimeError(f"the game service failed {self.game_errors} times in a row: {exc}") from exc
+            self.stops.append(f"{action} was not played: the game service failed ({type(exc).__name__}); try again")
+            return None
+        self.game_errors = 0
         if not ok:
             self.stops.append(f"{action} was not played: {text.splitlines()[0]}")
             return None
