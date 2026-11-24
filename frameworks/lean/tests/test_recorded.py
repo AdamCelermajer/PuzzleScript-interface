@@ -123,3 +123,11 @@ def test_level_start_board_is_shown_once_the_board_differs(tmp_path):
     assert start == player.moves[55].after  # level 2 began after move 56
     assert start != player.board
     assert "# Board at the start of this level" in player.render()
+
+
+def test_old_thinking_is_dropped_unless_kept(tmp_path):
+    player = replay("modality-0001-first60.jsonl", tmp_path)
+    player.thoughts = ["I think tile 5 is the player."]
+    assert "tile 5 is the player" not in player.render()
+    player.tools.keep_thinking = 1
+    assert "# Your thinking in your last replies\nI think tile 5 is the player." in player.render()

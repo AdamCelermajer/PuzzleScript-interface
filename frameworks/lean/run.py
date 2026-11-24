@@ -95,13 +95,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--plan-states", type=int, default=100_000)
     parser.add_argument("--plan-seconds", type=float, default=10)
     parser.add_argument("--recent", type=int, default=1, help="earlier replies shown again (text, no thinking)")
+    parser.add_argument("--keep-thinking", type=int, default=0, help="earlier replies whose thinking is shown again")
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.harness != "lean":
         raise SystemExit("error: the lean framework runs only with --harness lean")
     tools = prompt.Tools(**{name: not getattr(args, f"no_{name}") for name in TOOL_SWITCHES},
                          autoplay=args.autoplay, plan_states=args.plan_states, plan_seconds=args.plan_seconds,
-                         recent=args.recent)
+                         recent=args.recent, keep_thinking=args.keep_thinking)
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
     config = {"framework": "lean", "driver": "agent", "harness": args.harness, "provider": args.provider,

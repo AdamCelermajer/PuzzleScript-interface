@@ -16,7 +16,7 @@ Each message shows the game status, the current board and reports from the harne
 Your job is the part only you can do: guess the rules of the game and the goal of a level, and decide what to try. The harness does the bookkeeping{search} for you:
 - It plays the moves you give, in order, and stops early when a level ends{surprise}.
 {tool_lines}
-Your thinking is not kept between messages. Your rule file, your notes and the harness's reports are your memory, and they are shown to you every time."""
+{memory}"""
 
 TOOL_LINES = {
     "changes": "- After every move it says what changed, as event lines (what moved, appeared or vanished; nothing changed; same board as before an earlier move).",
@@ -60,13 +60,21 @@ class Tools:
     plan_states: int = 100_000
     plan_seconds: float = 10
     recent: int = 1           # earlier replies (text only, no thinking) shown again
+    keep_thinking: int = 0    # earlier replies whose thinking is shown again (0: old thinking is dropped)
+
+
+def memory(keep_thinking: int) -> str:
+    kept = ("Your thinking is not kept between messages." if not keep_thinking else
+            "Only the thinking of your last reply is kept." if keep_thinking == 1 else
+            f"Only the thinking of your last {keep_thinking} replies is kept.")
+    return kept + " Your rule file, your notes and the harness's reports are your memory, and they are shown to you every time."
 
 
 def system_prompt(tools: Tools) -> str:
     lines = [TOOL_LINES[name] for name in ("changes", "checker", "planner", "untried") if getattr(tools, name)]
     text = INTRO.format(search=" and the search" if tools.planner else "",
                         surprise=", or at the first move whose result your rules did not predict" if tools.player else "",
-                        tool_lines="\n".join(lines))
+                        tool_lines="\n".join(lines), memory=memory(tools.keep_thinking))
     text += RULES.format(actions="ACTIONS = [...] (the actions the planner may use; default: all except RESET) and "
                          if tools.planner else "", no_plan=' "No plan" means your rules allow no plan from this board, not that the level '
                                  'cannot be done.' if tools.planner else "")

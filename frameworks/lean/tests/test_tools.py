@@ -188,3 +188,8 @@ def test_system_prompt_follows_switches():
     assert "planner" not in bare and "<query>" not in bare and "replays your rule file" not in bare
     for word in ("box", "crate", "wall", "ice", "push"):
         assert word not in full.lower(), word
+
+
+def test_keep_thinking_changes_the_memory_line():
+    assert "Your thinking is not kept between messages." in prompt.system_prompt(prompt.Tools())
+    assert "Only the thinking of your last 2 replies is kept." in prompt.system_prompt(prompt.Tools(keep_thinking=2))

@@ -27,7 +27,8 @@ def entry(spec: dict, resume: bool, results: Path, parent: Path) -> list[str]:
             "--max-steps", str(options["max_steps"]), "--max-wall-seconds", str(spec["max_wall_seconds"]),
             "--thinking-cap", options["thinking_cap"], "--cap-method", options["cap_method"],
             "--plan-states", str(options["plan_states"]), "--plan-seconds", str(options["plan_seconds"]),
-            "--recent", str(options["recent"]), "--output-dir", str(results)]
+            "--recent", str(options["recent"]), "--keep-thinking", str(options["keep_thinking"]),
+            "--output-dir", str(results)]
     if options["max_replies"]:
         argv += ["--max-replies", str(options["max_replies"])]
     if options["temperature"]:
@@ -61,6 +62,8 @@ def variant(options: dict) -> str:
         label += " · without " + ", ".join(off)
     if options.get("autoplay"):
         label += " · autoplay"
+    if options.get("keep_thinking"):
+        label += f" · keeps thinking of {options['keep_thinking']}"
     start = options.get("start_level", 1)
     if options.get("one_level"):
         label += f" · level {start}"
@@ -96,6 +99,8 @@ LEAN = Framework(
         Option("plan_seconds", "int", 10, "planner: seconds at most per search", minimum=1, maximum=600),
         Option("recent", "int", 1, "earlier replies shown again in the prompt (text only, no thinking)",
                minimum=0, maximum=10),
+        Option("keep_thinking", "int", 0, "earlier replies whose thinking is shown again (0 = old thinking is "
+               "dropped, the default)", minimum=0, maximum=5),
         Option("temperature", "str", "", "sampling temperature (empty: Qwen's recommended 1.0 with thinking)"),
         Option("stop_after_levels", "int", 0, "end the game once this many levels are completed, counted from the "
                "start level, without showing the next one (0 = play on)", minimum=0, maximum=100),

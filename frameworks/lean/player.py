@@ -50,6 +50,7 @@ class LeanPlayer:
         self.stops: list[str] = []            # why the last sequences stopped
         self.query_lines: list[str] = []
         self.previous: list[str] = []
+        self.thoughts: list[str] = []       # thinking of each reply, for keep_thinking
         self.idle = 0
         self.replies = 0
         self.game_errors = 0           # game-service failures in a row
@@ -187,6 +188,9 @@ class LeanPlayer:
         if self.previous and self.tools.recent:
             shown = "\n---\n".join(self.previous[-self.tools.recent:])
             parts.append(prompt.section("Your previous reply (its thinking is not kept)", shown))
+        if self.tools.keep_thinking and any(self.thoughts[-self.tools.keep_thinking:]):
+            kept = "\n---\n".join(t for t in self.thoughts[-self.tools.keep_thinking:] if t)
+            parts.append(prompt.section("Your thinking in your last replies", kept))
         if self.idle >= NUDGE_AFTER:
             parts.append(f"You have played no move in your last {self.idle} replies: play at least one move now.")
         parts.append("Your turn: reply with <act>, <rules>, <notes>" + (" or <query>" if self.tools.movelog else "")
@@ -375,6 +379,8 @@ class LeanPlayer:
             played_before = len(self.server.actions)
             asked = self.apply(reply)
             self.previous.append(self.shown_reply(result.text))
+            self.thoughts.append("\n".join(event.get("text", "") for event in result.events
+                                           if event.get("type") == "reasoning"))
             played = len(self.server.actions) - played_before
             self.idle = 0 if played else self.idle + 1
             self.record(result, reply, asked, forced=forced, played=played)
