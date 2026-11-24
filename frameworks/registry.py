@@ -5,10 +5,11 @@ from frameworks.avo.framework import AVO
 from frameworks.base import Framework
 from frameworks.baseline.framework import BASELINE
 from frameworks.harness2.framework import HARNESS2
+from frameworks.hybrid.framework import HYBRID
 from frameworks.lean.framework import LEAN
 from frameworks.lean_oc.framework import LEAN_OC
 
-FRAMEWORKS: dict[str, Framework] = {framework.id: framework for framework in (BASELINE, AVO, HARNESS2, LEAN, LEAN_OC)}
+FRAMEWORKS: dict[str, Framework] = {framework.id: framework for framework in (BASELINE, AVO, HARNESS2, LEAN, LEAN_OC, HYBRID)}
 FRAMEWORK_IDS = tuple(FRAMEWORKS)
 
 

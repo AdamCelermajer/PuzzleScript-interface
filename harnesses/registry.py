@@ -18,10 +18,10 @@ from harnesses.base import EFFORTS, CliSession, HarnessError
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = "puzzlescript-agents:local"
 AGY_VOLUME = "puzzlescript-agy-home"
-HARNESS_IDS = ("codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare", "lean")
+HARNESS_IDS = ("codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare", "lean", "hybrid")
 OPENCODE_HARNESSES = ("opencode", "opencode-lean")
 # Harnesses that call a model API with a key from .env (OpenRouter, NanoGPT, vast) rather than a login.
-API_HARNESSES = (*OPENCODE_HARNESSES, "bare", "lean")
+API_HARNESSES = (*OPENCODE_HARNESSES, "bare", "lean", "hybrid")
 
 CODEX_MODELS = ("gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-astra", "gpt-5.5", "gpt-5.3-codex-spark")
 CLAUDE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1")
@@ -39,6 +39,7 @@ EFFORT_FLAGS = {
     "antigravity": "--effort <effort>",
     "bare": "reasoning.effort=<effort> (OpenRouter: max -> xhigh)",
     "lean": "reasoning.effort / chat_template_kwargs.reasoning_effort (max -> xhigh); the cap is separate",
+    "hybrid": "as lean: reasoning.effort / chat_template_kwargs.reasoning_effort (max -> xhigh)",
 }
 WEB_TOOLS = {
     "codex": 'web_search="disabled", features.browser_use/computer_use/apps/plugins=false',
@@ -48,6 +49,7 @@ WEB_TOOLS = {
     "antigravity": "global PreToolUse hook denies search_web/read_url_content/browser_* (~/.gemini/config/hooks.json)",
     "bare": "no web tools exist (shell/read_file/write_file/view_image only)",
     "lean": "no tools exist: the lean framework plays the moves its replies name",
+    "hybrid": "no tools exist: the hybrid controller plays; Qwen answers questions in JSON",
 }
 
 HARNESSES: dict[str, dict[str, Any]] = {
@@ -69,6 +71,9 @@ HARNESSES: dict[str, dict[str, Any]] = {
     "lean": {"id": "lean", "label": "Lean (Qwen, capped thinking)", "providers": ["openrouter", "vast"],
              "cli": "in-process: one reply per turn, prompt rebuilt by the lean framework, server-side thinking cap",
              "models": []},
+    "hybrid": {"id": "hybrid", "label": "Hybrid (Qwen answers a controller's questions)", "providers": ["openrouter", "vast"],
+               "cli": "in-process: the lean harness's streamed calls; one small question per call",
+               "models": []},
 }
 for _id, _entry in HARNESSES.items():
     _entry["efforts"] = list(EFFORTS)
@@ -99,7 +104,7 @@ def resolve_model_for(harness: str, model: str) -> tuple[str, str]:
         if provider != "openai" or model.startswith("claude-") or "/" in model:
             raise HarnessError("codex runs OpenAI model ids such as gpt-5.6-sol (ChatGPT login)")
         return "openai", native
-    if provider == "vast" and harness not in (*OPENCODE_HARNESSES, "lean"):
+    if provider == "vast" and harness not in (*OPENCODE_HARNESSES, "lean", "hybrid"):
         raise HarnessError("vast/<served-model-name> (self-hosted vLLM) runs on the opencode harness")
     if provider not in API_PROVIDERS:
         raise HarnessError(f"{harness} runs openrouter/<vendor>/<model> or nanogpt/<model> ids")
@@ -121,6 +126,8 @@ def session_class(harness: str) -> type[CliSession]:
         from harnesses.bare import BareSession as cls
     elif harness == "lean":
         from harnesses.lean import LeanSession as cls
+    elif harness == "hybrid":
+        from harnesses.hybrid import HybridSession as cls
     else:
         raise HarnessError(f"Unknown harness {harness!r}")
     return cls
