@@ -112,7 +112,7 @@ def test_checker_reports_errors_and_unmodelled():
     moves, _ = run_moves(PUSH_RULES, START, ["ACTION4"])
     result = rules.check(broken, [m.as_job() for m in moves])
     assert result["error_count"] == 1 and "IndexError" in result["errors"][0]["error"]
-    assert "line 2" in result["errors"][0]["error"]
+    assert "line 2: return board[99])" in result["errors"][0]["error"]
     unknown = "def step(board, action):\n    return None\n"
     assert rules.check(unknown, [m.as_job() for m in moves])["unmodelled"] == 1
     assert not rules.check("def step(:\n", [])["ok"]

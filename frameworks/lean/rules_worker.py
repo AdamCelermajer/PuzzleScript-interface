@@ -73,11 +73,17 @@ def scan(code: str) -> tuple[list[str], list[str]]:
     return sorted(set(imports)), problems
 
 
+SOURCE: list[str] = []  # the rule file's lines (it is compiled from a string, so tracebacks have no text)
+
+
 def short_error(exc: BaseException) -> str:
     """The exception and the line of the rule file it came from."""
     frames = [frame for frame in traceback.extract_tb(exc.__traceback__) if frame.filename == "rules.py"]
-    where = f" (rules.py line {frames[-1].lineno}: {frames[-1].line})" if frames else ""
-    return f"{type(exc).__name__}: {exc}{where}"
+    if not frames:
+        return f"{type(exc).__name__}: {exc}"
+    number = frames[-1].lineno or 0
+    text = SOURCE[number - 1].strip() if 0 < number <= len(SOURCE) else (frames[-1].line or "")
+    return f"{type(exc).__name__}: {exc} (rules.py line {number}: {text})"
 
 
 def key(board) -> tuple:
@@ -294,6 +300,7 @@ TASKS = {"check": check, "plan": plan, "predict": predict, "same": same}
 
 def main() -> None:
     job = json.loads(sys.stdin.read())
+    SOURCE[:] = str(job.get("code", "")).splitlines()
     out, sys.stdout = sys.stdout, io.StringIO()  # whatever the rule file prints is dropped
     try:
         rules = Rules(job["code"])
