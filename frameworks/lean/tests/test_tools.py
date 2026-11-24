@@ -201,3 +201,15 @@ def test_system_prompt_follows_switches():
 def test_keep_thinking_changes_the_memory_line():
     assert "Your thinking is not kept between messages." in prompt.system_prompt(prompt.Tools())
     assert "Only the thinking of your last 2 replies is kept." in prompt.system_prompt(prompt.Tools(keep_thinking=2))
+
+
+def test_change_report_drops_no_cell_and_names_no_far_jump():
+    before = [[1, 0, 2, 0, 3, 0], [4, 0, 5, 0, 6, 0], [0, 0, 0, 0, 0, 0]]
+    after = [[0, 1, 0, 2, 0, 3], [0, 4, 0, 5, 0, 6], [0, 0, 0, 0, 0, 0]]
+    text = " ".join(boards.events(before, after))
+    changed = boards.changes(before, after)
+    assert len(changed) == 12
+    for r, c, _, _ in changed:
+        assert f"({r},{c})" in text, (r, c)
+    far = boards.events([[8, 0, 0, 0, 0], [0, 0, 0, 0, 9]], [[9, 0, 0, 0, 0], [0, 0, 0, 0, 8]])
+    assert far == ["cells changed: (0,0) 8->9, (1,4) 9->8"]

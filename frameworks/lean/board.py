@@ -43,9 +43,10 @@ def cells(items: Iterable[tuple[int, int]]) -> str:
 def events(before: Board, after: Board, limit: int = 4, cell_limit: int = 8) -> list[str]:
     """What one move changed, as short lines: tiles that moved, then every other changed cell as old->new.
 
-    A tile number moved when it left exactly one cell and arrived in exactly one (or a group of its
-    cells shifted together). Rare tile numbers are tried first, so the floor under a moving piece is
-    not reported as a move of its own. Cells no move explains are listed as "(r,c) old->new", so
+    A tile number moved when it left exactly one cell and arrived in exactly one in the same row or
+    column or next to it (or a group of its cells shifted together); at most ``limit`` moves are named.
+    Rare tile numbers are tried first, so the floor under a moving piece is not reported as a move of
+    its own. Cells no move explains are listed as "(r,c) old->new", so
     nothing is lost when a tile changes number (for example when it stands on something else).
     """
     if not same_shape(before, after):
@@ -60,31 +61,40 @@ def events(before: Board, after: Board, limit: int = 4, cell_limit: int = 8) -> 
         lost.setdefault(b, set()).add((r, c))
         gained.setdefault(a, set()).add((r, c))
     total = Counter(value for row in before for value in row) + Counter(value for row in after for value in row)
-    explained: set = set()
-    lines: list[str] = []
+    claimed: set = set()                     # cells a described move covers (the floor rule uses it)
+    described: list[tuple[str, set]] = []    # (line, its cells)
     for tile in sorted(set(lost) | set(gained), key=lambda t: (total[t], t)):
         out, into = lost.get(tile, set()), gained.get(tile, set())
-        if (out | into) <= explained:
+        if (out | into) <= claimed:
             continue
         old_cells, new_cells = positions(before, tile), positions(after, tile)
         if 1 < len(old_cells) == len(new_cells) <= 20 and _shift(old_cells, new_cells):
             dr, dc = _shift(old_cells, new_cells)
-            lines.append(f"{len(old_cells)} tiles {tile} moved together by ({dr:+d},{dc:+d}), now at {cells(new_cells)}")
-        elif len(out) == len(into) == 1:
+            line = f"{len(old_cells)} tiles {tile} moved together by ({dr:+d},{dc:+d}), now at {cells(new_cells)}"
+        elif len(out) == len(into) == 1 and _in_line(next(iter(out)), next(iter(into))):
             (r0, c0), (r1, c1) = next(iter(out)), next(iter(into))
             steps = abs(r1 - r0) + abs(c1 - c0)
-            lines.append(f"tile {tile} moved ({r0},{c0})->({r1},{c1})" + (f" ({steps} cells)" if steps > 1 else "")
-                         + f"; ({r1},{c1}) was {before[r1][c1]}, ({r0},{c0}) is now {after[r0][c0]}")
+            line = (f"tile {tile} moved ({r0},{c0})->({r1},{c1})" + (f" ({steps} cells)" if steps > 1 else "")
+                    + f"; ({r1},{c1}) was {before[r1][c1]}, ({r0},{c0}) is now {after[r0][c0]}")
         else:
-            continue
-        explained |= out | into
-    lines = lines[:limit]
-    rest = [(r, c, b, a) for r, c, b, a in diff if (r, c) not in explained]
+            continue  # a far jump or several cells: shown cell by cell below
+        claimed |= out | into
+        described.append((line, out | into))
+    kept = described[:limit]
+    explained = set().union(*(cells_of for _, cells_of in kept)) if kept else set()
+    lines = [line for line, _ in kept]
+    rest = [(r, c, b, a) for r, c, b, a in diff if (r, c) not in explained]  # nothing is silently dropped
     if rest:
         shown = ", ".join(f"({r},{c}) {b}->{a}" for r, c, b, a in rest[:cell_limit])
-        lines.append(("cells changed: " if len(lines) == 0 else "other cells: ") + shown
+        lines.append(("cells changed: " if not lines else "other cells: ") + shown
                      + (f" (+{len(rest) - cell_limit} more)" if len(rest) > cell_limit else ""))
     return lines
+
+
+def _in_line(first: tuple[int, int], second: tuple[int, int]) -> bool:
+    """Two cells that are neighbours, or in one row or one column: a move, not a far jump."""
+    (r0, c0), (r1, c1) = first, second
+    return r0 == r1 or c0 == c1 or (abs(r1 - r0) <= 1 and abs(c1 - c0) <= 1)
 
 
 def positions(board: Board, tile: int) -> set:
