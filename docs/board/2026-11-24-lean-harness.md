@@ -67,6 +67,30 @@ One Qwen call per state, 3 times each, the lean prompt (rules required), Chutes,
 - Median 9,990 tokens; 2 of the 3 level-3 calls went over 15k.
 - So the tool premise holds only half-way in this format. A correct plan is accepted, but checking it by hand costs 4–20k tokens. These are single calls with rules Qwen did not write in this conversation, which invites the doubt.
 
+### Round 4, part 2: the old OpenCode harness built up one change at a time (`lean_oc`, 24 Nov)
+The two arms:
+- **plain:** the agentic OpenCode baseline, unchanged.
+- **solver:** the same, plus `board.json` and `moves.json` files, and the agent's own `solve.py` re-run at new levels and surprises, with the output in the next observation.
+
+Settings: Modality with `--stop-after-levels 3`, Chutes, the 15k rule on, a 3-hour wall limit, a $3 round stop. Table from `scripts/lean_stage1_report.py`, which reads OpenRouter's usage and generation records. The Opus session crashed while stopping solver2, so this section was written by the parent session.
+
+| Run | Levels | Moves | Calls | Thinking per call: median / p90 / max | Thinking per move | 15k FAIL | Completion tokens to the level-1 solve | Cost | End |
+|---|---|---|---|---|---|---|---|---|---|
+| plain1 | 2 | 197 | 221 | 31 / 1,637 / 8,811 | 563 | none | 22,175 | $0.81 | wall limit (3 h) |
+| plain2 | 1 | 43 | 58 | 248 / 2,377 / 18,084 | 1,440 | at call 58 | 10,082 | $0.13 | thinking_over_15k |
+| solver1 | 0 | 15 | 21 | 249 / 3,417 / 4,970 | – | none | – | $0.04 | aborted early, rerun as solver1b |
+| solver1b | 1 | 132 | 150 | 63 / 5,098 / 14,842 | 1,607 | none (14,842) | 197,174 | $0.83 | wall limit (3 h) |
+| solver2 | 1 | 181 | 200 | 38 / 2,613 / 8,565 | – | none | 23,369 | $0.84 | stopped by hand 8 min past the wall limit, near the $ stop |
+
+The round cost $2.65 for the runs, plus $0.09 for the plan probe.
+
+**Reading:**
+- **No run reached level 3**, so the level-3/4 starts where the old runs thought most were never tested. The provider's speed is the binding limit: about 200 moves in 3 hours.
+- **The solver addition did not help.** solver1b needed 197k completion tokens to reach level 1, against 10–22k for plain.
+- **The model's "solve.py" was a board printer,** not a search. It printed `ACTION1 None -> None` per move, so re-running it gave the model nothing (see `solver_runs.jsonl`).
+- **The plain old harness is still the best arm here.** It reached 2 levels with a median of 31 thinking tokens per call. One of its two runs also hit the 15k rule.
+- **The outputs are copied** to `adam_project/lean-harness-runs-20261124/stage3/`.
+
 ### Arm A': rules optional (24 Nov, Adam's go)
 **Hypothesis:** demanding the game as a rule file triggers the long replies. D1 kept prose notes and thought little at the same moments.
 
