@@ -73,7 +73,7 @@ def events(before: Board, after: Board, limit: int = 4) -> list[str]:
             (r0, c0), (r1, c1) = next(iter(out)), next(iter(into))
             steps = abs(r1 - r0) + abs(c1 - c0)
             lines.append(f"tile {tile} moved ({r0},{c0})->({r1},{c1})" + (f" ({steps} cells)" if steps > 1 else "")
-                         + f", onto {before[r1][c1]}, leaving {after[r0][c0]}")
+                         + f"; ({r1},{c1}) was {before[r1][c1]}, ({r0},{c0}) is now {after[r0][c0]}")
         elif out and into and len(out) == len(into) and _shift(out, into):
             dr, dc = _shift(out, into)
             lines.append(f"{len(out)} tiles {tile} moved by ({dr:+d},{dc:+d})")

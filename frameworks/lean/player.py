@@ -157,7 +157,8 @@ class LeanPlayer:
         budget = self.server.max_steps
         parts = []
         status = (f"Level {self.level + 1} of {frame.win_levels} ({self.level} completed). "
-                  f"Moves used: {len(self.server.actions)} of {budget}. Actions: {' '.join(self.actions())}")
+                  f"Moves used: {len(self.server.actions)} of {budget} (one budget for the whole game). "
+                  f"Actions: {' '.join(self.actions())}")
         if self.since and any(move.level_up for move in self.since):
             status += f"\nNEW LEVEL: the board below is level {self.level + 1}."
         parts.append(prompt.section("Game status", status))

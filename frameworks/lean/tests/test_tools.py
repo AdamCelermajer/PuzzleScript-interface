@@ -55,12 +55,12 @@ def run_moves(code, start, actions):
 def test_events_moved_vanished_nothing():
     before = [[0, 2, 0], [0, 0, 0]]
     after = [[0, 0, 2], [0, 0, 0]]
-    assert boards.events(before, after) == ["tile 2 moved (0,1)->(0,2), onto 0, leaving 0"]
+    assert boards.events(before, after) == ["tile 2 moved (0,1)->(0,2); (0,2) was 0, (0,1) is now 0"]
     assert boards.events(before, before) == ["nothing changed"]
     gone = [[0, 0, 0], [0, 0, 0]]
     assert boards.events(before, gone) == ["tile 2 vanished from (0,1)"]
     slide = [[2, 0, 0, 0, 0]]
-    assert boards.events(slide, [[0, 0, 0, 0, 2]]) == ["tile 2 moved (0,0)->(0,4) (4 cells), onto 0, leaving 0"]
+    assert boards.events(slide, [[0, 0, 0, 0, 2]]) == ["tile 2 moved (0,0)->(0,4) (4 cells); (0,4) was 0, (0,0) is now 0"]
 
 
 def test_events_floor_left_out_and_block_shift():
@@ -72,7 +72,7 @@ def test_events_floor_left_out_and_block_shift():
     block_after = [[0, 0, 0, 0], [0, 0, 8, 8]]
     assert boards.events(block_before, block_after) == ["2 tiles 8 moved together by (+0,+2), now at (1,2) (1,3)"]
     # two pieces with the same number, only one moves
-    assert boards.events([[9, 0, 0, 9, 0, 0]], [[0, 9, 0, 9, 0, 0]]) == ["tile 9 moved (0,0)->(0,1), onto 0, leaving 0"]
+    assert boards.events([[9, 0, 0, 9, 0, 0]], [[0, 9, 0, 9, 0, 0]]) == ["tile 9 moved (0,0)->(0,1); (0,1) was 0, (0,0) is now 0"]
 
 
 def test_render_has_coordinates():
