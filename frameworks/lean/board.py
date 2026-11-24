@@ -40,11 +40,13 @@ def cells(items: Iterable[tuple[int, int]]) -> str:
     return " ".join(f"({r},{c})" for r, c in sorted(items))
 
 
-def events(before: Board, after: Board, limit: int = 4) -> list[str]:
-    """What one move changed, as short lines: tiles that moved, appeared or vanished.
+def events(before: Board, after: Board, limit: int = 4, cell_limit: int = 8) -> list[str]:
+    """What one move changed, as short lines: tiles that moved, then every other changed cell as old->new.
 
-    Tile numbers that are rare on the board are described first. A tile number whose changes only
-    fill in where the tiles already described were (the floor under a moving piece) is left out.
+    A tile number moved when it left exactly one cell and arrived in exactly one (or a group of its
+    cells shifted together). Rare tile numbers are tried first, so the floor under a moving piece is
+    not reported as a move of its own. Cells no move explains are listed as "(r,c) old->new", so
+    nothing is lost when a tile changes number (for example when it stands on something else).
     """
     if not same_shape(before, after):
         return [f"the board changed size ({len(before)}x{len(before[0]) if before else 0} -> "
@@ -62,9 +64,8 @@ def events(before: Board, after: Board, limit: int = 4) -> list[str]:
     lines: list[str] = []
     for tile in sorted(set(lost) | set(gained), key=lambda t: (total[t], t)):
         out, into = lost.get(tile, set()), gained.get(tile, set())
-        if lines and (out | into) <= explained:
+        if (out | into) <= explained:
             continue
-        explained |= out | into
         old_cells, new_cells = positions(before, tile), positions(after, tile)
         if 1 < len(old_cells) == len(new_cells) <= 20 and _shift(old_cells, new_cells):
             dr, dc = _shift(old_cells, new_cells)
@@ -74,18 +75,15 @@ def events(before: Board, after: Board, limit: int = 4) -> list[str]:
             steps = abs(r1 - r0) + abs(c1 - c0)
             lines.append(f"tile {tile} moved ({r0},{c0})->({r1},{c1})" + (f" ({steps} cells)" if steps > 1 else "")
                          + f"; ({r1},{c1}) was {before[r1][c1]}, ({r0},{c0}) is now {after[r0][c0]}")
-        elif out and into and len(out) == len(into) and _shift(out, into):
-            dr, dc = _shift(out, into)
-            lines.append(f"{len(out)} tiles {tile} moved by ({dr:+d},{dc:+d})")
         else:
-            parts = []
-            if into:
-                parts.append(f"appeared at {cells(into)}")
-            if out:
-                parts.append(f"vanished from {cells(out)}")
-            lines.append(f"tile {tile} " + ", ".join(parts))
-    if len(lines) > limit:
-        lines = lines[:limit] + [f"(+{len(lines) - limit} more; {len(diff)} cells changed)"]
+            continue
+        explained |= out | into
+    lines = lines[:limit]
+    rest = [(r, c, b, a) for r, c, b, a in diff if (r, c) not in explained]
+    if rest:
+        shown = ", ".join(f"({r},{c}) {b}->{a}" for r, c, b, a in rest[:cell_limit])
+        lines.append(("cells changed: " if len(lines) == 0 else "other cells: ") + shown
+                     + (f" (+{len(rest) - cell_limit} more)" if len(rest) > cell_limit else ""))
     return lines
 
 

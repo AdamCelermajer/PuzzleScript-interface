@@ -58,7 +58,11 @@ def test_events_moved_vanished_nothing():
     assert boards.events(before, after) == ["tile 2 moved (0,1)->(0,2); (0,2) was 0, (0,1) is now 0"]
     assert boards.events(before, before) == ["nothing changed"]
     gone = [[0, 0, 0], [0, 0, 0]]
-    assert boards.events(before, gone) == ["tile 2 vanished from (0,1)"]
+    assert boards.events(before, gone) == ["cells changed: (0,1) 2->0"]
+    # a piece that changes number as it moves onto another kind of floor: nothing is lost
+    step = [[1, 1, 1], [1, 6, 4]]
+    onto = [[1, 7, 1], [1, 4, 4]]
+    assert boards.events(step, onto) == ["cells changed: (0,1) 1->7, (1,1) 6->4"]
     slide = [[2, 0, 0, 0, 0]]
     assert boards.events(slide, [[0, 0, 0, 0, 2]]) == ["tile 2 moved (0,0)->(0,4) (4 cells); (0,4) was 0, (0,0) is now 0"]
 
@@ -161,6 +165,9 @@ def test_move_log_query_untried_and_conflicts():
     assert "action ACTION3" in movelog.query(moves, "action ACTION3")[0]
     assert movelog.query(moves, "tile 2")[0].startswith("query 'tile 2': 2 moves")
     assert "not understood" in movelog.query(moves, "what happened")[0]
+    changed = movelog.Move(9, "ACTION2", [[6, 1]], [[4, 7]], 0, False, boards.events([[6, 1]], [[4, 7]]))
+    assert movelog.query([changed], "tile 7")[1].startswith("#9 ACTION2: cells changed: (0,0) 6->4, (0,1) 1->7")
+    assert movelog.query([changed], "tile 6")[0].startswith("query 'tile 6': 1 moves")
     lines = movelog.untried(moves, 0, board, ["ACTION1", "ACTION2", "ACTION3", "ACTION4", "ACTION5", "RESET"])
     assert lines[0] == "never pressed on this level: ACTION2 ACTION5"
     twin = movelog.Move(4, "ACTION4", moves[0].before, START, 0, False)

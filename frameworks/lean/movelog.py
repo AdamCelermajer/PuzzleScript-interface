@@ -50,9 +50,8 @@ def query(moves: list[Move], text: str, limit: int = 12) -> list[str]:
     elif match := re.fullmatch(r"action\s+(\w+)", text, re.I):
         found = [move for move in moves if move.action == match[1].upper()]
     elif match := re.fullmatch(r"tile\s+(\d+)", text, re.I):
-        word = f"tile {match[1]} "
-        found = [move for move in moves if any(line.startswith(word) or f"tiles {match[1]} " in line
-                                                for line in move.events)]
+        tile = re.compile(rf"\btiles? {match[1]}\b|\) {match[1]}->|->{match[1]}\b")
+        found = [move for move in moves if any(tile.search(line) for line in move.events)]
     else:
         return [f"query {text!r} not understood; use: move N | moves A-B | action ACTIONn | tile T"]
     if not found:
