@@ -9,7 +9,7 @@ links:
   - "Lean harness | harnesses/lean.py"
   - "Stage 1 report script | scripts/lean_stage1_report.py"
   - "Step 0 probe script | scripts/lean_stream_probe.py"
-runs: [output/lean/stage1/A1, output/lean/stage1/A2, output/lean/stage1/A3, output/lean/stage1/B1, output/lean/stage1/B2, output/lean/stage1/C1, output/lean/stage1/D1]
+runs: [output/lean/stage1b/Ap1, output/lean/stage1b/Ap2, output/lean/stage1b/Ap3, output/lean/stage1/A1, output/lean/stage1/A2, output/lean/stage1/A3, output/lean/stage1/B1, output/lean/stage1/B2, output/lean/stage1/C1, output/lean/stage1/D1]
 ---
 ## Question
 Can Qwen 3.8-27B keep its levels with much less thinking, if the harness hands it everything a program can do?
@@ -17,6 +17,15 @@ Can Qwen 3.8-27B keep its levels with much less thinking, if the harness hands i
 The goal (Adam, 24 Nov): the harness gives Qwen enough that it does not *need* long thinking, so its thinking drops on its own, with no cap. The cap stays as a backstop and as a comparison condition. Adam's rule: a reply that thinks more than 15,000 tokens ends the run as a FAIL.
 
 ## Current answer
+**Arm A' (rules optional) is a no-go too.** All 3 runs FAIL on the 15k rule, at replies 3, 8 and 5, after 8–17 moves, with no level ($0.17).
+
+The hypothesis was that demanding the game as a rule file triggers the long replies. Arm A' did not test it cleanly:
+- the prompt only offered `rules.py`, but every run wrote one anyway, at reply 2, 4 and 3;
+- two runs read the board as a sliding number puzzle, even with the picture: a swap rule and a `won()` for a sorted board, the planner stopping at its limit, then the sort planned by hand;
+- the third treated the player's floor-dependent number as a "value" that rises with moves.
+
+Next suggested step: no rule file at all (below).
+
 **Stage 1 is a no-go.** It ran Modality level 1 on Chutes, 7 runs, $0.80 in total.
 
 | Arm | Result |
@@ -35,6 +44,48 @@ What went wrong:
 So this bundle (the tools, the compact state, the reply format) does not yet make Qwen's thinking drop by itself. Stage 2 has not started.
 
 ## Evidence
+### Arm A': rules optional (24 Nov, Adam's go)
+**Hypothesis:** demanding the game as a rule file triggers the long replies. D1 kept prose notes and thought little at the same moments.
+
+**Change** (general, behind a switch): `--rules optional`, now the default.
+- Notes are the memory. `rules.py` is offered as optional, and no prompt line asks for it.
+- The checker, the planner and the stop at a wrong prediction work only once a loadable `rules.py` with `won()` exists. Until then, the state message shows no rule-file, rule-check or planner section.
+- `--rules required` gives exactly the Stage 1 system prompt (checked text for text, 4 tool variants) and state message.
+- Also new: the 15k cut now counts thinking chunks as well as characters (above).
+
+**Runs:** the Stage 1 settings (Modality level 1, 800 moves shown, 60 replies, 90 minutes, effort xhigh, Chutes, no cap, 15k rule on), with `--rules optional`, 3 runs, at most 2 at a time. Hard stop $2.
+
+| Run | Levels | Moves | Replies | Thinking per reply: median / p90 / max | 15k fails | Completion tokens to the solve | Cost | End |
+|---|---|---|---|---|---|---|---|---|
+| A'1 | 0 | 9 | 3 | 8,893 / 19,003 / 21,531 | reply 3 (21,531; chunk cut) | not solved (31,891 in all) | $0.0397 | thinking_over_15k |
+| A'2 | 0 | 17 | 8 | 8,252 / 12,905 / 16,529 | reply 8 (16,529; ended by itself) | not solved (63,147 in all) | $0.0788 | thinking_over_15k |
+| A'3 | 0 | 8 | 5 | 6,430 / 15,805 / 21,714 | reply 5 (21,714; chunk cut) | not solved (39,450 in all) | $0.0491 | thinking_over_15k |
+| D1 (reference, Stage 1) | 1 | 41 | 65 calls | 219 / 2,063 / 3,780 | none | 45,064 | $0.1376 | level_target_reached |
+
+Total for A': **$0.1676**, all from Chutes (`output/lean/stage1b/report.json`). All counts are the server's or OpenRouter's billed `reasoning_tokens`.
+
+**Gate:** pass needed no 15k FAIL in at least 2 of 3 runs and level 1 solved in at least 2 of 3. Got 3 FAILs in 3 and no level: **fail**. So the level-3 run was not started.
+
+**The chunk cut fired twice (A'1, A'3), at 7,111 chunks**, as calibrated. OpenRouter then billed 21,531 and 21,714 thinking tokens. About 18–19k had streamed by the cut (an estimate from 0.38 chunks per token), so roughly 2,800 tokens ran on after it before the cancellation reached Chutes. That saved only about 1,300–1,500 tokens against the 23,000 belt.
+
+**Each FAIL, from its `why.md` and its thinking:**
+- **A'1 (reply 3, at move 9).**
+  - Its notes: "tile 5 is the active tile; each action swaps it with a neighbor"; goal guess "sort board row-major ascending".
+  - It wrote a swap `step()` and a `won()` for the exact sorted board at reply 2. The planner reported "no plan of 19 moves or fewer (the search stopped at 100,000 boards)".
+  - The FAIL reply then planned the whole sort by hand ("use the cursor to push tiles… let me redo the whole thing carefully"), board by board.
+- **A'3 (reply 5, at move 8).**
+  - Its notes: "L1 5x3 15-puzzle, blank=5"; goal guess "sorted rows".
+  - Its `won()` was a sub-goal (top row sorted), and the planner hit the same limit at 19 moves.
+  - The FAIL reply hand-planned the sort, with slips it caught itself ("I keep slipping. Let me just trust the step-by-step… retrace all 16 moves, writing the full board each time").
+- **A'2 (reply 8, at move 17).**
+  - It read the player's number (5/6/7 by floor) as a "value" that rises when it moves west, with walls at odd cells. Its `won()` was "player on (0,0) with value 8 or more", and the planner had found a 5-move plan.
+  - Move 17 (stepping onto grey gave 6, not the predicted 7) was a surprise. The FAIL reply weighed "the value depends on the column" against "on the distance from the corner", and planned sweeps of moves to test them.
+
+**What this says:**
+- **Offering the rule file was enough for Qwen to write one, fast:** at replies 2–4, before it knew the mechanics. Once it had a `won()`, the planner's report ("no plan within the limit") sent it back to planning by hand.
+- **The picture did not prevent the number-puzzle reading:** 2 of 3 A' runs fell into it, against 0 of 3 in Stage 1's arm A. One difference: optional mode dropped Stage 1's sentences "try the actions first" and "add `won()` only when you have evidence for a goal", because they mention rules. Those sentences may have protected arm A from guessing a goal too early.
+- **The hypothesis is still open.** These runs had a rule file. A clean test is a run with no rule file at all, which is what D1 had.
+
 ### Stage 1 (24 Nov, Adam's go)
 Modality, level 1 only, 800 moves shown, at most 60 replies and 90 minutes per run, effort xhigh, OpenRouter pinned to Chutes, no fallbacks. The 15k rule was on for every lean run. The runs used my own copy of the game service (ports 3643/8100), at most 2 at a time. Spending was checked after every run (hard stop $5).
 
@@ -236,7 +287,10 @@ Audit: `thinking-audit-20261124/REPORT.md`, next to the repository.
 
 ### How the limit and the cap are enforced
 **The 15k limit** (`--thinking-fail-limit`, default 15,000; 0 = off):
-- Every call is streamed and counted as it arrives. The counter cuts above 5.0 characters per token (75,000 characters), then closes the connection.
+- Every call is streamed and counted as it arrives. `--fail-counter both` (the default) cuts at whichever comes first, then closes the connection:
+  - 7,110 thinking chunks (15,000 × 0.474);
+  - 75,000 characters (5.0 per token).
+- Calibration: across 161 recorded replies and calls (Stage 1 and D1, `frameworks/lean/tests/data/stage1-chunks.json`), Chutes sent at most 0.470 chunks per token in any reply of 500+ tokens, and 0.34–0.40 in every reply of 5,000+ tokens. No recorded reply of 15,000 tokens or fewer reached 7,110 chunks; A1, A2 and C1 would have been cut, at roughly 18–21k tokens. A test checks this.
 - A reply that ends by itself fails when the server's `reasoning_tokens` is over the limit.
 - A cut reply's count comes from OpenRouter's billed record.
 - The belt: every uncapped call has `max_tokens` = 23,000 (limit + 8,000), on OpenRouter and on vLLM. The limit is never sent to the server, because that would make it a cap.
@@ -272,7 +326,8 @@ All tools are on by default. Each can be turned off alone (framework option and 
 | `--no-picture` | board picture off |
 | `--autoplay` | play a found plan without asking (off by default) |
 | `--keep-thinking N` | show the thinking of the last N replies (default 0) |
-| `--thinking-fail-limit N` | the FAIL limit (default 15,000; 0 = off) |
+| `--thinking-fail-limit N`, `--fail-counter both\|chunks\|chars` | the FAIL limit (default 15,000; 0 = off) and how the early cut counts |
+| `--rules optional\|required` | optional (default since 24 Nov): prose notes first, `rules.py` offered and used once it has `won()`; required: the Stage 1 prompt |
 | `--thinking-cap`, `--cap-method` | the cap (above) |
 
 Other options: `--max-replies`, `--recent`, `--plan-states`, `--plan-seconds`, `--temperature`, `--start-level`, `--stop-after-levels`, `--one-level`.
@@ -330,6 +385,13 @@ A scripted run also went through the real launcher in Docker with streaming and 
 - `scripts/lean_cap_probe.py`, `scripts/lean_stream_probe.py`, `scripts/lean_stage1_report.py`.
 
 ## Next
+**Suggested next hypothesis test: no rule file at all** (`--rules off`, not built yet).
+- The prompt would not mention `rules.py`. There would be no checker, no planner and no plan stop; the picture, the level's move log, the change report, untried actions and the notes stay. That is as close to D1 as this harness gets.
+- 3 runs at the Stage 1 settings, about $0.25.
+- If they still FAIL, the cause is not the rule file. The next candidates are the one-reply-per-decision format and dropped thinking: D1 kept its conversation and its old thinking, and made one small step per call. `--keep-thinking 1` would be the next arm.
+
+**Earlier list (after Stage 1):**
+
 Stage 2 waits; it is not started. The evidence points at one question to settle before any whole-game run: does the demand to put the game into a rule file make Qwen think long in this harness? D1, with the same tile numbers and no rule file, did not. Possible next steps, each a separate decision for Adam:
 1. Take the rule file off the critical path:
    - let the model play and keep prose notes first, with the planner and checker used only once it writes `step()`;
