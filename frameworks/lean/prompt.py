@@ -1,0 +1,82 @@
+"""What the model is told: the system prompt (fixed for a run) and the state (rebuilt every call).
+
+There is no conversation: every call is the system prompt plus one message holding the whole
+state (rule file, notes, board, the harness's reports, the previous reply without its thinking).
+Only the parts of the tools that are switched on are described and shown. Nothing here names a
+game, an object or a rule.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+INTRO = """You are playing an unknown grid puzzle game. Complete as many levels as you can within your move budget.
+
+Each message shows the game status, the current board and reports from the harness. The board is a grid of numbers, one number per kind of tile you can see; the numbers mean nothing by themselves. A cell is written (r,c): row r from the top, column c from the left, both from 0. The actions listed in the status (ACTION1, ACTION2, ...) are opaque: learn what they do by trying them. RESET restarts the current level. Every action, RESET included, costs one move.
+
+Your job is the part only you can do: guess the rules of the game and the goal of a level, and decide what to try. The harness does the bookkeeping{search} for you:
+- It plays the moves you give, in order, and stops early when a level ends{surprise}.
+{tool_lines}
+Your thinking is not kept between messages. Your rule file, your notes and the harness's reports are your memory, and they are shown to you every time."""
+
+TOOL_LINES = {
+    "changes": "- After every move it says what changed, as event lines (what moved, appeared or vanished; nothing changed; same board as before an earlier move).",
+    "checker": "- It replays your rule file on every recorded move and lists the moves it predicts wrong, earliest first.",
+    "planner": "- It searches with your rules from the current board for moves to a board your won() accepts, and shows the plan before you start thinking. Do not search for moves in your head: if there is no plan, fix or extend the rules and let the planner search again.",
+    "untried": "- It lists actions you have never tried on this level or with the tiles now on screen.",
+}
+
+RULES = """
+
+Rule file (rules.py), plain Python:
+    def step(board, action):
+        # return the board after `action` as a new list of rows, or None if you have no rule for it yet
+    def won(board):
+        # return True if this board completes the level (your guess of the goal)
+board[r][c] is an int. Do not change the board you are given. Optional: {actions}view(board) (returns the board as it should be compared with what happened, e.g. with tiles you consider irrelevant replaced). Helpers you can use without import: copy(board), find(board, *ids) -> [(r, c), ...], count(board, *ids), inside(board, r, c).
+Rules that fit every move so far can still be wrong.{no_plan}"""
+
+REPLY = """
+
+Reply format: think, then write one or more of these blocks.
+<act>ACTION1 ACTION1 ACTION4*3</act> moves to play now, in order (ACTION4*3 = three times).{plan_act}
+<rules>...the whole of rules.py...</rules> replaces your rule file{rules_effect}.
+<notes>...</notes> replaces your notes: confirmed facts, your goal guess, open questions, what to test next. Keep them short.{query}
+Play at least one move in most replies."""
+
+QUERY = "\n<query>move 12 | moves 10-20 | action ACTION3 | tile 5</query> looks up the move log; the answer is shown next time."
+
+
+@dataclass
+class Tools:
+    """Switches: each tool can be turned off on its own for an experiment."""
+    changes: bool = True      # change report as event lines (off: only the actions are listed)
+    checker: bool = True      # rule checker over every recorded move, run automatically
+    planner: bool = True      # breadth-first planner with the model's rules, run automatically
+    player: bool = True       # a move sequence stops at the first move the rules predicted wrong
+    untried: bool = True      # untried-action report
+    movelog: bool = True      # <query> blocks
+    autoplay: bool = False    # play a found plan without asking the model first
+    plan_states: int = 100_000
+    plan_seconds: float = 10
+    recent: int = 1           # earlier replies (text only, no thinking) shown again
+
+
+def system_prompt(tools: Tools) -> str:
+    lines = [TOOL_LINES[name] for name in ("changes", "checker", "planner", "untried") if getattr(tools, name)]
+    text = INTRO.format(search=" and the search" if tools.planner else "",
+                        surprise=", or at the first move whose result your rules did not predict" if tools.player else "",
+                        tool_lines="\n".join(lines))
+    text += RULES.format(actions="ACTIONS = [...] (the actions the planner may use; default: all except RESET) and "
+                         if tools.planner else "", no_plan=' "No plan" means your rules allow no plan from this board, not that the level '
+                                 'cannot be done.' if tools.planner else "")
+    effects = [name for name, on in (("checked on every move", tools.checker), ("the planner runs again", tools.planner)) if on]
+    text += REPLY.format(plan_act=" <act>PLAN</act> plays the planner's plan." if tools.planner else "",
+                         rules_effect=(" (" + " and ".join(effects) + " right away, so <rules>...</rules><act>PLAN</act> "
+                                       "works in one reply)" if tools.planner else
+                                       " (" + " and ".join(effects) + ")" if effects else ""),
+                         query=QUERY if tools.movelog else "")
+    return text
+
+
+def section(title: str, body: str) -> str:
+    return f"# {title}\n{body.rstrip()}"

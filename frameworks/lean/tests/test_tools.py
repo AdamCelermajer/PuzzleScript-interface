@@ -1,0 +1,190 @@
+"""The lean tools on small synthetic boards: change report, rule checker, planner, move log, reply parsing.
+
+The rule files below play the part of the model's rules for a made-up pushing game (0 floor, 1 wall,
+2 player, 3 box, 4 target). They are test data, not harness code.
+"""
+from __future__ import annotations
+
+from frameworks.lean import board as boards
+from frameworks.lean import movelog, prompt, rules
+from frameworks.lean.reply import parse
+
+PUSH_RULES = '''
+DIRS = {"ACTION1": (-1, 0), "ACTION2": (1, 0), "ACTION3": (0, -1), "ACTION4": (0, 1)}
+ACTIONS = list(DIRS)
+TARGETS = [(1, 4)]
+
+def step(board, action):
+    if action not in DIRS:
+        return None
+    b = copy(board)
+    (r, c), = find(b, 2)
+    dr, dc = DIRS[action]
+    r1, c1 = r + dr, c + dc
+    if not inside(b, r1, c1) or b[r1][c1] == 1:
+        return b
+    if b[r1][c1] == 3:
+        r2, c2 = r1 + dr, c1 + dc
+        if not inside(b, r2, c2) or b[r2][c2] in (1, 3):
+            return b
+        b[r2][c2] = 3
+    b[r1][c1] = 2
+    b[r][c] = 4 if (r, c) in TARGETS else 0
+    return b
+
+def won(board):
+    return all(board[r][c] == 3 for r, c in TARGETS)
+'''
+
+START = [[1, 1, 1, 1, 1, 1],
+         [1, 2, 0, 3, 4, 1],
+         [1, 0, 0, 0, 0, 1],
+         [1, 1, 1, 1, 1, 1]]
+
+
+def run_moves(code, start, actions):
+    """Moves as the harness records them, with the true game played by ``code``."""
+    moves, board = [], start
+    for i, action in enumerate(actions, 1):
+        after = rules.predict(code, board, [action])["boards"][0]
+        moves.append(movelog.Move(i, action, board, after, 0, False, boards.events(board, after)))
+        board = after
+    return moves, board
+
+
+def test_events_moved_vanished_nothing():
+    before = [[0, 2, 0], [0, 0, 0]]
+    after = [[0, 0, 2], [0, 0, 0]]
+    assert boards.events(before, after) == ["tile 2 moved (0,1)->(0,2)"]
+    assert boards.events(before, before) == ["nothing changed"]
+    gone = [[0, 0, 0], [0, 0, 0]]
+    assert boards.events(before, gone) == ["tile 2 vanished from (0,1)"]
+    slide = [[2, 0, 0, 0, 0]]
+    assert boards.events(slide, [[0, 0, 0, 0, 2]]) == ["tile 2 moved (0,0)->(0,4) (4 cells)"]
+
+
+def test_events_floor_left_out_and_block_shift():
+    before = [[5, 5, 5, 5], [5, 7, 7, 5], [5, 5, 5, 5]]
+    after = [[5, 5, 5, 5], [5, 5, 7, 7], [5, 5, 5, 5]]
+    # the floor (5) only fills in where the piece was: not described
+    assert boards.events(before, after) == ["2 tiles 7 moved together by (+0,+1), now at (1,2) (1,3)"]
+    block_before = [[0, 0, 0, 0], [8, 8, 0, 0]]
+    block_after = [[0, 0, 0, 0], [0, 0, 8, 8]]
+    assert boards.events(block_before, block_after) == ["2 tiles 8 moved together by (+0,+2), now at (1,2) (1,3)"]
+    # two pieces with the same number, only one moves
+    assert boards.events([[9, 0, 0, 9, 0, 0]], [[0, 9, 0, 9, 0, 0]]) == ["tile 9 moved (0,0)->(0,1)"]
+
+
+def test_render_has_coordinates():
+    text = boards.render([[0, 12], [3, 4]])
+    assert text.splitlines()[0].split() == ["c", "0", "1"]
+    assert text.splitlines()[2].split() == ["r1", "3", "4"]
+
+
+def test_checker_fits_true_rules_and_flags_wrong_rule():
+    moves, _ = run_moves(PUSH_RULES, START, ["ACTION4", "ACTION4", "ACTION2", "ACTION3"])
+    jobs = [move.as_job() for move in moves]
+    good = rules.check(PUSH_RULES, jobs)
+    assert good["ok"] and good["checked"] == 4 and good["fit"] == 4 and good["mismatch_count"] == 0
+    # A wrong rule: boxes cannot be pushed.
+    wrong = PUSH_RULES.replace("        b[r2][c2] = 3\n", "        return b\n")
+    bad = rules.check(wrong, jobs)
+    assert bad["ok"] and bad["mismatch_count"] == 1 and bad["mismatch_moves"] == [2]
+
+
+def test_checker_tests_won_against_level_ends():
+    moves, _ = run_moves(PUSH_RULES, START, ["ACTION4"])
+    jobs = [move.as_job() for move in moves]
+    jobs[0]["level_up"] = True  # pretend that move ended the level: won() should accept the predicted board
+    result = rules.check(PUSH_RULES, jobs)
+    assert result["won_false_at_win"] == [1]
+    always = PUSH_RULES.replace("    return all(board[r][c] == 3 for r, c in TARGETS)", "    return True")
+    moves, _ = run_moves(PUSH_RULES, START, ["ACTION2", "ACTION1"])
+    assert rules.check(always, [m.as_job() for m in moves])["won_true_no_win_count"] == 2
+
+
+def test_checker_reports_errors_and_unmodelled():
+    broken = "def step(board, action):\n    return board[99]\n"
+    moves, _ = run_moves(PUSH_RULES, START, ["ACTION4"])
+    result = rules.check(broken, [m.as_job() for m in moves])
+    assert result["error_count"] == 1 and "IndexError" in result["errors"][0]["error"]
+    assert "line 2" in result["errors"][0]["error"]
+    unknown = "def step(board, action):\n    return None\n"
+    assert rules.check(unknown, [m.as_job() for m in moves])["unmodelled"] == 1
+    assert not rules.check("def step(:\n", [])["ok"]
+
+
+def test_planner_finds_plan_and_reports_no_plan():
+    found = rules.plan(PUSH_RULES, START, ["ACTION1", "ACTION2", "ACTION3", "ACTION4", "ACTION5"], 10_000, 10)
+    assert found["ok"] and found["found"] and found["plan"] == ["ACTION4", "ACTION4"]
+    assert found["boards"][-1][1][4] == 3
+    stuck = PUSH_RULES.replace("        b[r2][c2] = 3\n", "        return b\n")
+    none = rules.plan(stuck, START, ["ACTION1", "ACTION2", "ACTION3", "ACTION4"], 10_000, 10)
+    assert none["ok"] and not none["found"] and none["exhausted"] and none["explored"] == 7
+    assert not rules.plan("def step(b, a):\n    return b\n", START, ["ACTION1"], 100, 5)["ok"]  # no won()
+
+
+def test_planner_limits_and_hang():
+    counter = '''
+def step(board, action):
+    b = copy(board)
+    b[0][0] += 1
+    return b
+
+def won(board):
+    return False
+'''
+    limited = rules.plan(counter, [[0]], ["ACTION1"], 50, 10)
+    assert not limited["found"] and not limited["exhausted"] and "50 boards" in limited["limit"]
+    hang = "def step(board, action):\n    while True:\n        pass\n\ndef won(board):\n    return False\n"
+    result = rules.run(hang, "plan", 1, board=[[0]], actions=["ACTION1"], max_states=10)
+    assert result["ok"] is False or result.get("found") is False
+
+
+def test_rule_file_print_does_not_break_the_worker():
+    noisy = PUSH_RULES + "\nprint('hello from the rules')\n"
+    assert rules.predict(noisy, START, ["ACTION4"])["ok"]
+
+
+def test_view_ignores_tiles():
+    flicker = PUSH_RULES + "\ndef view(board):\n    return [[0 if v == 9 else v for v in row] for row in board]\n"
+    moves, _ = run_moves(PUSH_RULES, START, ["ACTION2"])
+    moves[0].after[2][4] = 9  # an animated tile the rules do not model
+    assert rules.check(PUSH_RULES, [m.as_job() for m in moves])["mismatch_count"] == 1
+    assert rules.check(flicker, [m.as_job() for m in moves])["mismatch_count"] == 0
+
+
+def test_move_log_query_untried_and_conflicts():
+    moves, board = run_moves(PUSH_RULES, START, ["ACTION4", "ACTION1", "ACTION3"])
+    assert movelog.query(moves, "move 2")[1].startswith("#2 ACTION1: nothing changed")
+    assert len(movelog.query(moves, "moves 1-3")) == 4
+    assert "action ACTION3" in movelog.query(moves, "action ACTION3")[0]
+    assert movelog.query(moves, "tile 2")[0].startswith("query 'tile 2': 2 moves")
+    assert "not understood" in movelog.query(moves, "what happened")[0]
+    lines = movelog.untried(moves, 0, board, ["ACTION1", "ACTION2", "ACTION3", "ACTION4", "ACTION5", "RESET"])
+    assert lines[0] == "never pressed on this level: ACTION2 ACTION5"
+    twin = movelog.Move(4, "ACTION4", moves[0].before, START, 0, False)
+    assert movelog.conflicts(moves + [twin]) == ["moves 1 and 4: the same board and ACTION4, different results"]
+
+
+def test_parse_reply_blocks():
+    reply = parse("I think so.\n<rules>\n```python\ndef step(b, a):\n    return b\n```\n</rules>\n"
+                  "<notes>goal: box on target</notes>\n<act>ACTION4*3 ACTION1, PLAN</act>")
+    assert reply.rules == "def step(b, a):\n    return b"
+    assert reply.notes == "goal: box on target"
+    assert reply.moves == ["ACTION4", "ACTION4", "ACTION4", "ACTION1", "PLAN"]
+    assert parse("no blocks here").empty
+    cut = parse("<act>ACTION2 ACTION2")
+    assert cut.moves == ["ACTION2", "ACTION2"]
+    assert parse("<rules>def step(b, a):").rules is None  # never install half a file
+    assert parse("<act>ACTION1 jump</act>").unknown_moves == ["jump"]
+
+
+def test_system_prompt_follows_switches():
+    full = prompt.system_prompt(prompt.Tools())
+    assert "planner" in full and "<query>" in full and "replays your rule file" in full
+    bare = prompt.system_prompt(prompt.Tools(planner=False, checker=False, movelog=False, untried=False,
+                                             changes=False, player=False))
+    assert "planner" not in bare and "<query>" not in bare and "replays your rule file" not in bare
+    for word in ("box", "crate", "wall", "ice", "push"):
+        assert word not in full.lower(), word

@@ -1,0 +1,374 @@
+"""The lean loop: one model reply per call, the tools run by the harness, plans played without a call per move.
+
+Each call: the harness first brings its reports up to date (rule check if the rule file or the move
+log changed, planner if the rule file or the board changed, untried actions), renders the whole state
+into one message and asks for one reply. It then installs the reply's notes and rule file, answers
+its query next time, and plays its moves: in order, stopping at a level end, at the end of the game,
+or at the first move whose result the rule file predicted wrong. A reply with no usable block is
+followed by one forced reply with thinking off. Nothing here knows any game.
+"""
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+from frameworks.baseline.prompt import available
+from frameworks.lean import board as boards
+from frameworks.lean import movelog, prompt, rules
+from frameworks.lean.reply import Reply, parse
+from game.grid import last_grid
+
+NOTES_LIMIT, RULES_LIMIT, REPLY_LIMIT = 4_000, 16_000, 1_500
+IDLE_LIMIT = 6          # replies in a row that play no move before the run ends as idle
+NUDGE_AFTER = 2         # replies in a row without a move before the prompt asks for one
+FAILED_LIMIT = 3        # failed model calls in a row before the run ends with an error
+SHOWN_MOVES = 12
+FORCE = ("\n\n[Your last reply had no <act>, <rules>, <notes> or <query> block the harness could use. "
+         "Reply now with at least one move in an <act> block.]")
+WORLD_MODEL = "world_model.md"
+
+
+class LeanPlayer:
+    def __init__(self, server, session, tools: prompt.Tools, workspace: Path, output: Path, *,
+                 max_replies: int) -> None:
+        self.server, self.session, self.tools = server, session, tools
+        self.workspace, self.output = workspace, output
+        self.max_replies = max_replies
+        self.moves: list[movelog.Move] = []
+        self.seen: dict = {}            # board -> first move it stood before, on the current level
+        self.code = ""                  # rules.py
+        self.notes = ""
+        self.rules_error = ""
+        self.check: dict | None = None
+        self.check_key: tuple | None = None
+        self.plan: dict | None = None
+        self.plan_key: tuple | None = None
+        self.autoplayed: set = set()
+        self.since: list[movelog.Move] = []   # moves played since the last reply
+        self.stops: list[str] = []            # why the last sequences stopped
+        self.query_lines: list[str] = []
+        self.previous: list[str] = []
+        self.idle = 0
+        self.replies = 0
+        self.log = output / "replies.jsonl"
+
+    # -- game ---------------------------------------------------------------------------
+    @property
+    def board(self) -> list[list[int]]:
+        return last_grid(self.server.frame.frame)
+
+    @property
+    def level(self) -> int:
+        return int(self.server.frame.levels_completed)
+
+    def actions(self) -> list[str]:
+        return available(self.server.frame)
+
+    def play_one(self, action: str) -> movelog.Move | None:
+        """Play one action through the game server (it records the move); None when it was refused."""
+        before, level = self.board, self.level
+        ok, text = self.server.handle("do", action)
+        if not ok:
+            self.stops.append(f"{action} was not played: {text.splitlines()[0]}")
+            return None
+        after = self.board
+        index = len(self.server.actions)
+        self.seen.setdefault(boards.key(before), index)
+        level_up = self.level > level
+        move = movelog.Move(index, action, before, after, level, level_up,
+                            boards.events(before, after) if self.tools.changes else [])
+        if level_up:
+            move.note = f"LEVEL COMPLETED ({self.level}/{self.server.frame.win_levels})"
+            self.seen = {}
+        elif after != before and boards.key(after) in self.seen:
+            move.note = f"same board as before move {self.seen[boards.key(after)]}"
+        self.moves.append(move)
+        self.since.append(move)
+        return move
+
+    def play(self, actions: list[str], predicted: list | None = None, label: str = "") -> None:
+        """Play ``actions`` in order; stop at a level end, the game's end or the first wrong prediction."""
+        predicted = predicted if (self.tools.player and predicted) else []
+        view = self.code if re.search(r"^def\s+view\s*\(", self.code, re.M) else ""
+        for k, action in enumerate(actions):
+            if self.server.finished:
+                self.stops.append(f"the game is over ({self.server.reason})")
+                return
+            move = self.play_one(action)
+            if move is None:
+                return
+            if move.level_up:
+                if k + 1 < len(actions):
+                    self.stops.append(f"stopped after move {move.i}: the level ended ({len(actions) - k - 1} moves of "
+                                      f"{label or 'your sequence'} not played)")
+                return
+            if k < len(predicted):
+                same = (predicted[k] == move.after if not view
+                        else rules.same(view, [(predicted[k], move.after)]).get("same", [True])[0])
+                if not same:
+                    self.stops.append(
+                        f"stopped at move {move.i} ({action}, step {k + 1} of {len(actions)}): your rules predicted "
+                        f"another board: {boards.describe_diff(move.before, predicted[k], move.after)}")
+                    return
+        if label == "the plan" and actions and not self.server.finished:
+            self.stops.append("the plan reached a board your won() accepts, but the level did not end")
+
+    # -- tools run by the harness ---------------------------------------------------------
+    def refresh(self) -> None:
+        if not self.code:
+            self.check = self.plan = None
+            return
+        digest = rules.digest(self.code)
+        if self.tools.checker and self.check_key != (digest, len(self.moves)):
+            self.check = rules.check(self.code, [move.as_job() for move in self.moves])
+            self.check_key = (digest, len(self.moves))
+        board = self.board
+        plan_key = (digest, boards.key(board), tuple(self.actions()))
+        if self.tools.planner and self.plan_key != plan_key:
+            self.plan = rules.plan(self.code, board, [a for a in self.actions() if a != "RESET"],
+                                   self.tools.plan_states, self.tools.plan_seconds)
+            self.plan_key = plan_key
+
+    def autoplay(self) -> bool:
+        """Play a found plan before asking the model (switch ``autoplay``); True if it played."""
+        if not (self.tools.autoplay and self.plan and self.plan.get("found") and self.plan.get("plan")):
+            return False
+        if self.plan_key in self.autoplayed:
+            return False
+        self.autoplayed.add(self.plan_key)
+        self.stops.append(f"the harness played the planner's plan ({len(self.plan['plan'])} moves) without asking")
+        self.play(self.plan["plan"], self.plan.get("boards"), "the plan")
+        return True
+
+    # -- the state message ----------------------------------------------------------------
+    def render(self) -> str:
+        frame = self.server.frame
+        budget = self.server.max_steps
+        parts = []
+        status = (f"Level {self.level + 1} of {frame.win_levels} ({self.level} completed). "
+                  f"Moves used: {len(self.server.actions)} of {budget}. Actions: {' '.join(self.actions())}")
+        if self.since and any(move.level_up for move in self.since):
+            status += f"\nNEW LEVEL: the board below is level {self.level + 1}."
+        parts.append(prompt.section("Game status", status))
+        code = self.code[:RULES_LIMIT] + ("\n# [cut: rules.py is longer than the prompt shows]" if len(self.code) > RULES_LIMIT else "")
+        parts.append(prompt.section("Your rule file, rules.py", f"```python\n{code}\n```" if self.code else "(none yet)"))
+        notes = self.notes[:NOTES_LIMIT] + (" [cut]" if len(self.notes) > NOTES_LIMIT else "")
+        parts.append(prompt.section("Your notes", notes or "(none yet)"))
+        parts.append(prompt.section("Current board", boards.render(self.board)))
+        parts.append(prompt.section(*self.recent_moves()))
+        if self.code and self.rules_error:
+            parts.append(prompt.section("Rule file", self.rules_error))
+        if self.tools.checker and self.code:
+            parts.append(prompt.section(f"Rule check: rules.py replayed on all {len(self.moves)} recorded moves",
+                                        "\n".join(self.check_lines())))
+        if self.tools.planner:
+            parts.append(prompt.section("Planner: search with your rules from the current board",
+                                        "\n".join(self.plan_lines())))
+        if self.tools.untried:
+            parts.append(prompt.section("Untried", "\n".join(movelog.untried(self.moves, self.level, self.board,
+                                                                              self.actions()))))
+        if self.query_lines:
+            parts.append(prompt.section("Move-log query", "\n".join(self.query_lines)))
+        if self.previous and self.tools.recent:
+            shown = "\n---\n".join(self.previous[-self.tools.recent:])
+            parts.append(prompt.section("Your previous reply (its thinking is not kept)", shown))
+        if self.idle >= NUDGE_AFTER:
+            parts.append(f"You have played no move in your last {self.idle} replies: play at least one move now.")
+        parts.append("Your turn: reply with <act>, <rules>, <notes>" + (" or <query>" if self.tools.movelog else "")
+                     + " blocks.")
+        return "\n\n".join(parts)
+
+    def recent_moves(self) -> tuple[str, str]:
+        moves = self.since or self.moves[-6:]
+        title = "Moves since your last reply" if self.since else ("Last moves" if moves else "Moves")
+        if not moves:
+            return title, "(no move yet)"
+        if not self.tools.changes:
+            lines = [f"#{move.i} {move.action}" + (f" [{move.note}]" if move.level_up else "") for move in moves]
+        else:
+            lines = [move.line() for move in moves]
+        if len(lines) > SHOWN_MOVES:
+            lines = lines[:2] + [f"... {len(lines) - SHOWN_MOVES} moves ..."] + lines[-(SHOWN_MOVES - 2):]
+        if self.stops:
+            lines += self.stops
+        return title, "\n".join(lines)
+
+    def check_lines(self) -> list[str]:
+        result = self.check or {}
+        if not result.get("ok"):
+            return [result.get("error") or "not run"]
+        by_index = {move.i: move for move in self.moves}
+        checked, fit = result["checked"], result["fit"]
+        lines = []
+        skipped = f" ({result['unmodelled']} not modelled: RESET, outside ACTIONS, or step returned None)" if result["unmodelled"] else ""
+        if result.get("stopped_at") is not None:
+            lines.append(f"(the check stopped at move {result['stopped_at']}: rules.py is too slow)")
+        if not result["mismatch_count"] and not result["error_count"]:
+            lines.append(f"No contradiction in {checked} checked moves{skipped}. That does not prove the rules right.")
+        else:
+            lines.append(f"{checked - fit} of {checked} checked moves contradict your rules{skipped}. Earliest:")
+            for item in result["mismatches"][:3]:
+                move = by_index.get(item["i"])
+                if move is not None:
+                    lines.append(f"  #{move.i} {move.action}: " + boards.describe_diff(move.before, item["predicted"], move.after))
+            more = [i for i in result["mismatch_moves"][3:]]
+            if more:
+                lines.append(f"  also wrong: " + " ".join(f"#{i}" for i in more[:15]) + (" ..." if len(more) > 15 else ""))
+            for item in result["errors"][:2]:
+                lines.append(f"  #{item['i']} {item['action']}: error {item['error']}")
+        if result["won_defined"]:
+            if result["won_false_at_win"]:
+                lines.append("won() is False on the predicted board after moves that completed a level: "
+                             + " ".join(f"#{i}" for i in result["won_false_at_win"]))
+            if result["won_true_no_win_count"]:
+                lines.append(f"won() is True on {result['won_true_no_win_count']} boards where the level went on: "
+                             + " ".join(f"after #{i}" for i in result["won_true_no_win"][:6]))
+            for item in result["won_errors"][:1]:
+                lines.append(f"won() error after #{item['i']}: {item['error']}")
+        else:
+            lines.append("rules.py has no won(board): the goal is not checked and the planner cannot run.")
+        conflicts = movelog.conflicts(self.moves)
+        if conflicts:
+            lines.append("The same board and action gave different results, so the result depends on more than the "
+                         "board (history, hidden state or animation): " + "; ".join(conflicts))
+        return lines
+
+    def plan_lines(self) -> list[str]:
+        if not self.code:
+            return ["(no rule file yet: write rules.py with step() and won() and the planner will search with it)"]
+        result = self.plan or {}
+        if not result.get("ok"):
+            return [result.get("error") or "not run"]
+        if result.get("found"):
+            plan = result["plan"]
+            if not plan:
+                return ["won() is already True on the current board, but the level has not ended: your goal guess is wrong."]
+            line = f"Plan found ({len(plan)} moves, {result['explored']} boards searched): {' '.join(plan)}"
+            return [line, "Reply <act>PLAN</act> to play it; it stops at the first move your rules get wrong."]
+        never = result.get("never_changed") or []
+        unmodelled = result.get("unmodelled") or []
+        if result.get("exhausted"):
+            line = (f"No plan: your rules allow no board that won() accepts from here (searched every board they "
+                    f"reach: {result['explored']}). This is about your rules, not the level.")
+        else:
+            line = f"No plan found: {result['limit']} ({result['explored']} boards searched, not all)."
+        lines = [line]
+        if never:
+            lines.append("In the search these actions never changed a board: " + " ".join(never)
+                         + (f" (step returned None for {' '.join(unmodelled)})" if unmodelled else ""))
+        lines += [f"error: {error}" for error in result.get("errors") or []]
+        return lines
+
+    # -- one reply ------------------------------------------------------------------------
+    def apply(self, reply: Reply) -> list[str]:
+        """Install notes and rules, answer the query, then play the moves. Returns the moves asked for."""
+        if reply.notes is not None:
+            self.notes = reply.notes.strip()
+            (self.workspace / "notes.md").write_text(self.notes + "\n", encoding="utf-8")
+        if reply.rules is not None:
+            self.code = reply.rules.strip("\n") + "\n"
+            (self.workspace / "rules.py").write_text(self.code, encoding="utf-8")
+            loaded = rules.run(self.code, "predict", 5, board=self.board, actions=[])
+            self.rules_error = "" if loaded.get("ok") else loaded.get("error", "")
+        if reply.notes is not None or reply.rules is not None:
+            (self.workspace / WORLD_MODEL).write_text(
+                f"# Notes\n\n{self.notes}\n\n# rules.py\n\n```python\n{self.code}```\n", encoding="utf-8")
+        self.query_lines = movelog.query(self.moves, reply.query) if (reply.query and self.tools.movelog) else []
+        self.since, self.stops = [], []
+        if reply.unknown_moves:
+            self.stops.append("not understood in <act>: " + " ".join(reply.unknown_moves[:8]))
+        asked = list(reply.moves)
+        level = self.level
+        for chunk in self.chunks(asked):
+            if self.server.finished or self.level != level:  # the model has not seen the new level yet
+                break
+            before = len(self.stops)
+            if chunk == ["PLAN"]:
+                self.refresh()
+                if self.plan and self.plan.get("found") and self.plan.get("plan"):
+                    self.play(self.plan["plan"], self.plan.get("boards"), "the plan")
+                else:
+                    self.stops.append("PLAN: there is no plan to play (see the planner's report)")
+            else:
+                predicted = None
+                if self.code and self.tools.player:
+                    result = rules.predict(self.code, self.board, chunk)
+                    predicted = result.get("boards") if result.get("ok") else None
+                self.play(chunk, predicted)
+            if len(self.stops) > before:
+                break
+        return asked
+
+    @staticmethod
+    def chunks(moves: list[str]):
+        """Runs of plain actions, with each PLAN on its own."""
+        run: list[str] = []
+        for move in moves:
+            if move == "PLAN":
+                if run:
+                    yield run
+                    run = []
+                yield ["PLAN"]
+            else:
+                run.append(move)
+        if run:
+            yield run
+
+    def shown_reply(self, text: str) -> str:
+        """The reply as shown again next time: rule-file and notes bodies left out (they are shown anyway)."""
+        text = re.sub(r"<rules>.*?</rules>", "<rules>[installed; shown above]</rules>", text, flags=re.S | re.I)
+        text = re.sub(r"<notes>.*?</notes>", "<notes>[installed; shown above]</notes>", text, flags=re.S | re.I)
+        text = text.strip()
+        return text if len(text) <= REPLY_LIMIT else text[:REPLY_LIMIT] + " [cut]"
+
+    def ask(self, instruction: str, thinking: bool = True):
+        """One model reply; transient failures are retried by the caller's loop."""
+        return self.session.turn(instruction, thinking=thinking)
+
+    def run(self) -> str:
+        """Play until the game ends, the reply budget is spent, or the model stops playing."""
+        failed = 0
+        while not self.server.finished and self.replies < self.max_replies:
+            self.refresh()
+            if self.autoplay():
+                continue
+            state = self.render()
+            result = self.ask(state)
+            self.replies += 1
+            if result.error:
+                failed += 1
+                self.record(result, Reply(), [], forced=False, error=result.error)
+                if failed >= FAILED_LIMIT:
+                    raise RuntimeError(f"{failed} model calls failed in a row: {result.error}")
+                continue
+            failed = 0
+            reply = parse(result.text)
+            forced = False
+            if reply.empty and not self.server.finished:
+                forced = True
+                self.record(result, reply, [], forced=False)
+                result = self.ask(state + FORCE, thinking=False)
+                self.replies += 1
+                reply = parse(result.text) if not result.error else Reply()
+            played_before = len(self.server.actions)
+            asked = self.apply(reply)
+            self.previous.append(self.shown_reply(result.text))
+            played = len(self.server.actions) - played_before
+            self.idle = 0 if played else self.idle + 1
+            self.record(result, reply, asked, forced=forced, played=played)
+            if self.idle >= IDLE_LIMIT:
+                return "agent_idle"
+        if self.server.finished:
+            return self.server.reason
+        return "reply_budget_exhausted"
+
+    def record(self, result, reply: Reply, asked: list[str], *, forced: bool, played: int = 0, error: str = "") -> None:
+        info: dict[str, Any] = dict(self.session.replies[-1]) if getattr(self.session, "replies", None) else {}
+        info.update({"reply": self.replies, "forced_action_reply": forced, "asked": asked, "played": played,
+                     "moves_total": len(self.server.actions), "level": self.level,
+                     "rules_updated": reply.rules is not None, "notes_updated": reply.notes is not None,
+                     "query": reply.query, "stops": list(self.stops), "error": error or None})
+        with self.log.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(info) + "\n")

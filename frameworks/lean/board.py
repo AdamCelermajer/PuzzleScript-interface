@@ -1,0 +1,110 @@
+"""Boards: printing, differences and the change report.
+
+A board is a list of rows of tile numbers (``board[r][c]``). Nothing here knows any game: objects
+are found only by tile number and position.
+"""
+from __future__ import annotations
+
+from collections import Counter
+from typing import Iterable
+
+Board = list[list[int]]
+
+
+def key(board: Board) -> tuple:
+    return tuple(tuple(row) for row in board)
+
+
+def render(board: Board) -> str:
+    """The board with row and column numbers, columns aligned."""
+    if not board:
+        return "(empty board)"
+    width = max(2, max(len(str(value)) for row in board for value in row))
+    label = len(str(len(board) - 1))
+    head = "c" + " " * (label + 1) + " ".join(f"{c:>{width}}" for c in range(len(board[0])))
+    rows = [f"r{r:<{label}} " + " ".join(f"{value:>{width}}" for value in row) for r, row in enumerate(board)]
+    return "\n".join([head] + rows)
+
+
+def changes(before: Board, after: Board) -> list[tuple[int, int, int, int]]:
+    """(row, column, before, after) for every cell that differs; boards of the same shape."""
+    return [(r, c, b, a) for r, (rb, ra) in enumerate(zip(before, after))
+            for c, (b, a) in enumerate(zip(rb, ra)) if b != a]
+
+
+def same_shape(first: Board, second: Board) -> bool:
+    return len(first) == len(second) and all(len(a) == len(b) for a, b in zip(first, second))
+
+
+def cells(items: Iterable[tuple[int, int]]) -> str:
+    return " ".join(f"({r},{c})" for r, c in sorted(items))
+
+
+def events(before: Board, after: Board, limit: int = 4) -> list[str]:
+    """What one move changed, as short lines: tiles that moved, appeared or vanished.
+
+    Tile numbers that are rare on the board are described first. A tile number whose changes only
+    fill in where the tiles already described were (the floor under a moving piece) is left out.
+    """
+    if not same_shape(before, after):
+        return [f"the board changed size ({len(before)}x{len(before[0]) if before else 0} -> "
+                f"{len(after)}x{len(after[0]) if after else 0})"]
+    diff = changes(before, after)
+    if not diff:
+        return ["nothing changed"]
+    lost: dict[int, set] = {}
+    gained: dict[int, set] = {}
+    for r, c, b, a in diff:
+        lost.setdefault(b, set()).add((r, c))
+        gained.setdefault(a, set()).add((r, c))
+    total = Counter(value for row in before for value in row) + Counter(value for row in after for value in row)
+    explained: set = set()
+    lines: list[str] = []
+    for tile in sorted(set(lost) | set(gained), key=lambda t: (total[t], t)):
+        out, into = lost.get(tile, set()), gained.get(tile, set())
+        if lines and (out | into) <= explained:
+            continue
+        explained |= out | into
+        old_cells, new_cells = positions(before, tile), positions(after, tile)
+        if 1 < len(old_cells) == len(new_cells) <= 20 and _shift(old_cells, new_cells):
+            dr, dc = _shift(old_cells, new_cells)
+            lines.append(f"{len(old_cells)} tiles {tile} moved together by ({dr:+d},{dc:+d}), now at {cells(new_cells)}")
+        elif len(out) == len(into) == 1:
+            (r0, c0), (r1, c1) = next(iter(out)), next(iter(into))
+            steps = abs(r1 - r0) + abs(c1 - c0)
+            lines.append(f"tile {tile} moved ({r0},{c0})->({r1},{c1})" + (f" ({steps} cells)" if steps > 1 else ""))
+        elif out and into and len(out) == len(into) and _shift(out, into):
+            dr, dc = _shift(out, into)
+            lines.append(f"{len(out)} tiles {tile} moved by ({dr:+d},{dc:+d})")
+        else:
+            parts = []
+            if into:
+                parts.append(f"appeared at {cells(into)}")
+            if out:
+                parts.append(f"vanished from {cells(out)}")
+            lines.append(f"tile {tile} " + ", ".join(parts))
+    if len(lines) > limit:
+        lines = lines[:limit] + [f"(+{len(lines) - limit} more; {len(diff)} cells changed)"]
+    return lines
+
+
+def positions(board: Board, tile: int) -> set:
+    return {(r, c) for r, row in enumerate(board) for c, value in enumerate(row) if value == tile}
+
+
+def _shift(out: set, into: set) -> tuple[int, int] | None:
+    """The common offset when ``into`` is ``out`` moved as one block, else None."""
+    first_out, first_in = min(out), min(into)
+    dr, dc = first_in[0] - first_out[0], first_in[1] - first_out[1]
+    return (dr, dc) if {(r + dr, c + dc) for r, c in out} == into else None
+
+
+def describe_diff(before: Board, predicted: Board, observed: Board, limit: int = 6) -> str:
+    """Where a prediction and the observed board differ, cell by cell."""
+    if not same_shape(predicted, observed):
+        return "predicted board has a different size"
+    wrong = changes(predicted, observed)
+    parts = [f"({r},{c}) predicted {p}, saw {o}" for r, c, p, o in wrong[:limit]]
+    if len(wrong) > limit:
+        parts.append(f"+{len(wrong) - limit} more cells")
+    return "; ".join(parts)
