@@ -164,7 +164,8 @@ def test_solver_files_and_runs_at_surprises_and_new_levels(tmp_path):
     texts = [lean.handle("do", row["action"])[1] for row in ROWS[:57]]
     assert "[The harness ran your solve.py" not in texts[0]  # move 1 changed the board: no run
     nothing = next(i for i, row in enumerate(ROWS[:57]) if row["before"]["grid"] == row["after"]["grid"] and row["action"] != "RESET")
-    assert "[The harness ran your solve.py (the move changed nothing). Its output:]\nlevel 1 moves this level" in texts[nothing]
+    assert ("[The harness ran your solve.py on the current board.json (the move changed nothing). It follows your "
+            "rules, which may be wrong; a failed search can mean a wrong rule. Output:]\nlevel 1 moves this level") in texts[nothing]
     assert "(a new level)" in texts[55] and "level 2 moves this level 0" in texts[55]  # move 56 completed level 1
     moves = json.loads((work / "moves.json").read_text())
     assert [m["move"] for m in moves] == [57] and moves[0]["before"] == ROWS[56]["before"]["grid"]

@@ -163,4 +163,5 @@ class LeanOCServer(GameServer):
             stream.write(json.dumps({"move": len(self.actions), "reason": reason, "exit_code": code,
                                      "seconds": round(time.monotonic() - started, 2), "output": shown[:500]}) + "\n")
         status = "" if code == 0 else f", exit code {code}"
-        return f"\n\n[The harness ran your solve.py ({reason}{status}). Its output:]\n{shown or '(no output)'}"
+        return (f"\n\n[The harness ran your solve.py on the current board.json ({reason}{status}). It follows your "
+                f"rules, which may be wrong; a failed search can mean a wrong rule. Output:]\n{shown or '(no output)'}")
