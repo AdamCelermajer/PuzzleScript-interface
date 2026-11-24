@@ -166,6 +166,9 @@ class LeanPlayer:
         parts.append(prompt.section("Your rule file, rules.py", f"```python\n{code}\n```" if self.code else "(none yet)"))
         notes = self.notes[:NOTES_LIMIT] + (" [cut]" if len(self.notes) > NOTES_LIMIT else "")
         parts.append(prompt.section("Your notes", notes or "(none yet)"))
+        start = self.level_start()
+        if start is not None and start != self.board:
+            parts.append(prompt.section("Board at the start of this level", boards.render(start)))
         parts.append(prompt.section("Current board", boards.render(self.board)))
         parts.append(prompt.section(*self.recent_moves()))
         if self.code and self.rules_error:
@@ -189,6 +192,13 @@ class LeanPlayer:
         parts.append("Your turn: reply with <act>, <rules>, <notes>" + (" or <query>" if self.tools.movelog else "")
                      + " blocks.")
         return "\n\n".join(parts)
+
+    def level_start(self) -> list[list[int]] | None:
+        """The board the current level started from: after the move that completed the last level, else the first."""
+        for move in reversed(self.moves):
+            if move.level_up:
+                return move.after
+        return self.moves[0].before if self.moves else None
 
     def recent_moves(self) -> tuple[str, str]:
         moves = self.since or self.moves[-6:]

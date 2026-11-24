@@ -100,6 +100,7 @@ def test_state_message_from_recorded_moves(tmp_path):
     assert "contradict your rules" in text
     assert "No plan: your rules allow no board" in text and "This is about your rules, not the level." in text
     assert "... 8 moves ..." in text
+    assert "# Board at the start of this level" not in text  # the last move was a RESET
     assert len(text) < 12_000
 
 
@@ -114,3 +115,11 @@ def test_game_service_failure_is_reported_then_ends_the_run(tmp_path):
     assert player.play_one("ACTION1") is None
     with pytest.raises(RuntimeError, match="3 times in a row"):
         player.play_one("ACTION1")
+
+
+def test_level_start_board_is_shown_once_the_board_differs(tmp_path):
+    player = replay("modality-0001-first60.jsonl", tmp_path)
+    start = player.level_start()
+    assert start == player.moves[55].after  # level 2 began after move 56
+    assert start != player.board
+    assert "# Board at the start of this level" in player.render()
