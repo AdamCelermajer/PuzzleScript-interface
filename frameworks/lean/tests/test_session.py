@@ -343,3 +343,24 @@ def test_lean_harness_refuses_other_frameworks(fake, tmp_path):
     new = LeanSession()  # a baseline run would create it without driver = "lean"
     with pytest.raises(HarnessError, match="only under --framework lean"):
         new.start(tmp_path / "work", "SYSTEM", "vast/fake", "xhigh", "player", tmp_path / "out")
+
+
+# -- item 8 in the harness -------------------------------------------------------------------
+def test_forcing_passes_a_cut_answer_on(fake, tmp_path):
+    fake.replies = [{"thinking": "done thinking", "text": "<notes>half an ans", "finish": "length", "reasoning_tokens": 900},
+                    {"text": "<act>ACTION1</act>", "reasoning_tokens": 0}]
+    lean = session(tmp_path, "1k", "forcing")
+    lean.turn("STATE")
+    lean.close()
+    note = fake.requests[1]["messages"][1]["content"]
+    assert "Your answer was cut at the output limit" in note and "<notes>half an ans" in note
+    assert "cut at the limit of 1000 thinking tokens" not in note
+    assert lean.replies[0]["forced_answer_was_cut"]
+
+
+def test_the_players_forced_reply_gets_answer_room_only(fake, tmp_path):
+    fake.replies = [{"text": "<act>ACTION1</act>", "reasoning_tokens": 0}]
+    lean = session(tmp_path)
+    lean.turn("STATE", thinking=False)
+    lean.close()
+    assert fake.requests[0]["max_tokens"] == 8000 and lean.replies[0]["player_forced"]

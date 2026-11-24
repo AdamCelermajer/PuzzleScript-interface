@@ -182,7 +182,7 @@ class LeanPlayer:
             parts.append(prompt.section("Board at the start of this level", boards.render(start)))
         parts.append(prompt.section("Current board", boards.render(self.board)))
         parts.append(prompt.section(*self.level_moves()))
-        if self.code and self.rules_error:
+        if self.rules_error:
             parts.append(prompt.section("Rule file", self.rules_error))
         if self.tools.checker and self.code:
             parts.append(prompt.section(f"Rule check: rules.py replayed on all {len(self.moves)} recorded moves",
@@ -333,17 +333,23 @@ class LeanPlayer:
             self.notes = reply.notes.strip()
             (self.workspace / "notes.md").write_text(self.notes + "\n", encoding="utf-8")
         if reply.rules is not None:
-            self.code = reply.rules.strip("\n") + "\n"
-            (self.workspace / "rules.py").write_text(self.code, encoding="utf-8")
-            loaded = rules.run(self.code, "predict", 5, board=self.board, actions=[])
-            self.rules_error = "" if loaded.get("ok") else loaded.get("error", "")
+            code = reply.rules.strip("\n") + "\n"
+            loaded = rules.run(code, "predict", 5, board=self.board, actions=[])
+            if loaded.get("ok"):
+                self.code, self.rules_error = code, ""
+                (self.workspace / "rules.py").write_text(self.code, encoding="utf-8")
+            else:  # a file that does not load never replaces the last one that did
+                kept = "the one before is kept" if self.code else "no rule file is installed"
+                self.rules_error = f"Your new rules.py did not load, so {kept}: {loaded.get('error', 'unknown error')}"
+                (self.workspace / "rules_rejected.py").write_text(code, encoding="utf-8")
         if reply.notes is not None or reply.rules is not None:
             (self.workspace / WORLD_MODEL).write_text(
                 f"# Notes\n\n{self.notes}\n\n# rules.py\n\n```python\n{self.code}```\n", encoding="utf-8")
         self.query_lines = movelog.query(self.moves, reply.query) if (reply.query and self.tools.movelog) else []
         self.since, self.stops = [], []
         if reply.unknown_moves:
-            self.stops.append("not understood in <act>: " + " ".join(reply.unknown_moves[:8]))
+            self.stops.append("not understood in <act>: " + " ".join(reply.unknown_moves[:8])
+                              + (" (no move was played)" if not reply.moves else ""))
         asked = list(reply.moves)
         level = self.level
         for index, chunk in enumerate(self.chunks(asked)):

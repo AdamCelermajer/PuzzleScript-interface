@@ -168,3 +168,51 @@ def test_a_new_rule_file_that_predicts_fewer_moves_is_named(tmp_path):
     player.code = "def step(board, action):\n    return None\n"
     player.refresh()
     assert any(line.startswith("This rules.py predicts 0 moves; the one before it predicted") for line in player.check_lines())
+
+
+# -- item 8: no paid reply thrown away -------------------------------------------------------
+def test_short_action_names_and_unknown_acts_keep_the_reply(tmp_path):
+    from frameworks.lean.reply import parse
+    assert parse("<act>A1 A2*2 ACTION3</act>").moves == ["ACTION1", "ACTION2", "ACTION2", "ACTION3"]
+    reply = parse("<notes>keep me</notes><rules>def step(b, a):\n    return None\n</rules><act>jump left</act>")
+    assert not reply.empty and reply.moves == []
+    player = replay("modality-0001-first60.jsonl", tmp_path)
+    player.apply(reply)
+    assert player.notes == "keep me" and "return None" in player.code
+    assert player.stops[-1] == "not understood in <act>: jump left (no move was played)"
+
+
+def test_a_rule_file_that_does_not_load_keeps_the_last_good_one(tmp_path):
+    from frameworks.lean.reply import parse
+    player = replay("modality-0001-first60.jsonl", tmp_path)
+    player.apply(parse("<rules>def step(board, action):\n    return None\n</rules>"))
+    good = player.code
+    player.apply(parse("<rules>def step(board, action)\n    return None\n</rules>"))  # syntax error
+    assert player.code == good and player.rules_error.startswith("Your new rules.py did not load, so the one before is kept")
+    assert "# Rule file\nYour new rules.py did not load" in player.render()
+    assert (tmp_path / "rules_rejected.py").is_file()
+
+
+def test_a_forced_reply_that_fails_is_counted_with_its_error(tmp_path):
+    from harnesses.base import TurnResult
+
+    class Session:
+        replies: list = []
+
+        def __init__(self):
+            self.calls = 0
+
+        def turn(self, instruction, images=(), timeout=None, *, thinking=True):
+            self.calls += 1
+            self.replies.append({"turn": self.calls, "thinking_on": thinking})
+            if thinking:
+                return TurnResult(text="I am not sure yet.", session_id="s", usage={})
+            return TurnResult(text="", session_id="s", usage={}, exit_code=1, error="ProviderError: HTTP 500")
+
+    player = LeanPlayer(RecordedServer(load("modality-0001-first60.jsonl")), Session(), prompt.Tools(), tmp_path, tmp_path,
+                        max_replies=10)
+    assert player.run() == "reply_budget_exhausted"  # a good first reply resets the failures-in-a-row count
+    rows = [json.loads(line) for line in (tmp_path / "replies.jsonl").read_text(encoding="utf-8").splitlines()]
+    forced = [row for row in rows if row["forced_action_reply"]]
+    assert len(forced) == 5 and all(row["error"] == "ProviderError: HTTP 500" for row in forced)
+    assert player.replies == 10  # both replies of each round are counted
