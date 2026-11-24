@@ -48,16 +48,18 @@ def test_full_run_with_fake_model(tmp_path, monkeypatch):
     assert result["error"] is None, result["error"]
     assert result["levels_completed"] == 1 and result["reason"] == "level_target_reached"
     assert result["action_count"] == 4 + 1 + 1 + 6
-    users = [request["messages"][1]["content"] for request in fake.requests]
+    contents = [request["messages"][1]["content"] for request in fake.requests]
+    assert all(isinstance(content, list) and content[1]["type"] == "image_url" for content in contents)  # the picture
+    users = [content[0]["text"] for content in contents]
     assert len(users) == 6
     assert "(no move yet)" in users[0] and "(none yet)" in users[0]
     assert "#1 ACTION1: tile" in users[1] and "exploring" in users[1]
     assert "stopped at move 5 (ACTION3, step 1 of 2): your rules predicted another board" in users[2]
-    assert "contradict your rules" in users[2]
+    assert "contradict them" in users[2]
     assert "Reply now with at least one move" in users[3] and fake.requests[3]["chat_template_kwargs"]["enable_thinking"] is False
     assert "same board as before move" in users[4]  # RESET named without knowing what it is
     assert "query 'action ACTION3'" in users[5] and "PLAN: there is no plan to play" in users[5]
-    assert "No plan: your rules allow no board" in users[5]
+    assert "No plan: your rules reach 1 board from here and none satisfies won()" in users[5]
     replies = [json.loads(line) for line in (tmp_path / "replies.jsonl").read_text(encoding="utf-8").splitlines()]
     assert [row["played"] for row in replies if not row.get("error")] == [4, 1, 0, 1, 0, 6]
     stats = result["lean"]

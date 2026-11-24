@@ -32,9 +32,11 @@ WORD = re.compile(r"[a-z0-9_()]+")
 def sections(message: str) -> list[tuple[str, int]]:
     """(title, characters) of each ``# Title`` section of the state message."""
     found: list[tuple[str, int]] = []
-    title, size = "(before the first section)", 0
+    title, size, fenced = "(before the first section)", 0, False
     for line in message.splitlines(keepends=True):
-        if line.startswith("# "):
+        if line.startswith("```"):
+            fenced = not fenced  # a "# " line inside the rule file's code is a comment, not a section
+        if line.startswith("# ") and not fenced:
             if size or found:
                 found.append((title, size))
             title, size = line[2:].strip(), 0
@@ -125,10 +127,10 @@ def why(system: str, message: str, thinking: str, record: dict[str, Any], limit:
     quoted.sort(key=lambda item: -item[1])
     if quoted:
         lines += ["| Phrase | Times | First at |", "|---|---|---|"]
-        low = thinking.lower()
+        words = " ".join(WORD.findall(thinking.lower()))
         for phrase, count in quoted[:12]:
-            first = low.find(phrase.split()[0])
-            lines.append(f"| {phrase} | {count} | {100 * max(0, first) / max(1, chars):.0f}% |")
+            first = words.find(phrase)
+            lines.append(f"| {phrase} | {count} | {100 * max(0, first) / max(1, len(words)):.0f}% |")
     else:
         lines.append("(none quoted twice or more)")
     lines += ["", "## Signs of what the thinking did", "",

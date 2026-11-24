@@ -311,16 +311,19 @@ class LeanPlayer:
             line = f"Plan found ({len(plan)} moves, {result['explored']:,} boards searched): {' '.join(plan)}"
             return [line, "Reply <act>PLAN</act> to play it; it stops at the first move your rules get wrong."]
         nones = result.get("nones") or {}
-        none_line = ("step returned None " + ", ".join(f"{action} x{count}" for action, count in nones.items())
-                     + " times in the search; the planner cannot pass a None." if nones else "")
+        none_line = ("In the search step returned None for " + ", ".join(f"{action} ({count:,} times)"
+                                                                     for action, count in nones.items())
+                     + "; the planner cannot pass a None." if nones else "")
         if result.get("exhausted"):
             reached = result["explored"]
             lines = [f"No plan: your rules reach {reached:,} board{'s' if reached != 1 else ''} from here and none satisfies won(). "
                      f"The search has no depth limit (it stops only at {self.tools.plan_states:,} boards or "
                      f"{self.tools.plan_seconds:g} s). This is about your rules, not the level."]
         else:
-            lines = [f"No plan of {result.get('complete_depth', 0)} moves or fewer under your rules ({result['limit']}, "
-                     f"{result['explored']:,} boards); longer plans were not searched."]
+            stop = (f"the search stopped at {self.tools.plan_states:,} boards" if "boards" in (result.get("limit") or "")
+                    else f"the search stopped after {self.tools.plan_seconds:g} s, at {result['explored']:,} boards")
+            lines = [f"No plan of {result.get('complete_depth', 0)} moves or fewer under your rules ({stop}); "
+                     "longer plans were not searched."]
         if none_line:
             lines.append(none_line)
         errors = result.get("errors") or []
