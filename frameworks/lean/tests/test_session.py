@@ -9,6 +9,8 @@ import time
 
 import pytest
 
+from pathlib import Path
+
 from frameworks.lean import prompt
 from frameworks.lean.player import LeanPlayer
 from frameworks.lean.tests.fake_model import FakeModel
@@ -112,13 +114,39 @@ def test_20k_thinking_is_cut_early_and_ends_the_run_as_a_fail(fake, tmp_path):
     assert (out / "calls" / "0001.json").is_file()
 
 
-def test_the_chunk_counter_cuts_after_15000_chunks(fake, tmp_path):
+def test_the_chunk_counter_cuts_after_7110_chunks(fake, tmp_path):
     fake.replies = [{"thinking": "step " * 20_000, "text": "<act>ACTION1</act>", "reasoning_tokens": 20_000}]
     lean = session(tmp_path, counter="chunks")
     player = player_for(lean, tmp_path)
     assert player.run() == "thinking_over_15k"
     lean.close()
-    assert lean.replies[0]["thinking_tokens"] == 15_001 and lean.replies[0]["thinking_chunks"] == 15_001
+    record = lean.replies[0]
+    assert record["thinking_chunks"] == 7_111 and record["thinking_tokens"] == round(7_111 / 0.474) > 15_000
+
+
+def test_the_default_counter_cuts_at_whichever_comes_first(fake, tmp_path):
+    from harnesses.lean import FAIL_COUNTER
+    assert FAIL_COUNTER == "both"
+    # long words: the character count passes 75,000 before the chunks reach 7,110
+    fake.replies = [{"thinking": "x" * 200_000, "chunks": 10_000, "text": "<act>ACTION1</act>", "reasoning_tokens": 30_000}]
+    lean = session(tmp_path, counter="both")
+    player = player_for(lean, tmp_path)
+    assert player.run() == "thinking_over_15k"
+    lean.close()
+    record = lean.replies[0]
+    assert record["thinking_chars"] == 75_020 and record["thinking_chunks"] == 3_751  # 20 characters a chunk
+
+
+def test_no_recorded_reply_would_have_been_cut_early():
+    from harnesses.lean import FAIL_CHUNKS_PER_TOKEN
+    data = json.loads((Path(__file__).with_name("data") / "stage1-chunks.json").read_text(encoding="utf-8"))["points"]
+    assert len(data) == 161
+    threshold = int(15_000 * FAIL_CHUNKS_PER_TOKEN)
+    assert threshold == 7_110
+    early = [p for p in data if p["tokens"] <= 15_000 and p["chunks"] > threshold]
+    assert early == []
+    cut = sorted((p["run"], p["reply"]) for p in data if p["tokens"] > 15_000 and p["chunks"] > threshold)
+    assert cut == [("A1", 9), ("A2", 6), ("C1", 3)]  # A3's reply 6 (15,562 tokens, 5,707 chunks) ended by itself
 
 
 def test_a_character_cut_under_the_limit_by_the_billed_count_is_a_failed_call(fake, tmp_path):

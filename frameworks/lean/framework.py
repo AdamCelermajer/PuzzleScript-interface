@@ -28,7 +28,7 @@ def entry(spec: dict, resume: bool, results: Path, parent: Path) -> list[str]:
             "--thinking-cap", options["thinking_cap"], "--cap-method", options["cap_method"],
             "--plan-states", str(options["plan_states"]), "--plan-seconds", str(options["plan_seconds"]),
             "--recent", str(options["recent"]), "--keep-thinking", str(options["keep_thinking"]),
-            "--thinking-fail-limit", str(options["thinking_fail_limit"]),
+            "--thinking-fail-limit", str(options["thinking_fail_limit"]), "--rules", options["rules"],
             "--output-dir", str(results)]
     if options["max_replies"]:
         argv += ["--max-replies", str(options["max_replies"])]
@@ -65,6 +65,8 @@ def variant(options: dict) -> str:
         label += " · without " + ", ".join(off)
     if options.get("no_picture"):
         label += " · no picture"
+    if options.get("rules") == "required":
+        label += " · rules required"
     if options.get("autoplay"):
         label += " · autoplay"
     if options.get("keep_thinking"):
@@ -96,6 +98,9 @@ LEAN = Framework(
         Option("thinking_fail_limit", "int", 15_000, "a reply that thinks more than this many tokens ends the run "
                "as a FAIL (thinking_over_15k); 0 = off", minimum=0, maximum=200_000),
         Option("no_picture", "bool", False, "do not send the board picture (frame.png) with each call"),
+        Option("rules", "str", "optional", "optional: the model keeps prose notes and may write rules.py, and the "
+               "checker and planner work once it has one with won(); required: the prompt asks for a rule file "
+               "(Stage 1, 24 Nov)", choices=("optional", "required")),
         Option("no_changes", "bool", False, "switch off the change report (only the actions are listed)"),
         Option("no_checker", "bool", False, "switch off the rule checker"),
         Option("no_planner", "bool", False, "switch off the planner"),

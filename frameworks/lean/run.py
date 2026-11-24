@@ -102,6 +102,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--recent", type=int, default=1, help="earlier replies shown again (text, no thinking)")
     parser.add_argument("--keep-thinking", type=int, default=0, help="earlier replies whose thinking is shown again")
     parser.add_argument("--no-picture", action="store_true", help="do not send the board picture with each call")
+    parser.add_argument("--rules", choices=("optional", "required"), default="optional",
+                        help="optional: prose notes first, rules.py if the model wants it; required: the Stage 1 setup")
     parser.add_argument("--thinking-fail-limit", type=int, default=FAIL_LIMIT,
                         help="a reply that thinks more than this ends the run as a FAIL (0 = off)")
     parser.add_argument("--fail-counter", choices=FAIL_COUNTERS, default=FAIL_COUNTER,
@@ -112,7 +114,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit("error: the lean framework runs only with --harness lean")
     tools = prompt.Tools(**{name: not getattr(args, f"no_{name}") for name in TOOL_SWITCHES},
                          autoplay=args.autoplay, plan_states=args.plan_states, plan_seconds=args.plan_seconds,
-                         recent=args.recent, keep_thinking=args.keep_thinking, picture=not args.no_picture)
+                         recent=args.recent, keep_thinking=args.keep_thinking, picture=not args.no_picture,
+                         rules=args.rules)
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
     config = {"framework": "lean", "driver": "agent", "harness": args.harness, "provider": args.provider,

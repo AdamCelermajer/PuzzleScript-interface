@@ -163,6 +163,7 @@ def test_checker_none_cannot_hide(tmp_path):
 
 def test_a_new_rule_file_that_predicts_fewer_moves_is_named(tmp_path):
     player = replay("modality-0001-first60.jsonl", tmp_path)
+    player.tools.rules = "required"  # rule files without won(): checked only under "required"
     player.code = "def step(board, action):\n    return copy(board)\n"
     player.refresh()
     player.code = "def step(board, action):\n    return None\n"
@@ -216,3 +217,33 @@ def test_a_forced_reply_that_fails_is_counted_with_its_error(tmp_path):
     forced = [row for row in rows if row["forced_action_reply"]]
     assert len(forced) == 5 and all(row["error"] == "ProviderError: HTTP 500" for row in forced)
     assert player.replies == 10  # both replies of each round are counted
+
+
+
+# -- rules = "optional" (the default since 24 Nov) ----------------------------------------------
+def test_optional_rules_show_the_tools_only_with_a_loadable_rule_file_with_won(tmp_path):
+    from frameworks.lean.reply import parse
+    player = replay("modality-0001-first60.jsonl", tmp_path)
+    assert player.optional
+    text = player.render()
+    for absent in ("# Your rule file", "# Rule check", "# Planner"):
+        assert absent not in text, absent
+    assert text.index("# Your notes") < text.index("# Current board")
+    assert text.rstrip().endswith("Your turn: reply with <act>, <notes>, <query> or <rules> blocks.")
+    player.apply(parse("<rules>def step(board, action):\n    return copy(board)\n</rules>"))  # no won() yet
+    player.refresh()
+    text = player.render()
+    assert "# Your rule file, rules.py" in text and "# Rule check" not in text and "# Planner" not in text
+    assert player.check is None and player.plan is None and not player.rules_active()
+    player.apply(parse("<rules>def step(board, action):\n    return copy(board)\n\ndef won(board):\n    return False\n</rules>"))
+    player.refresh()
+    text = player.render()
+    assert player.rules_active() and "# Rule check" in text and "# Planner" in text
+
+
+def test_required_rules_keep_the_stage_1_state_message(tmp_path):
+    player = replay("modality-0001-first60.jsonl", tmp_path)
+    player.tools.rules = "required"
+    text = player.render()
+    assert "# Your rule file, rules.py\n(none yet)" in text and "# Planner" in text
+    assert text.index("# Your rule file") < text.index("# Your notes")

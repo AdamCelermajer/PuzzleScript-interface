@@ -40,8 +40,10 @@ class ReplayServer(RecordedServer):
 
 
 def script() -> list[dict]:
+    # chunks: Chutes streams about 0.38 thinking chunks per token (stage1-chunks.json); the smoke run kept no count
     return [{"thinking": reply["thinking"], "text": reply["text"], "reasoning_tokens": reply["reasoning_tokens"],
-             "finish": reply["finish"], "pause": 0} for reply in REPLIES]
+             "chunks": round(reply["reasoning_tokens"] * 0.38), "finish": reply["finish"], "pause": 0}
+            for reply in REPLIES]
 
 
 @pytest.fixture
@@ -56,7 +58,7 @@ def fake(monkeypatch):
 def replay(tmp_path: Path, limit: int):
     session = LeanSession()
     session.driver, session.thinking_fail_limit = "lean", limit
-    tools = prompt.Tools(picture=False)
+    tools = prompt.Tools(picture=False, rules="required")  # the smoke run asked for a rule file
     session.start(tmp_path / "work", prompt.system_prompt(tools), "vast/fake", "xhigh", "player", tmp_path / "out")
     player = LeanPlayer(ReplayServer(ROWS), session, tools, tmp_path / "work", tmp_path / "out", max_replies=7)
     reason = player.run()

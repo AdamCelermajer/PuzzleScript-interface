@@ -15,9 +15,11 @@ is not paid for:
 
 - **The 15k thinking limit** (``thinking_fail_limit``, default 15,000 tokens, 0 = off; Adam, 24 Nov):
   a reply whose thinking passes it is a FAIL and the caller ends the run. While streaming, the
-  thinking is counted with ``fail_counter``: ``chars`` (the default: cut only above
-  ``FAIL_CHARS_PER_TOKEN`` characters per token, so a cut is never early) or ``chunks`` (one chunk = one
-  token; the Step 0 probe of 24 Nov found Chutes sends about 2.5 tokens per chunk, so not on Chutes).
+  thinking is counted with ``fail_counter``: ``both`` (the default: whichever comes first),
+  ``chunks`` (cut above limit x ``FAIL_CHUNKS_PER_TOKEN`` thinking chunks, about 7,100 for 15k: Chutes
+  streams 2.1-3.6 tokens per chunk, at most 0.470 chunks per token in the 161 replies and calls recorded
+  on 24 Nov, frameworks/lean/tests/data/stage1-chunks.json) or ``chars`` (cut above
+  ``FAIL_CHARS_PER_TOKEN`` characters per token). Both are set so that a cut is never early.
   A reply that ends by itself fails when the server's ``reasoning_tokens`` is over the limit. A cut
   reply has no usage in its stream: on OpenRouter its billed count is read afterwards from the
   generation record (no model call); a character cut that turns out to be under the limit is a failed
@@ -55,8 +57,12 @@ CAP_METHOD_CHOICES = ("auto", "server", "forcing")
 # What ``auto`` means per provider (see the module docstring and docs/board/2026-11-24-lean-harness.md).
 CAP_METHODS = {"vast": "server", "openrouter": "forcing"}
 FAIL_LIMIT = 15_000        # Adam's rule: a reply that thinks more than this ends the run as a FAIL
-FAIL_COUNTERS = ("chunks", "chars")
-FAIL_COUNTER = "chars"     # from the 24 Nov Step 0 probe: Chutes streams about 2.5 tokens per chunk
+FAIL_COUNTERS = ("both", "chunks", "chars")
+FAIL_COUNTER = "both"
+# The chunks counter cuts above limit x this many chunks (7,110 for 15k). Calibrated on the 24 Nov Stage 1
+# records: at most 0.470 thinking chunks per token in any reply or call of 500+ tokens, 0.34-0.40 in every
+# reply of 5,000+ tokens, so no recorded reply would have been cut before 15,000 tokens.
+FAIL_CHUNKS_PER_TOKEN = 0.474
 # The chars counter cuts only above this many characters per token: Qwen's thinking had 2.3-3.9 in the
 # smoke run and 4.21 on prose in the probe; a later cut costs at most the belt, an early one a false FAIL.
 FAIL_CHARS_PER_TOKEN = 5.0
@@ -254,14 +260,16 @@ def server_thinking(reply: dict[str, Any]) -> int | None:
 
 
 def thinking_tokens(reply: dict[str, Any], counter: str = FAIL_COUNTER) -> tuple[int, bool]:
-    """(thinking tokens of one call, whether the count is an estimate). A cut call has no server count:
-    the estimate is the number of thinking chunks (``chunks``) or characters / ``CHARS_PER_TOKEN``."""
+    """(thinking tokens of one call, whether the count is an estimate). A call without a server count
+    (cut early) is estimated from characters / ``CHARS_PER_TOKEN`` and, for the chunk counters, from
+    chunks / ``FAIL_CHUNKS_PER_TOKEN``, whichever is larger."""
     counted = server_thinking(reply)
     if counted is not None and not reply.get("cut"):
         return counted, False
-    if counter == "chunks" and reply.get("chunks") is not None:
-        return int(reply["chunks"]), True
-    return round(len(reply.get("thinking") or "") / CHARS_PER_TOKEN), True
+    estimate = round(len(reply.get("thinking") or "") / CHARS_PER_TOKEN)
+    if counter in ("both", "chunks") and reply.get("chunks"):
+        estimate = max(estimate, round(int(reply["chunks"]) / FAIL_CHUNKS_PER_TOKEN))
+    return estimate, True
 
 
 class LeanSession(CliSession):
@@ -347,12 +355,14 @@ class LeanSession(CliSession):
             if first["cut"] == "deadline":
                 timed_out, error = True, "the run's wall-clock limit passed during the reply; nothing was played"
                 reply = {**first, "text": ""}
-            elif think and first["cut"] == "thinking_limit" and record["thinking_tokens"] <= self.thinking_fail_limit:
-                # a character cut that the billed count shows came below the limit: a failed call, not a FAIL
-                error = (f"the reply was cut at {first['chars']:,} thinking characters, but it had only "
-                         f"{record['thinking_tokens']:,} tokens; the call is lost")
+            elif (think and first["cut"] == "thinking_limit" and str(record.get("thinking_source", "")).startswith("billed")
+                  and record["thinking_tokens"] <= self.thinking_fail_limit):
+                # an early cut that the billed count shows came below the limit: a failed call, not a FAIL
+                error = (f"the reply was cut at {first['chunks']:,} thinking chunks ({first['chars']:,} characters), but "
+                         f"it had only {record['thinking_tokens']:,} tokens; the call is lost")
                 reply = {**first, "text": ""}
-            elif think and self.thinking_fail_limit and record["thinking_tokens"] > self.thinking_fail_limit:
+            elif think and self.thinking_fail_limit and (first["cut"] == "thinking_limit"
+                                                         or record["thinking_tokens"] > self.thinking_fail_limit):
                 record["thinking_fail"] = True  # the caller ends the run; the reply is not played
                 reply = {**first, "text": ""}
             elif think and self.method == "forcing" and first["finish"] == "length":
@@ -406,8 +416,10 @@ class LeanSession(CliSession):
             limit, budget = self.belt, None
         body = self.client.body(messages, thinking=think, budget=budget, max_tokens=limit, effort=self.effort,
                                 temperature=self.temperature)
-        limit_chunks = self.thinking_fail_limit if cut and self.fail_counter == "chunks" else None
-        limit_chars = int(self.thinking_fail_limit * FAIL_CHARS_PER_TOKEN) if cut and self.fail_counter == "chars" else None
+        limit_chunks = (int(self.thinking_fail_limit * FAIL_CHUNKS_PER_TOKEN)
+                        if cut and self.fail_counter in ("both", "chunks") else None)
+        limit_chars = (int(self.thinking_fail_limit * FAIL_CHARS_PER_TOKEN)
+                       if cut and self.fail_counter in ("both", "chars") else None)
         reply = self.client.call(body, cut_chunks=limit_chunks, cut_chars=limit_chars, deadline=self.deadline)
         record["calls"] += 1
         usage = reply["usage"]

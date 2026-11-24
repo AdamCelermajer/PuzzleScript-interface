@@ -104,6 +104,17 @@ class LeanPlayer:
         self.since.append(move)
         return move
 
+    @property
+    def optional(self) -> bool:
+        return getattr(self.tools, "rules", "required") == "optional"
+
+    def rules_active(self) -> bool:
+        """Whether the rule file is in use: always when there is one under "required"; under "optional"
+        only once a loadable rules.py defines won()."""
+        if not self.code:
+            return False
+        return not self.optional or bool(re.search(r"^def\s+won\s*\(", self.code, re.M))
+
     def play(self, actions: list[str], predicted: list | None = None, label: str = "") -> None:
         """Play ``actions`` in order; stop at a level end, the game's end or the first wrong prediction."""
         predicted = predicted if (self.tools.player and predicted) else []
@@ -133,7 +144,7 @@ class LeanPlayer:
 
     # -- tools run by the harness ---------------------------------------------------------
     def refresh(self) -> None:
-        if not self.code:
+        if not self.rules_active():
             self.check = self.plan = None
             return
         digest = rules.digest(self.code)
@@ -175,9 +186,14 @@ class LeanPlayer:
             status += f"\nNEW LEVEL: the board below is level {self.level + 1}."
         parts.append(prompt.section("Game status", status))
         code = self.code[:RULES_LIMIT] + ("\n# [cut: rules.py is longer than the prompt shows]" if len(self.code) > RULES_LIMIT else "")
-        parts.append(prompt.section("Your rule file, rules.py", f"```python\n{code}\n```" if self.code else "(none yet)"))
         notes = self.notes[:NOTES_LIMIT] + (" [cut]" if len(self.notes) > NOTES_LIMIT else "")
-        parts.append(prompt.section("Your notes", notes or "(none yet)"))
+        if self.optional:  # notes first; the rule file only once there is one
+            parts.append(prompt.section("Your notes", notes or "(none yet)"))
+            if self.code:
+                parts.append(prompt.section("Your rule file, rules.py", f"```python\n{code}\n```"))
+        else:
+            parts.append(prompt.section("Your rule file, rules.py", f"```python\n{code}\n```" if self.code else "(none yet)"))
+            parts.append(prompt.section("Your notes", notes or "(none yet)"))
         start = self.level_start()
         if start is not None and start != self.board:
             parts.append(prompt.section("Board at the start of this level", boards.render(start)))
@@ -185,10 +201,10 @@ class LeanPlayer:
         parts.append(prompt.section(*self.level_moves()))
         if self.rules_error:
             parts.append(prompt.section("Rule file", self.rules_error))
-        if self.tools.checker and self.code:
+        if self.tools.checker and self.rules_active():
             parts.append(prompt.section(f"Rule check: rules.py replayed on all {len(self.moves)} recorded moves",
                                         "\n".join(self.check_lines())))
-        if self.tools.planner:
+        if self.tools.planner and (self.rules_active() or not self.optional):
             parts.append(prompt.section("Planner: search with your rules from the current board",
                                         "\n".join(self.plan_lines())))
         if self.tools.untried:
@@ -204,8 +220,12 @@ class LeanPlayer:
             parts.append(prompt.section("Your thinking in your last replies", kept))
         if self.idle >= NUDGE_AFTER:
             parts.append(f"You have played no move in your last {self.idle} replies: play at least one move now.")
-        parts.append("Your turn: reply with <act>, <rules>, <notes>" + (" or <query>" if self.tools.movelog else "")
-                     + " blocks.")
+        if self.optional:
+            parts.append("Your turn: reply with <act>, <notes>" + (", <query>" if self.tools.movelog else "")
+                         + " or <rules> blocks.")
+        else:
+            parts.append("Your turn: reply with <act>, <rules>, <notes>" + (" or <query>" if self.tools.movelog else "")
+                         + " blocks.")
         return "\n\n".join(parts)
 
     def level_start(self) -> list[list[int]] | None:
@@ -375,7 +395,7 @@ class LeanPlayer:
                     self.stops.append("PLAN: there is no plan to play (see the planner's report)")
             else:
                 predicted = None
-                if self.code and self.tools.player:
+                if self.rules_active() and self.tools.player:
                     result = rules.predict(self.code, self.board, chunk)
                     predicted = result.get("boards") if result.get("ok") else None
                 self.play(chunk, predicted)

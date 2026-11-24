@@ -189,13 +189,24 @@ def test_parse_reply_blocks():
 
 
 def test_system_prompt_follows_switches():
-    full = prompt.system_prompt(prompt.Tools())
-    assert "planner" in full and "<query>" in full and "replays your rule file" in full
-    bare = prompt.system_prompt(prompt.Tools(planner=False, checker=False, movelog=False, untried=False,
-                                             changes=False, player=False))
-    assert "planner" not in bare and "<query>" not in bare and "replays your rule file" not in bare
-    for word in ("box", "crate", "wall", "ice", "push"):
-        assert word not in full.lower(), word
+    for rules_mode, checker_text in (("required", "replays your rule file"), ("optional", "replays it on every recorded move")):
+        full = prompt.system_prompt(prompt.Tools(rules=rules_mode))
+        assert "planner" in full and "<query>" in full and checker_text in full
+        bare = prompt.system_prompt(prompt.Tools(rules=rules_mode, planner=False, checker=False, movelog=False,
+                                                 untried=False, changes=False, player=False))
+        assert "planner" not in bare and "<query>" not in bare and checker_text not in bare
+        for word in ("box", "crate", "wall", "ice", "push"):
+            assert word not in full.lower(), word
+
+
+def test_optional_rules_prompt_asks_for_no_rule_file():
+    text = prompt.system_prompt(prompt.Tools())  # the default
+    assert prompt.Tools().rules == "optional" and "Rule file (optional)" in text
+    assert "Your notes and the harness's reports are your memory" in text
+    for pushing in ("Write step()", "Write rules.py once", "Add won() when", "Do not search for moves in your head",
+                    "Try the actions first"):
+        assert pushing not in text, pushing
+    assert "A move is cheap" in text and "<notes>" in text.split("<rules>")[0]  # notes come before the rule file
 
 
 def test_keep_thinking_changes_the_memory_line():
