@@ -50,8 +50,12 @@ class FakeModel:
             def log_message(self, *args) -> None:
                 pass
 
-            def do_GET(self) -> None:  # OpenRouter's generation record (what a call was billed)
-                answer = json.dumps({"data": model.generation}).encode("utf-8")
+            def do_GET(self) -> None:  # /models (vLLM's model list), or OpenRouter's generation record
+                if self.path.rstrip("/").endswith("/models"):
+                    data = [{"id": "fake", "object": "model", "root": "fake", "max_model_len": 262_144}]
+                else:
+                    data = model.generation
+                answer = json.dumps({"data": data}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.send_header("Content-Length", str(len(answer)))

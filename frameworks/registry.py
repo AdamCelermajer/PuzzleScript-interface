@@ -6,8 +6,9 @@ from frameworks.base import Framework
 from frameworks.baseline.framework import BASELINE
 from frameworks.harness2.framework import HARNESS2
 from frameworks.lean.framework import LEAN
+from frameworks.lean_oc.framework import LEAN_OC
 
-FRAMEWORKS: dict[str, Framework] = {framework.id: framework for framework in (BASELINE, AVO, HARNESS2, LEAN)}
+FRAMEWORKS: dict[str, Framework] = {framework.id: framework for framework in (BASELINE, AVO, HARNESS2, LEAN, LEAN_OC)}
 FRAMEWORK_IDS = tuple(FRAMEWORKS)
 
 

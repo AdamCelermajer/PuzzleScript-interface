@@ -468,3 +468,99 @@ class LeanSession(CliSession):
         if reply["text"].strip():
             events.append(self.log.write(turn=number, type="message", session=self.session_id, text=reply["text"]))
         return reply
+
+
+class StreamWatch:
+    """The 15k rule on a stream that another client reads (an OpenCode call passing through the recorder).
+
+    One object per call (``CallRecorder.watch``). The thinking is forwarded as it arrives and counted
+    as the lean client counts it (chunks and characters); once a counter passes its threshold the reply
+    is cut. From the first part of the reply that is not thinking (answer text, a tool call, the finish
+    reason) the rest is held back until the server's usage arrives: a reply whose ``reasoning_tokens`` is
+    over the limit is then stopped before its answer reaches the client, so none of it is played.
+    ``on_stop(record)`` is called once, with the count, the thinking and the request body.
+    """
+
+    def __init__(self, limit: int, on_stop, body: bytes | None = None) -> None:
+        self.limit, self.on_stop, self.body = limit, on_stop, body
+        self.max_chunks = int(limit * FAIL_CHUNKS_PER_TOKEN)
+        self.max_chars = int(limit * FAIL_CHARS_PER_TOKEN)
+        self.pending = b""          # an incomplete event
+        self.held = bytearray()     # events held back after the thinking ended
+        self.holding = False
+        self.thinking: list[str] = []
+        self.chunks = self.chars = 0
+        self.usage: dict = {}
+        self.provider = self.generation = self.stopped = ""
+
+    def _event(self, raw: bytes) -> None:
+        for line in raw.decode("utf-8", errors="replace").splitlines():
+            if not line.startswith("data:") or line[5:].strip() in ("", "[DONE]"):
+                continue
+            try:
+                event = json.loads(line[5:])
+            except ValueError:
+                continue
+            self.provider = str(event.get("provider") or self.provider)
+            self.generation = str(event.get("id") or self.generation)
+            if event.get("usage"):
+                self.usage = event["usage"]
+            for choice in event.get("choices") or []:
+                delta = choice.get("delta") or choice.get("message") or {}
+                piece = delta.get("reasoning") or delta.get("reasoning_content") or ""
+                if piece:
+                    self.thinking.append(piece)
+                    self.chunks += 1
+                    self.chars += len(piece)
+                if delta.get("content") or delta.get("tool_calls") or choice.get("finish_reason"):
+                    self.holding = True
+
+    def _stop(self, kind: str) -> str:
+        counted = server_thinking({"usage": self.usage}) if kind == "over_limit_at_end" else None
+        estimate = max(round(self.chars / CHARS_PER_TOKEN), round(self.chunks / FAIL_CHUNKS_PER_TOKEN))
+        self.stopped = f"thinking over {self.limit:,} tokens ({kind})"
+        self.on_stop({"kind": kind, "thinking_tokens": counted if counted is not None else estimate,
+                      "estimated": counted is None, "thinking_chunks": self.chunks, "thinking_chars": self.chars,
+                      "thinking": "".join(self.thinking), "provider": self.provider, "generation": self.generation,
+                      "usage": self.usage, "body": self.body, "limit": self.limit})
+        return self.stopped
+
+    def _over_at_end(self) -> bool:
+        counted = server_thinking({"usage": self.usage})
+        return counted is not None and counted > self.limit
+
+    def feed(self, chunk: bytes) -> tuple[bytes, str | None]:
+        if self.stopped:
+            return b"", self.stopped
+        self.pending += chunk
+        out = bytearray()
+        while True:
+            cut = min((i for i in (self.pending.find(b"\n\n"), self.pending.find(b"\r\n\r\n")) if i >= 0), default=-1)
+            if cut < 0:
+                break
+            size = 4 if self.pending[cut:cut + 4] == b"\r\n\r\n" else 2
+            raw, self.pending = self.pending[:cut + size], self.pending[cut + size:]
+            self._event(raw)
+            (self.held if self.holding else out).extend(raw)
+            if self.chunks > self.max_chunks or self.chars > self.max_chars:
+                return bytes(out), self._stop("thinking_limit")
+            if self.usage:
+                if self._over_at_end():
+                    return bytes(out), self._stop("over_limit_at_end")
+                if self.held:  # the count is in and under the limit: release what was held
+                    out.extend(self.held)
+                    self.held.clear()
+                self.holding = False
+        return bytes(out), None
+
+    def finish(self) -> tuple[bytes, str | None]:
+        if self.stopped:
+            return b"", self.stopped
+        if self.pending:  # a last event without its blank line
+            self._event(self.pending)
+            self.held.extend(self.pending)
+            self.pending = b""
+        if self._over_at_end():
+            return b"", self._stop("over_limit_at_end")
+        out, self.held = bytes(self.held), bytearray()
+        return out, None

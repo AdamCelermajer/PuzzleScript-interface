@@ -9,6 +9,11 @@ the real endpoint and streamed back. Each call is saved in ``<analysis>/calls/``
 - ``NNNN.response.txt``: the reply bytes as received;
 - ``NNNN-image-K.png``: each image in the request, replaced in the saved copy by its file name.
 
+Optional hooks (used by frameworks/lean_oc for the 15k-thinking rule): ``watch``, a factory called
+with each request body that returns an object with ``feed(chunk) -> (bytes to forward, stop reason)``
+and ``finish() -> (bytes to forward, stop reason)``, so a reply can be held back or cut while it
+streams; and ``blocked``, a reason to refuse every later call without contacting the upstream.
+
 Credentials (authorization, API-key, cookie headers) are never saved. ``view`` turns a saved request
 of any of the three API dialects (Chat Completions, Anthropic Messages, OpenAI Responses) into one
 shape for the workbench: system text, messages made of parts, tools, settings.
@@ -172,6 +177,8 @@ class CallRecorder:
         self.count = 0
         self._lock = threading.Lock()
         self._server: ThreadingHTTPServer | None = None
+        self.watch: Callable[[bytes | None], Any] | None = None  # see the module docstring
+        self.blocked = ""  # set: every later call is refused with this reason (HTTP 400)
 
     def start(self) -> str:
         self.directory.mkdir(parents=True, exist_ok=True)
@@ -211,6 +218,15 @@ class CallRecorder:
         received = bytearray()
         status, error = 0, ""
         response = None
+        if self.blocked:  # the run has ended (e.g. a reply over the thinking limit): no more paid calls
+            try:
+                handler.send_error(400, self.blocked[:200])
+            except OSError:
+                pass
+            self._save(number, handler, headers, body, b"", 400, f"refused: {self.blocked}", started,
+                       time.monotonic() - clock)
+            return
+        watch = self.watch(body) if self.watch is not None else None
         try:
             request = urllib.request.Request(self.upstream.rstrip("/") + handler.path, data=body, headers=headers,
                                              method=handler.command)
@@ -228,10 +244,23 @@ class CallRecorder:
             while True:
                 chunk = response.read1(65536) if hasattr(response, "read1") else response.read(65536)
                 if not chunk:
+                    if watch is not None:  # what the watch held back, unless it stops the reply here
+                        tail, stop = watch.finish()
+                        if stop:
+                            error = f"stopped: {stop}"
+                            break
+                        if tail:
+                            handler.wfile.write(tail)
+                            handler.wfile.flush()
                     break
                 received += chunk
-                handler.wfile.write(chunk)
-                handler.wfile.flush()
+                out, stop = (chunk, None) if watch is None else watch.feed(chunk)
+                if out:
+                    handler.wfile.write(out)
+                    handler.wfile.flush()
+                if stop:  # cut: the upstream is closed below, the client sees an incomplete reply
+                    error = f"stopped: {stop}"
+                    break
         except Exception as exc:  # the CLI sees a failed call (or closed it early); the record says why
             error = f"{type(exc).__name__}: {exc}"
             if not status:
