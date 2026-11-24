@@ -35,6 +35,7 @@ def play(env, output: Path, *, model: str, effort: str, provider: str, max_steps
                         levels.stop_target(start_level, stop_after_levels))
     session = create_session(harness)
     session.thinking_cap, session.cap_method, session.temperature = thinking_cap, cap_method, temperature
+    session.driver = "lean"
     player = None
     error, reason = "", "error"
     started = time.monotonic()

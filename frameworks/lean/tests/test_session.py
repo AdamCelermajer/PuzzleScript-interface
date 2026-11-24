@@ -22,7 +22,7 @@ def fake(monkeypatch):
 
 def session(tmp_path, cap="unlimited", method="auto"):
     new = LeanSession()
-    new.thinking_cap, new.cap_method = cap, method
+    new.thinking_cap, new.cap_method, new.driver = cap, method, "lean"
     return new.start(tmp_path / "work", "SYSTEM", "vast/fake", "xhigh", "player", tmp_path / "out")
 
 
@@ -113,3 +113,50 @@ def test_openrouter_body_and_pinned_provider(fake):
 def test_bad_cap_value(fake, tmp_path):
     with pytest.raises(HarnessError):
         session(tmp_path, "2k")
+
+
+def openrouter_session(tmp_path, fake, monkeypatch, cap):
+    """An OpenRouter session pinned to Chutes whose calls go to the fake server instead (no network)."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    new = LeanSession()
+    new.thinking_cap, new.driver = cap, "lean"
+    new.start(tmp_path / "work", "SYSTEM", "openrouter/qwen/qwen3.8-27b", "xhigh", "player", tmp_path / "out",
+              provider="chutes")
+    new.client.url = fake.url + "/chat/completions"
+    return new
+
+
+def test_openrouter_4k_auto_is_budget_forcing(fake, tmp_path, monkeypatch):
+    fake.replies = [{"thinking": "x " * 100, "text": "", "finish": "length", "reasoning_tokens": 4000, "provider": "Chutes"},
+                    {"text": "<act>ACTION1</act>", "reasoning_tokens": 0, "provider": "Chutes"}]
+    lean = openrouter_session(tmp_path, fake, monkeypatch, "4k")
+    result = lean.turn("STATE")
+    lean.close()
+    assert lean.method == "forcing" and result.text == "<act>ACTION1</act>"
+    first, second = fake.requests
+    assert first["max_tokens"] == 4000 and first["reasoning"] == {"effort": "xhigh"}
+    assert first["provider"] == {"order": ["chutes"], "allow_fallbacks": False}
+    assert second["reasoning"] == {"enabled": False}
+    assert lean.replies[0]["forced"] and not lean.replies[0]["over_cap"]
+
+
+def test_wrong_provider_stops_the_run_on_the_first_reply(fake, tmp_path, monkeypatch):
+    from frameworks.lean import prompt
+    from frameworks.lean.player import LeanPlayer
+    from frameworks.lean.tests.test_recorded import RecordedServer, load
+    from harnesses.lean import WrongProvider
+
+    fake.replies = [{"text": "<act>ACTION3</act>", "provider": "SomeoneElse"}]
+    lean = openrouter_session(tmp_path, fake, monkeypatch, "unlimited")
+    player = LeanPlayer(RecordedServer(load("modality-0001-first60.jsonl")), lean, prompt.Tools(), tmp_path,
+                        tmp_path, max_replies=10)
+    with pytest.raises(WrongProvider):
+        player.run()
+    lean.close()
+    assert len(fake.requests) == 1 and player.server.actions == []
+
+
+def test_lean_harness_refuses_other_frameworks(fake, tmp_path):
+    new = LeanSession()  # a baseline run would create it without driver = "lean"
+    with pytest.raises(HarnessError, match="only under --framework lean"):
+        new.start(tmp_path / "work", "SYSTEM", "vast/fake", "xhigh", "player", tmp_path / "out")

@@ -24,9 +24,14 @@ The harness is built and tested: framework `lean` plus harness `lean`, on branch
 
 On OpenRouter/Chutes, the server ignores both cap fields. The cap there is enforced by budget forcing, which works.
 
-The one paid smoke run (Modality, cap off, 7 replies, 14 moves, $0.20) did **not** show thinking dropping on its own. It rose from 1k to 54k tokens per reply while Qwen built a wrong theory of the game, and no level was solved. Over the same first 14 moves, the 5 Nov OpenCode run thought 11k tokens; this run thought 156k.
+The one paid smoke run (Modality, cap off, 7 replies, 14 moves, $0.20) did **not** show thinking dropping on its own. It rose from 1k to 54k tokens per reply while Qwen built a wrong theory of the game, and no level was solved. Over the same first 14 moves, the same model through OpenCode thought far less:
+- on the same provider (Chutes, 4 Nov), at most 7.6k tokens;
+- on our vLLM (5 Nov), 11k;
+- this run, 156k.
 
-That is a single short run, on Chutes rather than our vLLM, but it is a warning. Three general fixes came out of it and are in the code; the run did not use them yet. Pilot commands are below, waiting for Adam's go.
+So the rise comes from this harness, not from the provider.
+
+That is a single short run, but it is a warning. Three general fixes came out of it and are in the code; the run did not use them yet. Pilot commands are below, waiting for Adam's go.
 
 ## Evidence
 ### Design, and why
@@ -125,19 +130,19 @@ It also holds:
 `thinking_stats.json` gives per reply: the median, p90 and max, the share of replies over 4k, and the share of thinking beyond each reply's 4,000th token. It also gives thinking per move and per solved level, and input, output, calls and cost.
 
 ### Tests
-30 offline tests, `frameworks/lean/tests/`:
+33 offline tests, `frameworks/lean/tests/`:
 - `test_tools.py`: the change report, the rule checker and planner on synthetic boards (fit, mismatch, `won()` against level ends, errors, None, the state limit, a hanging rule file, `view()`), the move-log query, untried actions, contradictions, reply parsing, and system-prompt switches. It also checks that no game words appear in the prompt.
 - `test_recorded.py`: 60 recorded Modality moves and 80 recorded IceCrates moves (5 Nov runs) replayed through the player. The change report is checked on every move; undo and RESET are named "same board as before move N"; the checker runs on real moves. It also covers the state message, the level-start board, keeping thinking, and game-service failures.
-- `test_session.py`: the harness against a fake OpenAI-compatible server: request fields for each cap, server-cap violation, budget forcing, thinking off, the forced action, the OpenRouter body, and the Chutes check (a reply from another provider stops the run). Calls, raw replies and events are recorded.
+- `test_session.py`: the harness against a fake OpenAI-compatible server: request fields for each cap, server-cap violation, budget forcing, thinking off, the forced action, the OpenRouter body, OpenRouter `4k` + `auto` resolving to budget forcing (`max_tokens` 4000), and the Chutes check (a reply from another provider ends the whole run on the first reply, with no retry). It also checks that the lean harness refuses other frameworks, and that calls, raw replies and events are recorded.
 - `test_loop.py`: a full run against the local game service with a scripted fake model. It covers exploring, a wrong rule file stopping at the first surprise, a reply with no block (followed by a forced reply), a query, an impossible plan, then solving Modality level 1. It runs only when `LEAN_TEST_BACKEND` is set.
 
 Last run (24 Nov, own game service on port 8100):
 
 ```
 LEAN_TEST_BACKEND=http://127.0.0.1:8100 pytest frameworks/lean/tests
-  30 passed in 21.95s
+  33 passed in 23.71s
 pytest tests/harnesses frameworks tests/workbench   (no game service: test_loop skipped)
-  428 passed, 1 skipped, 1 warning, 7 subtests passed in 71.11s
+  431 passed, 1 skipped, 1 warning, 7 subtests passed in 69.72s
 ```
 
 The same scripted run also went through the real launcher in Docker (`--framework lean --harness lean --model vast/fake`): 1 level, 12 moves, 6 replies, `reason=level_target_reached`.
@@ -150,13 +155,17 @@ The same scripted run also went through the real launcher in Docker (`--framewor
 | Thinking tokens | 1,018 | 13,932 | 10,172 | 17,739 | 23,920 | 34,711 | 54,401 |
 | Moves played | 5 | 2 | 2 | 3 (plan, stopped at a surprise) | 1 (plan, stopped) | 1 | 0 |
 
-| | Lean smoke, first 14 moves | 5 Nov agent Modality (OpenCode, vLLM), first 14 moves | 5 Nov, whole run (467 moves, 4/4) |
-|---|---|---|---|
-| Model calls | 7 | 21 | 505 |
-| Thinking tokens | 155,893 | 11,085 | 168,430 |
-| Thinking per call: median / max | 17,739 / 54,401 | 190 / 4,095 | 26 / 23,528 |
-| Calls over 4k | 86% | 1 of 21 | 2.2% |
-| Input tokens | 15,722 | 318,345 | 50.6M |
+Same model, Modality, agent-driven, effort xhigh:
+
+| | Lean smoke (Chutes), first 14 moves | 4 Nov OpenCode (Chutes), first 14 moves | 5 Nov OpenCode (our vLLM), first 14 moves | 5 Nov, whole run (467 moves, 4/4) |
+|---|---|---|---|---|
+| Model calls | 7 | 17 | 21 | 505 |
+| Thinking tokens | 155,893 | at most 7,649 (all completion tokens; Chutes then reported no thinking count) | 11,085 | 168,430 |
+| Per call: median / max | 17,739 / 54,401 | at most 257 / 1,275 | 190 / 4,095 | 26 / 23,528 |
+| Calls over 4k | 86% | 0 | 1 of 21 | 2.2% |
+| Input tokens | 15,722 | 190,223 | 318,345 | 50.6M |
+
+The 4 Nov run is `output/workbench/20261104T171137-800-xhigh-3games-2baselines-2da872e3/run-0001`; the 5 Nov run is `…20261105T080749-vast-4x5090-800-xhigh-merged/run-0001`. Both were cut at the time of each run's 14th move, from their `calls/`.
 
 What happened:
 - Replies 1–4 worked as designed:
@@ -178,7 +187,10 @@ Fixes made after the run. All are general, and the run did not use them yet:
 Paid calls in all (all from Chutes): 14 calls, 18,645 prompt tokens, 177,045 completion tokens (166,658 of them thinking), **$0.2197**.
 
 ### Known risks
-- **The smoke run's thinking rose rather than fell.** One run, 14 moves, the hardest phase (Modality's hidden floor rule), and Chutes rather than our fp8 vLLM. The pilot has to show whether the fixes and the cap change this.
+- **The smoke run's thinking rose rather than fell, about 20 times the old harness's on the same provider.** It is one run of 14 moves, in the hardest phase (Modality's hidden floor rule). Likely causes: every reply makes a whole decision from scratch, with no history; the lossy change report (now fixed); and a prompt that asks for rules and a goal every time. The pilot has to show whether the fixes and the cap change this.
+- **The fixes made after the smoke run are untested on the real model**, and so is the 4k condition: with a smoke median of 17.7k, nearly every capped reply will be cut at 4,000 tokens and answered by a second, thinking-off call.
+- **`--max-wall-seconds` is not a hard limit.** It is checked between replies, so the smoke run took 3,153 s on a 2,400 s limit. Killing the launcher process also left the container running; it ended by itself after the reply in progress.
+- **`thinking_stats.json` counts the cost only of calls that returned a reply.** The totals above come from `calls/`.
 - **A fixed rule-file shape is a new demand on a small model.** With a wrong `step`, the planner and the player are confidently wrong, and the wording is the only guard.
 - **Board-to-board rules cannot model hidden state or history** (undo, a lifted crate). The checker shows these as contradictions. The model can return None or leave the action out of `ACTIONS`; `view(board)` can hide animation.
 - **Dropped thinking may be paid back by re-thinking** (seen in the smoke run). `--keep-thinking 1` tests this.
@@ -195,7 +207,7 @@ Paid calls in all (all from Chutes): 14 calls, 18,645 prompt tokens, 177,045 com
 - `scripts/lean_cap_probe.py`: the cap probe.
 
 ## Next
-Pilot, waiting for Adam's go. It is one game, two conditions, the same settings otherwise. Run it from a checkout of this branch, with `OPENROUTER_API_KEY` in `.env` and the game service on port 8000. Each run is limited to 50 moves and 3 hours. A rough estimate from the smoke run: well under $1 per run; the uncapped run can take the full 3 hours.
+Pilot, waiting for Adam's go. It is one game, two conditions, the same settings otherwise. Run it from a checkout of this branch, with `OPENROUTER_API_KEY` in `.env` and the game service on port 8000. Each run is limited to 50 moves and about 3 hours; the time limit is checked between replies, so a run can go one reply over. A rough estimate from the smoke run: well under $1 per run. The uncapped run is likely to reach the time limit.
 
 ```powershell
 # 1. All tools, no cap
@@ -208,5 +220,7 @@ uv run python -m harnesses.launch --framework lean --harness lean --model openro
 On the self-hosted vLLM, the 4k cap is enforced by the server instead: replace `--model … --provider chutes` with `--model vast/<served-name>`, and set `VAST_LLM_BASE_URL`. vLLM needs `--reasoning-parser qwen3`.
 
 A third condition worth a run if the pilot repeats the smoke result: `--keep-thinking 1` (does keeping the last reply's thinking stop the re-thinking?).
+
+Reading of the brief: "cap OFF" (Adam's update) is taken as `--thinking-cap unlimited`, the default. `--thinking-cap off` means thinking disabled.
 
 Read each run's `thinking_stats.json`, `replies.jsonl` and `result.json`.

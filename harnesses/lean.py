@@ -63,6 +63,10 @@ class ProviderError(HarnessError):
     """A call failed in a way that retrying will not fix."""
 
 
+class WrongProvider(ProviderError):
+    """The reply came from another upstream than the pinned one: the run stops at once."""
+
+
 class ChatClient:
     """Chat completions, not streamed, with retries; checks the upstream when one is pinned."""
 
@@ -124,7 +128,7 @@ class ChatClient:
             time.sleep(min(60, 2 ** attempt))
         upstream = str(data.get("provider") or "")
         if self.pin and upstream.lower() != self.pin.lower():
-            raise ProviderError(f"reply came from provider {upstream or '(none named)'!r}, not the pinned {self.pin!r}")
+            raise WrongProvider(f"reply came from provider {upstream or '(none named)'!r}, not the pinned {self.pin!r}")
         choice = data["choices"][0]
         message = choice["message"]
         usage = data.get("usage") or {}
@@ -147,8 +151,12 @@ class LeanSession(CliSession):
     thinking_cap: str = "unlimited"  # set by the caller before start(): a key of CAPS
     cap_method: str = "auto"         # set by the caller before start(): one of CAP_METHOD_CHOICES
     temperature: float | None = None  # set by the caller before start(); None keeps Qwen's own
+    driver: str = ""                  # set to "lean" by frameworks/lean/run.py; other frameworks cannot use it
 
     def prepare(self) -> None:
+        if self.driver != "lean":
+            raise HarnessError("the lean harness runs only under --framework lean (it plays the moves its replies "
+                               "name; it has no tools for other frameworks)")
         if self.thinking_cap not in CAPS:
             raise HarnessError(f"thinking_cap must be one of {', '.join(CAPS)}")
         if self.cap_method not in CAP_METHOD_CHOICES:
@@ -202,6 +210,10 @@ class LeanSession(CliSession):
                                    think=False, record=record)
             self._final_text = reply["text"]
             record["finish"] = reply["finish"]
+        except WrongProvider as exc:  # never retried: the run stops on the first such reply
+            self.replies.append({**record, "error": str(exc)})
+            self._finish_turn(number, events, 1, False, f"{type(exc).__name__}: {exc}", timeout)
+            raise
         except Exception as exc:  # the caller decides whether to retry
             error = f"{type(exc).__name__}: {exc}"
             self._turn_errors.append(error)
