@@ -23,6 +23,7 @@ The goal (Adam, 24 Nov): the harness gives Qwen enough that it does not *need* l
 **Hybrid (25 Nov): with a program as the player, the games get solved, but Qwen's answers barely helped.** A deterministic controller learns rules in a small general rule language and plans; Qwen is asked only for goals and surprises (section Hybrid below).
 - Modality 4/4 in 352 and 398 moves, IceCrates 6/6 in 231, Knightoban 0/6 (outside the rule language). The plain OpenCode reference had 2 levels in 197 moves, $0.81, 3 hours; this round cost $0.23 in all.
 - 12 of the 14 solved levels were won by the controller's exploration, 1 by a plan with Qwen's goal and 1 with a goal made by code.
+- On Knightoban Qwen named the right goal in its first call, but the rule language cannot play that game.
 - Qwen still thinks long on the small questions: 16 calls, median 10,859 thinking tokens, max 19,142, 4 over 15k (logged and dropped).
 
 **Arm A' (rules optional) is a no-go too.** All 3 runs FAIL on the 15k rule, at replies 3, 8 and 5, after 8–17 moves, with no level ($0.17).
@@ -76,7 +77,7 @@ So this bundle (the tools, the compact state, the reply format) does not yet mak
 | Fit on the first half, predict the second half | 94.4% / 100% | 100% / 99.5% | 80.2% / 93.4% |
 
 - Modality, fit on run 1 and predict run 2: 98.8% (569/576).
-- **Planner gate:** with rules induced from either Modality run and the right goal, plans from each level's first board, using only rule-backed steps, are **6 / 33 / 66 / 158 moves**. They searched 15 / 92 / 501 / 5,406 boards, the same counts as the hand-written correct rules. With guessed steps allowed, the planner finds wrong shortcuts (8 and 12 moves for levels 3 and 4).
+- **Planner gate:** with rules induced from either Modality run and the right goal, plans from each level's first board, using only rule-backed steps, are **6 / 33 / 66 / 158 moves**. They searched 15 / 92 / 501 / 5,406 boards, the same counts as the hand-written correct rules. With guessed steps allowed, the planner finds wrong shortcuts for levels 3 and 4: 8 and 12 moves with run 1's rules, 48 and 18 with run 2's.
 - IceCrates (run 4): learned water animation, sliding and the crate filling the water. 409 of 410 moves explained. Knightoban: 50 moves unexplained (ACTION5 selection, knight jumps).
 - Fake-model loop on my own service (ports 3743/8200): Modality 4/4 in 352 moves; IceCrates with code-made goals 6/6 in 208; Knightoban stuck at move 29.
 
@@ -94,7 +95,7 @@ The 5 Nov OpenCode runs (vLLM, the whole game) reached Modality 4/4 in 467 and 6
 
 **What Qwen was asked, and its answers:**
 - **Goal calls (14).** Each held the board as numbers, the picture and what the program had found out: the player's tiles and their floors, pushable things, floors, tiles not yet walked on, goals already ruled out. The answer was JSON, at most 3 candidates.
-  - Of the 11 answered, only 3 named the real goal (crate on target), all in modality1 after the program knew the crate was pushable.
+  - Of the 11 answered, 4 named the real goal: 3 in modality1, after the program knew the crate was pushable, and Knightoban's first call ("every 3 on 4", its third candidate). The planner had no plan for it, because the controller cannot push crates in Knightoban.
   - The first answers were player-on-a-floor guesses (refuted by code), "no player left" (read as leaving the board) and "player on tile 8" in IceCrates (an inner wall; the goal is tile 5).
   - The early legend line "tiles never seen to move or be walked on: 0, 1, 3, 4" was read as "walls".
 - **Surprise calls (2).** IceCrates: one rule was kept, because a refit predicted one more recorded move (56 → 57). It is an odd rule, so the acceptance test is too weak. Knightoban: dropped at 18,383 tokens.
@@ -104,7 +105,9 @@ The 5 Nov OpenCode runs (vLLM, the whole game) reached Modality 4/4 in 467 and 6
 - **The controller did the playing, and it is strong on these games.** Rule induction from the moves alone predicts 92.7–100% of held-out moves on Modality and IceCrates, and its plans are optimal.
 - **Exploration alone wins Modality and IceCrates.** Each level has one crate and few targets, so "try every new window" lands the crate on the target. 12 of 14 levels were won without any goal. These games therefore barely test what Qwen adds.
 - **A small question did not mean short thinking.** The goal question ("what ends this level?") is the hard part of the game, and Qwen thought 4–19k tokens on it, often wrongly. Per move, thinking fell a lot: 30–307 tokens per move on Modality, against 563 for plain1, because calls are rare.
-- **Knightoban is outside the rule language** (selection mode, knight jumps), and the controller stopped after 29 of 800 moves.
+- **Knightoban is outside the rule language** (selection mode, knight jumps). Qwen had named the right goal, and the controller stopped after 29 of 800 moves.
+- **How general:** I read the three games' scripts before designing the language. The one-cell effects tried for slides (including "a pushed thing vanishes and the floor changes") and the rare-floor goal fallback were shaped by these games, and every result here is on these development games.
+- The `--thinking-cap 4k` switch is passed through to the lean harness, but this round did not use it.
 
 **Weak points seen:**
 - The first goal call comes too early (move 5–13) with a misleading legend.
