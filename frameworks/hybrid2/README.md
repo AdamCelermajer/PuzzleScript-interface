@@ -63,7 +63,9 @@ without Qwen is the same run every time.
 - **Same object** (`purpose: same`, at most once per level and 3 a run, after 12 moves on a level where
   at least 20% of the moves were only partly explained): groups of tile numbers that show the same object.
   Code refits with each group merged and keeps it only if more recorded moves are explained or predicted
-  right and none that was explained is lost (a wrong merge was rejected in the fake-Qwen check).
+  right and none that was explained is lost. Offline on recorded dev moves, four wrong merges (a crate with a
+  wall, a crate with a floor, a floor with a target, the player with a floor) were rejected; no dev case
+  where a merge is kept has been seen yet.
 
 A reply over 15,000 thinking tokens is a FAIL for that call: its answer is dropped, and its prompt,
 thinking and `why.md` are written to `fails/<call>-<purpose>/fail/` (the lean harness's files). The

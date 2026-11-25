@@ -18,7 +18,7 @@ links:
   - "Hybrid offline tests | scripts/hybrid_offline.py"
   - "Random-walk recorder (held-out test) | scripts/hybrid_random_walk.py"
   - "Older evidence (lean design, limit, tools, tests) | docs/notes/2026-11-24-lean-harness-evidence.md"
-runs: [output/hybrid2/dev/r18, output/hybrid2/dev/explore18, output/hybrid2/dev/old, output/hybrid2/abl2, output/hybrid/modality1, output/hybrid/modality2, output/hybrid/icecrates1, output/hybrid/knightoban1, output/hybrid/noqwen-modality, output/hybrid/noqwen-icecrates, output/hybrid/noqwen-knightoban, output/hybrid/heldout-noqwen-alternatey, output/hybrid/heldout-noqwen-okosban, output/hybrid/heldout-noqwen-side_painting, output/hybrid/heldout-noqwen-stalemate_yourself, output/lean/stage1b/Ap1, output/lean/stage1b/Ap2, output/lean/stage1b/Ap3, output/lean/stage1/A1, output/lean/stage1/A2, output/lean/stage1/A3, output/lean/stage1/B1, output/lean/stage1/B2, output/lean/stage1/C1, output/lean/stage1/D1]
+runs: [output/hybrid2/dev/r20, output/hybrid2/dev/explore20, output/hybrid2/dev/old, output/hybrid2/abl3, output/hybrid2/abl2, output/hybrid/modality1, output/hybrid/modality2, output/hybrid/icecrates1, output/hybrid/knightoban1, output/hybrid/noqwen-modality, output/hybrid/noqwen-icecrates, output/hybrid/noqwen-knightoban, output/hybrid/heldout-noqwen-alternatey, output/hybrid/heldout-noqwen-okosban, output/hybrid/heldout-noqwen-side_painting, output/hybrid/heldout-noqwen-stalemate_yourself, output/lean/stage1b/Ap1, output/lean/stage1b/Ap2, output/lean/stage1b/Ap3, output/lean/stage1/A1, output/lean/stage1/A2, output/lean/stage1/A3, output/lean/stage1/B1, output/lean/stage1/B2, output/lean/stage1/C1, output/lean/stage1/D1]
 ---
 ## Question
 Can Qwen 3.8-27B keep its levels with much less thinking, if the harness hands it everything a program can do?
@@ -26,7 +26,7 @@ Can Qwen 3.8-27B keep its levels with much less thinking, if the harness hands i
 The goal (Adam, 24 Nov): the harness gives Qwen enough that it does not *need* long thinking, so its thinking drops on its own, with no cap. The cap stays as a backstop and as a comparison condition. Adam's rule: a reply that thinks more than 15,000 tokens ends the run as a FAIL.
 
 ## Current answer
-**Hybrid2 (25 Nov, free so far; stopped at the council checkpoint, no paid call yet).** A general controller (`frameworks/hybrid2/`) on 27 development games, without Qwen: **19 levels** (baba_is_you set apart), against 16 for exploration alone and 10 for the old hybrid. Goals add levels in two dev games only (okosban 3 vs 1, slime_swap 1 vs 0), which bounds what Qwen's goal pick can add. The sealed test set (6 games) was committed before any code and is unopened. Section Hybrid2 below.
+**Hybrid2 (25 Nov, free so far; stopped at the council checkpoint, no paid call yet).** A general controller (`frameworks/hybrid2/`) on 27 development games, without Qwen: **19 levels** (baba_is_you set apart), against 17 for exploration alone and 10 for the old hybrid. Goals add levels in one dev game only (okosban 3 vs 1), which bounds what Qwen's goal pick can add; most mechanisms cannot be told from seed noise on the dev set. The sealed test set (6 games) was committed before any code and is unopened. Section Hybrid2 below.
 
 **Hybrid (25 Nov): with a program as the player, the games get solved, but Qwen's answers barely helped.** A deterministic controller learns rules in a small general rule language and plans; Qwen is asked only for goals and surprises (section Hybrid below).
 - Modality 4/4 in 352 and 398 moves, IceCrates 6/6 in 231, Knightoban 0/6 (outside the rule language). The plain OpenCode reference had 2 levels in 197 moves, $0.81, 3 hours; this round cost $0.23 in all.
@@ -69,15 +69,15 @@ So this bundle (the tools, the compact state, the reply format) does not yet mak
 
 ## Evidence
 ### Hybrid2: a general hybrid player (25 Nov, free; checkpoint before any paid run)
-**Split first** (commit 3e359ea, before any hybrid2 code; `scripts/hybrid2_split.py`). Candidates: the 82 unseen games whose actions are exactly moves + undo. Seed 2026112502 drew the **sealed test**: sliding_ground, dup_block, blocker_snake, cubes_medusa, collapsing_tiles, grouping (scripts unread, never run). **Development pool** (27): the first round's 3 + its 4 held-out games + 20 drawn. I read the dev games' scripts.
+**Split first** (commit 3e359ea, before any hybrid2 code; `scripts/hybrid2_split.py`). Candidates: the 82 unseen games whose actions are exactly moves + undo. Seed 2026112502 drew the **sealed test**: sliding_ground, dup_block, blocker_snake, cubes_medusa, collapsing_tiles, grouping (scripts unread, never run). **Development pool** (27): the first round's 3 + its 4 held-out games + 20 drawn. I read the dev games' scripts; every design choice used dev evidence only (sliding was dropped although a sealed game's name suggests it).
 
-**Where the old hybrid broke** (the 4 held-out traces): the player's picture changes with facing or floor, so directions were never learned (side_painting, stalemate_yourself); actions blocked on the first try were never retried (okosban); a move that changes most of the board (alternatey). And it stopped itself after 7–13 moves.
+**Where the old hybrid broke** (the 4 held-out traces): the player's picture changes with facing or floor, so directions were never learned (side_painting, stalemate_yourself); actions blocked on the first try were never retried (okosban); one move changes most of the board (alternatey). It stopped itself within 32 moves in 25 of the 27 dev games.
 
-**Design** (`frameworks/hybrid2/README.md`, 6 Python files): follow the player by its cell; two layers (mover on floor); effects on the player's line ahead and 2 cells behind (push, pull, repel, things appear or vanish), changes elsewhere masked; two decision trees (specific, general); goals over tiles close to PuzzleScript win conditions, code lists the candidates; best-first planning with a goal distance; exploration in the model, then in the game's own board graph; never stops. Every search is capped by states, not time, so a no-Qwen run replays action for action (checked on Modality, IceCrates, okosban, feeling_like_filling; slime_swap differs because the game itself is random).
+**Design** (`frameworks/hybrid2/`, 7 Python files, README lists the assumptions and constants): follow the player by its cell; two layers (mover on floor); effects on the player's line ahead and 2 cells behind (push, pull, repel, things appear or vanish), changes elsewhere masked; two decision trees (specific, general); goals over tiles close to PuzzleScript win conditions, code lists the candidates; best-first planning with a goal distance; exploration in the model, then in the game's own board graph; never stops. Every search is capped by states, not time: a no-Qwen run replays action for action (26 of 27 dev games; slime_swap differs because the game itself is random). The seed of the wander step does change results (okosban 3/5/5 levels with seeds 0/1/2).
 
-**Qwen** (not run yet): a closed-choice goal pick (letters from code's list; it only reorders, so Qwen on ⊇ Qwen off; first call after 20 moves in the first level, at most 2 a level) and a same-object question (groups of tiles, kept only if a refit explains more and loses nothing). Free fake-Qwen check: a scripted over-15k reply wrote `fails/001-goal/fail/` (prompt, thinking, why.md) and the run went on as without Qwen; a wrong merge (the two most common tiles) was rejected by the refit.
+**Qwen** (not run yet): a closed-choice goal pick (letters from code's list; it only reorders, so Qwen on ⊇ Qwen off; first call after 20 moves in the first level, at most 2 a level, when the list holds candidates Qwen has not seen) and a same-object question (groups of tiles, kept only if a refit explains more and loses nothing). Free checks: a scripted over-15k reply wrote `fails/001-goal/fail/` (prompt, thinking, why.md) and the run went on as without Qwen; four wrong merges were rejected offline; no dev case of an accepted merge yet. On okosban level 1 both goal calls fall at moves 20 and 31, before the crate goals exist (move 40).
 
-**Dev results, no Qwen** (800 moves, deterministic; e2b007f):
+**Dev results, no Qwen** (800 moves; commit 9342242):
 
 | Game | Hybrid2 | Exploration only | Old hybrid |
 |---|---|---|---|
@@ -86,32 +86,33 @@ So this bundle (the tools, the compact state, the reply format) does not yet mak
 | okosban | 3/11 | 1/11 | 0/11 |
 | alternatey | 2/3 | 2/3 | 0/3 |
 | flying_kick | 3/16 | 3/16 | 0/16 |
-| slime_swap (random game) | 1/15 | 0/15 | 0/15 |
+| slime_swap (random game) | 1/15 | 1/15 | 0/15 |
 | sticky, push, barrier_trail, then_another | 1 each | 1 each | 0 |
 | 16 other games | 0 | 0 | 0 |
-| **total without baba_is_you** | **19** | **16** | **10** |
+| **total without baba_is_you** | **19** | **17** | **10** |
 | baba_is_you (random play wins it) | 10/10 | 10/10 | 4/10 |
 
-The old hybrid stops itself within 32 moves in 24 of 27 games. Two runs ended on the runtime's 502 timeout (stalemate_yourself at 651 moves, extra_lives exploration-only at 435), both 0 levels.
+Goals add levels in one dev game, okosban (3 vs 1): that is the room Qwen's goal pick has on the dev set. Hybrid2 is behind the old hybrid on IceCrates (2 vs 6) and slower on Modality (780 vs 352 moves).
 
-**Simplicity (Adam's rule).** Each special mechanism was ablated on the 9 dev games that win levels, before dropping three; criterion fixed before the results: it stays only if removing it loses levels in at least two games. Levels lost without it (one run each; a single level won by exploration moves with any change, so 1-level losses are weak evidence):
+**Simplicity (Adam's rule).** First pass, on 474ab84 (one run per condition): three mechanisms helped one game only and were dropped: sliding (IceCrates 6→2), two-condition goals (feeling_like_filling 3→0), a RESET for a goal planned from the level's first board (okosban 5→3). 474ab84 has them (25 dev levels against 19 now).
 
-| Without | Games losing levels |
-|---|---|
-| cells behind the player | okosban −4, feeling_like_filling −3, push, sticky, then_another −1 |
-| animation merging | IceCrates −3, sticky, then_another −1 |
-| undo test | sticky, then_another, alternatey −1 |
-| following the player's pictures | Modality −3, then_another −1 |
-| other one-cell pictures of the player | Modality −3, alternatey −1 |
-| general tree | okosban −4, sticky −1 |
-| masking | sticky, then_another −1 |
-| retry on new boards | alternatey −2, sticky −1 |
-| things that appear | feeling_like_filling −3, sticky −1 |
-| **sliding (dropped)** | IceCrates −4 |
-| **two-condition goals (dropped)** | feeling_like_filling −3 |
-| **reset for a plan from the level's first board (dropped)** | okosban −2 |
+Second pass, on the committed code, with seeds 1 and 2 as a noise check. Levels with each mechanism removed (seed 0 = 4, 2, 3, 2, 3, 1, 1, 1, 1 in the column order; seeds 0/1/2: Modality 4/3/4, okosban 3/5/5, alternatey 2/1/1, flying_kick 3/3/1, sticky, push and then_another 1/0/0, IceCrates and barrier_trail the same for all three):
 
-Dropping the three cost 9 levels on these games (IceCrates 6→2, okosban 5→3, feeling_like_filling 3→0); 474ab84 has them. Tuned constants are listed in the README. Outside the folder: `frameworks/registry.py` (one entry) and the `scripts/hybrid2_*.py` scripts.
+| Without | Modality | IceCrates | okosban | alternatey | flying_kick | sticky | push | barrier_trail | then_another |
+|---|---|---|---|---|---|---|---|---|---|
+| cells behind the player | 4 | 2 | **1** | 2 | 2 | 1 | 0 | **0** | 0 |
+| things that appear | 4 | 2 | 3 | 2 | 3 | 0 | 1 | 1 | 1 |
+| general tree | 4 | 2 | **1** | 2 | 3 | 0 | 1 | 1 | 0 |
+| masking | 4 | 2 | 3 | 2 | 3 | 0 | 1 | 1 | 0 |
+| retry on new boards | 4 | 2 | 3 | **0** | 3 | 0 | 1 | 1 | 1 |
+| animation merging | 4 | 2 | 3 | 2 | 3 | 0 | 1 | 1 | 0 |
+| undo test | 4 | 2 | 5 | 2 | 3 | 0 | 1 | 1 | 0 |
+| following the player's pictures | **1** | 2 | **1** | 2 | 3 | 1 | 2 | **0** | 0 |
+| other one-cell pictures of the player | **1** | 2 | 3 | 2 | 3 | 1 | 1 | 1 | 1 |
+
+Bold: below the whole seed range. The rule fixed before this pass (a loss counts only in a game whose level count is the same for all three seeds; a mechanism needs two such games) has almost no power: 3 of 10 games are stable, one of them random. Applied as written it would drop 8 of 9 mechanisms, including the bold ones, so I did not apply it. Read against the seed range, following the player's pictures matters in three games, the cells behind in two, the general tree, the other pictures and retry in one each, and things that appear, masking, animation and the undo test in none. Left to the council.
+
+Infrastructure: one single-threaded game runtime serves 2–3 games; a heavy game pushes others past the API's 30 s timeout (502), and four sweeps in parallel ran out of client ports. Errored runs were rerun one game per runtime; one ablation run (animation, slime_swap) still failed and is not counted.
 
 **Next (waiting for the council):** the Qwen probe on dev boards, the paid pilot, then the sealed test once (Qwen, no Qwen, exploration only, old hybrid with Qwen off).
 
