@@ -30,7 +30,7 @@ SPLIT = json.loads((Path(__file__).resolve().parents[1] / "frameworks/hybrid2/ga
 
 def prompt_at(run: Path, upto: int, kind: str) -> tuple[str, Path | None, dict]:
     config = json.loads((run / "run_config.json").read_text(encoding="utf-8"))
-    if config["game_id"] in SPLIT["sealed_test"]:
+    if config["game_id"] in SPLIT["sealed_test"] + SPLIT.get("sealed_test_2", []):
         raise SystemExit(f"refused: {config['game_id']} is a sealed test game")
     rows = [json.loads(line) for line in (run / "transitions.jsonl").read_text(encoding="utf-8").splitlines() if line.strip()]
     moves = [Move.from_record(r) for r in rows[:upto]]

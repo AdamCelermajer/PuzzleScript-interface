@@ -52,7 +52,7 @@ def main() -> None:
     args, extra = parser.parse_known_args()
     extra = [a for a in extra if a != "--"]
     games = [g.strip() for g in args.games.split(",") if g.strip()] or SPLIT["development"]
-    sealed = [g for g in games if g in SPLIT["sealed_test"]]
+    sealed = [g for g in games if g in SPLIT["sealed_test"] + SPLIT.get("sealed_test_2", [])]
     if sealed and not args.sealed:
         raise SystemExit(f"refused: sealed test games {sealed} (pass --sealed only after the code freeze)")
     with ThreadPoolExecutor(args.jobs) as pool:

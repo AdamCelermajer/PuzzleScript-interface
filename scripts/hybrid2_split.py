@@ -7,6 +7,8 @@ with at least one level, read from one RESET each through the ARC API (game-cont
 The development games of the first hybrid round (Modality, IceCrates, Knightoban) and its four held-out games
 (now seen) are taken out first and go into the development pool. The rest are sorted by name and shuffled
 with the seed; the first TEST games are the sealed test set, the next DEV are added to the development pool.
+The next SECOND games of the same order (registered on 26 Nov, council instruction 15, before the freeze;
+no output folder named them) are a second sealed set.
 """
 from __future__ import annotations
 
@@ -18,6 +20,7 @@ from pathlib import Path
 SEED = 2026112502
 TEST = 6
 DEV = 20
+SECOND = 24
 SEEN_DEV = ["ps_modality-v1", "ps_icecrates-v1", "ps_knightoban-v1"]
 SEEN_HELDOUT = ["ps_alternatey-v1", "ps_okosban-v1", "ps_side_painting-v1", "ps_stalemate_yourself-v1"]
 
@@ -30,16 +33,21 @@ def main() -> None:
     order = list(candidates)
     random.Random(SEED).shuffle(order)
     test, dev = order[:TEST], order[TEST:TEST + DEV]
+    second = order[TEST + DEV:TEST + DEV + SECOND]
     out = {"seed": SEED, "rule": "actions exactly [1,2,3,4,7] (moves + undo; RESET always), win_levels >= 1, "
                                  "not one of the 7 games seen in the first hybrid round; sorted, shuffled with the seed; "
-                                 f"first {TEST} = sealed test, next {DEV} = development draw",
+                                 f"first {TEST} = sealed test, next {DEV} = development draw, next {SECOND} = second sealed test",
            "candidates": len(candidates),
            "sealed_test": test,
-           "sealed_rule": "never read these games' scripts or run them until the hybrid2 code is frozen; then run "
-                          "each condition once; any change after that needs a new draw",
+           "sealed_test_2": second,
+           "sealed_rule": "never read these 30 games' scripts or run them until the hybrid2 code is frozen; then run "
+                          "each arm once on all 30: Qwen off with seeds 0-4, exploration only with seeds 0-2, the "
+                          "random-goal fake with seeds 0-2, Qwen on with seeds 0-2 (paid, on Adam's go); report the "
+                          "first 6 (sealed_test) separately from the next 24 (sealed_test_2); void a pair when either "
+                          "run ends on the wall clock; any change after that needs a new draw",
            "development": SEEN_DEV + SEEN_HELDOUT + dev,
            "development_draw": dev,
-           "win_levels": {g: controls[g]["win_levels"] for g in test + SEEN_DEV + SEEN_HELDOUT + dev}}
+           "win_levels": {g: controls[g]["win_levels"] for g in test + second + SEEN_DEV + SEEN_HELDOUT + dev}}
     Path(sys.argv[2]).parent.mkdir(parents=True, exist_ok=True)
     Path(sys.argv[2]).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     print(f"{len(candidates)} candidates; test {test}; development draw {dev}")
