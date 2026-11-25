@@ -27,7 +27,7 @@ from typing import Any
 from frameworks.baseline.prompt import available
 from frameworks.hybrid2 import goals as goal_language
 from frameworks.hybrid2 import planner, qwen
-from frameworks.hybrid2.model import Model, Move, Shape, agent_index, changed, key
+from frameworks.hybrid2.model import Model, Move, Shape, agent_index, key
 from game.grid import last_grid
 
 STUCK_LIMIT = 30          # loop turns in a row without a move before the run ends
@@ -74,7 +74,7 @@ class Controller:
         self.goal_calls: dict[int, int] = {}
         self.surprised: dict[tuple, int] = {}        # (state, action) -> surprises
         self.avoid: set = set()
-        self.counts = {"try": 0, "retry": 0, "test": 0, "plan": 0, "explore": 0, "wander": 0, "reset": 0, "surprises": 0}
+        self.counts = {"retry": 0, "test": 0, "plan": 0, "explore": 0, "wander": 0, "reset": 0, "surprises": 0}
         self.tests: dict[str, int] = {}              # action -> undo-or-move tests played
         self.level_moves: dict[int, int] = {}
         self.log = output / "hybrid_log.jsonl"
@@ -153,10 +153,6 @@ class Controller:
         usable = [g for g in self.goals if g.status in ("confirmed", "open") and checker.applies(g, state)]
         return sorted(usable, key=lambda g: (g.status != "confirmed", rank.get(g.text(), len(order)),
                                              self.goals.index(g)))
-
-    def active_goal(self, state: tuple) -> goal_language.Goal | None:
-        goals = self.goal_order(state)
-        return goals[0] if goals else None
 
     def budget_left(self) -> bool:
         return self.use_qwen and self.calls < self.max_calls and self.cost < self.max_cost

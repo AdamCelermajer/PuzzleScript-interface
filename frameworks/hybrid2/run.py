@@ -36,7 +36,7 @@ def world_model_text(controller: Controller) -> str:
              "## Rules (window: g0 = agent's floor; mK/gK = mover/floor K cells ahead; moves are offsets)", ""]
     lines += [f"- when {rule['when']} then {rule['then']}" + (" (CONFLICT)" if rule.get("conflict") else "")
               for rule in model.rules()]
-    lines += ["", "## Goals", ""] + [f"- {g.text()}: {g.status} ({g.source}{', call ' + str(g.call) if g.call else ''})"
+    lines += ["", "## Goals", ""] + [f"- {g.text()}: {g.status} ({'picked by Qwen call ' + str(g.picked_by) if g.picked_by else 'code order'})"
                                      + (f" - {g.why}" if g.why else "") + (f"; completed levels {g.levels}" if g.levels else "")
                                      for g in controller.goals]
     unexplained = model.unexplained()

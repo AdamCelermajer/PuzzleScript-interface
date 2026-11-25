@@ -269,7 +269,7 @@ class Model:
     # -- fitting ---------------------------------------------------------------------------
     @classmethod
     def fit(cls, moves: list[Move],
-            same_tiles: list[list[int]] | None = None, split: str = "near") -> "Model":
+            same_tiles: list[list[int]] | None = None) -> "Model":
         started = time.monotonic()
         model = cls()
         model.moves = list(moves)
@@ -278,7 +278,7 @@ class Model:
         model._layers()
         model._replay()
         rows = model.examples
-        model.tree = build_tree(rows, range(len(FEATURES)), split=split) if rows else None
+        model.tree = build_tree(rows, range(len(FEATURES)), split="near") if rows else None
         model.general = build_tree(rows, range(len(FEATURES)), split="gain") if rows else None
         model.relevant = split_features(model.tree)
         model.fit_seconds = time.monotonic() - started
@@ -960,10 +960,3 @@ def effect_json(effect: tuple) -> dict:
     if spawns:
         out["appear"] = {str(k): m for k, m in spawns}
     return out
-
-
-def effect_from_json(data: dict) -> tuple:
-    moves = tuple((int(a), None if b is None else int(b)) for a, b in data.get("moves") or [])
-    floors = tuple(sorted((int(k), int(g)) for k, g in (data.get("floors") or {}).items()))
-    spawns = tuple(sorted((int(k), str(m)) for k, m in (data.get("appear") or {}).items()))
-    return (tuple(sorted(moves, key=lambda m: m[0])), floors, spawns)

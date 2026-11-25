@@ -7,7 +7,6 @@ controller plays a plan move by move and stops at the first board the model did 
 """
 from __future__ import annotations
 
-import time
 from collections import deque
 from dataclasses import dataclass, field
 
@@ -21,7 +20,6 @@ class Plan:
     states: list[tuple] = field(default_factory=list)   # predicted state after each action
     explored: int = 0
     limit: str = ""        # why the search stopped early ("" = it searched everything it could reach)
-    seconds: float = 0.0
     note: str = ""
     reached: set = field(default_factory=set)            # explore: every state searched (when nothing was found)
     guessed: int = 0                                     # steps of the plan the model only guessed
@@ -41,7 +39,6 @@ def _path(parents: dict, end: tuple) -> tuple[list[str], list[tuple]]:
 def explore(model: Model, start: tuple, shape: Shape, actions: list[str], *, max_states: int = 50_000) -> Plan:
     """The shortest way to a state where a move action meets a window never tried; the last action of
     the plan is that move (its result is not predicted)."""
-    began = time.monotonic()
     tried = model.tried
     moves = [a for a in actions if a in model.directions]
 
@@ -65,14 +62,14 @@ def explore(model: Model, start: tuple, shape: Shape, actions: list[str], *, max
         action = fresh(state)
         if action is not None:
             path, states = _path(parents, state)
-            return Plan(True, path + [action], states, len(parents), "", time.monotonic() - began)
+            return Plan(True, path + [action], states, len(parents), "")
         for move in moves:
             nxt, _ = model.step(state, shape, move)
             if nxt is None or nxt == state or nxt in parents:
                 continue
             parents[nxt] = (state, move)
             queue.append(nxt)
-    return Plan(False, [], [], len(parents), limit, time.monotonic() - began, reached=set(parents))
+    return Plan(False, [], [], len(parents), limit, reached=set(parents))
 
 
 def weighted(model: Model, start: tuple, shape: Shape, actions: list[str], done, *, guess_cost: int = 4,
@@ -84,9 +81,8 @@ def weighted(model: Model, start: tuple, shape: Shape, actions: list[str], done,
     ``weight``; the plan is then not always the shortest)."""
     import heapq
 
-    began = time.monotonic()
     if done(start):
-        return Plan(True, [], [], 1, "", 0.0, "already true")
+        return Plan(True, [], [], 1, "", "already true")
     avoid = avoid or set()
     parents: dict = {start: None}
     cost = {start: 0}
@@ -106,7 +102,7 @@ def weighted(model: Model, start: tuple, shape: Shape, actions: list[str], done,
         closed.add(state)
         if done(state):
             path, states = _path(parents, state)
-            return Plan(True, path, states, len(parents), "", time.monotonic() - began, guessed=guesses[state])
+            return Plan(True, path, states, len(parents), "", guessed=guesses[state])
         for action in actions:
             if (state, action) in avoid:
                 continue
@@ -120,4 +116,4 @@ def weighted(model: Model, start: tuple, shape: Shape, actions: list[str], done,
                 parents[nxt] = (state, action)
                 heapq.heappush(heap, (total + estimate(nxt), total, counter, nxt))
                 counter += 1
-    return Plan(False, [], [], len(parents), limit, time.monotonic() - began)
+    return Plan(False, [], [], len(parents), limit)

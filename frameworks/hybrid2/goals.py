@@ -14,7 +14,6 @@ that did not end the level, and every level's first board). Nothing here knows a
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
 
 KINDS = ("all_on", "all_covered", "some_on", "none_left")
 
@@ -24,8 +23,6 @@ class Goal:
     kind: str
     things: tuple[int, ...]
     places: tuple[int, ...] = ()
-    source: str = "qwen"          # qwen | fallback | test
-    call: int | None = None       # the Qwen call that proposed it
     status: str = "open"          # open | refuted | confirmed
     why: str = ""
     levels: list[int] = field(default_factory=list)  # levels it completed
@@ -38,26 +35,9 @@ class Goal:
                 "some_on": f"some {things} on {places}", "none_left": f"no {things} left"}[self.kind]
 
     def as_json(self) -> dict:
-        return {"type": self.kind, "things": list(self.things), "places": list(self.places), "source": self.source,
-                "call": self.call, "status": self.status, "why": self.why, "levels": self.levels,
+        return {"type": self.kind, "things": list(self.things), "places": list(self.places),
+                "status": self.status, "why": self.why, "levels": self.levels,
                 "picked_by": self.picked_by}
-
-
-def parse(item: Any) -> Goal | None:
-    """One goal from Qwen's JSON, or None if it does not fit the schema."""
-    if not isinstance(item, dict):
-        return None
-    kind = str(item.get("type") or "").strip()
-    if kind not in KINDS:
-        return None
-    try:
-        things = tuple(sorted({int(x) for x in item.get("things") or []}))
-        places = tuple(sorted({int(x) for x in item.get("places") or []}))
-    except (TypeError, ValueError):
-        return None
-    if not things or (kind != "none_left" and not places):
-        return None
-    return Goal(kind, things, places)
 
 
 class Checker:
@@ -174,12 +154,12 @@ def candidates(model, state: tuple, known: set[str], limit: int = 24) -> list[Go
     for tile, mover in model.mover_of.items():
         kinds.setdefault(mover, []).append(tile)
     present = sorted({m for m, _ in state if m is not None} - {AGENT})
-    goals = [Goal(kind, tuple(sorted(kinds[m])), (g,), source="code")
+    goals = [Goal(kind, tuple(sorted(kinds[m])), (g,))
              for m in present for g in rare for kind in ("all_on", "all_covered")]
     if AGENT in kinds and any(m == AGENT for m, _ in state):
-        goals += [Goal("some_on", tuple(sorted(kinds[AGENT])), (g,), source="code") for g in rare]
-    goals += [Goal("none_left", tuple(sorted(kinds[m])), (), source="code") for m in present]
-    goals += [Goal("none_left", (g,), (), source="code") for g in rare]
+        goals += [Goal("some_on", tuple(sorted(kinds[AGENT])), (g,)) for g in rare]
+    goals += [Goal("none_left", tuple(sorted(kinds[m])), ()) for m in present]
+    goals += [Goal("none_left", (g,), ()) for g in rare]
     checker = Checker(model)
     out, texts = [], set(known)
     for goal in goals:
