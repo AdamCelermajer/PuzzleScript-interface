@@ -9,12 +9,16 @@ links:
   - "Lean harness | harnesses/lean.py"
   - "Stage 1 report script | scripts/lean_stage1_report.py"
   - "Step 0 probe script | scripts/lean_stream_probe.py"
+  - "Hybrid2 framework (assumptions, loop, Qwen questions) | frameworks/hybrid2/README.md"
+  - "Hybrid2 game split (sealed test) | frameworks/hybrid2/games.json"
+  - "Hybrid2 free dev sweep | scripts/hybrid2_dev.py"
+  - "Hybrid2 fake-Qwen check | scripts/hybrid2_fake_qwen.py"
   - "Hybrid framework (rule and goal languages) | frameworks/hybrid/README.md"
   - "Hybrid report script | scripts/hybrid_report.py"
   - "Hybrid offline tests | scripts/hybrid_offline.py"
   - "Random-walk recorder (held-out test) | scripts/hybrid_random_walk.py"
   - "Older evidence (lean design, limit, tools, tests) | docs/notes/2026-11-24-lean-harness-evidence.md"
-runs: [output/hybrid/modality1, output/hybrid/modality2, output/hybrid/icecrates1, output/hybrid/knightoban1, output/hybrid/noqwen-modality, output/hybrid/noqwen-icecrates, output/hybrid/noqwen-knightoban, output/hybrid/heldout-noqwen-alternatey, output/hybrid/heldout-noqwen-okosban, output/hybrid/heldout-noqwen-side_painting, output/hybrid/heldout-noqwen-stalemate_yourself, output/lean/stage1b/Ap1, output/lean/stage1b/Ap2, output/lean/stage1b/Ap3, output/lean/stage1/A1, output/lean/stage1/A2, output/lean/stage1/A3, output/lean/stage1/B1, output/lean/stage1/B2, output/lean/stage1/C1, output/lean/stage1/D1]
+runs: [output/hybrid2/dev/r18, output/hybrid2/dev/explore18, output/hybrid2/dev/old, output/hybrid2/abl2, output/hybrid/modality1, output/hybrid/modality2, output/hybrid/icecrates1, output/hybrid/knightoban1, output/hybrid/noqwen-modality, output/hybrid/noqwen-icecrates, output/hybrid/noqwen-knightoban, output/hybrid/heldout-noqwen-alternatey, output/hybrid/heldout-noqwen-okosban, output/hybrid/heldout-noqwen-side_painting, output/hybrid/heldout-noqwen-stalemate_yourself, output/lean/stage1b/Ap1, output/lean/stage1b/Ap2, output/lean/stage1b/Ap3, output/lean/stage1/A1, output/lean/stage1/A2, output/lean/stage1/A3, output/lean/stage1/B1, output/lean/stage1/B2, output/lean/stage1/C1, output/lean/stage1/D1]
 ---
 ## Question
 Can Qwen 3.8-27B keep its levels with much less thinking, if the harness hands it everything a program can do?
@@ -22,6 +26,8 @@ Can Qwen 3.8-27B keep its levels with much less thinking, if the harness hands i
 The goal (Adam, 24 Nov): the harness gives Qwen enough that it does not *need* long thinking, so its thinking drops on its own, with no cap. The cap stays as a backstop and as a comparison condition. Adam's rule: a reply that thinks more than 15,000 tokens ends the run as a FAIL.
 
 ## Current answer
+**Hybrid2 (25 Nov, free so far; stopped at the council checkpoint, no paid call yet).** A general controller (`frameworks/hybrid2/`) on 27 development games, without Qwen: **19 levels** (baba_is_you set apart), against 16 for exploration alone and 10 for the old hybrid. Goals add levels in two dev games only (okosban 3 vs 1, slime_swap 1 vs 0), which bounds what Qwen's goal pick can add. The sealed test set (6 games) was committed before any code and is unopened. Section Hybrid2 below.
+
 **Hybrid (25 Nov): with a program as the player, the games get solved, but Qwen's answers barely helped.** A deterministic controller learns rules in a small general rule language and plans; Qwen is asked only for goals and surprises (section Hybrid below).
 - Modality 4/4 in 352 and 398 moves, IceCrates 6/6 in 231, Knightoban 0/6 (outside the rule language). The plain OpenCode reference had 2 levels in 197 moves, $0.81, 3 hours; this round cost $0.23 in all.
 - 12 of the 14 solved levels were won by the controller's exploration, 1 by a plan with Qwen's goal and 1 with a goal made by code.
@@ -62,6 +68,53 @@ What went wrong:
 So this bundle (the tools, the compact state, the reply format) does not yet make Qwen's thinking drop by itself. Stage 2 has not started.
 
 ## Evidence
+### Hybrid2: a general hybrid player (25 Nov, free; checkpoint before any paid run)
+**Split first** (commit 3e359ea, before any hybrid2 code; `scripts/hybrid2_split.py`). Candidates: the 82 unseen games whose actions are exactly moves + undo. Seed 2026112502 drew the **sealed test**: sliding_ground, dup_block, blocker_snake, cubes_medusa, collapsing_tiles, grouping (scripts unread, never run). **Development pool** (27): the first round's 3 + its 4 held-out games + 20 drawn. I read the dev games' scripts.
+
+**Where the old hybrid broke** (the 4 held-out traces): the player's picture changes with facing or floor, so directions were never learned (side_painting, stalemate_yourself); actions blocked on the first try were never retried (okosban); a move that changes most of the board (alternatey). And it stopped itself after 7–13 moves.
+
+**Design** (`frameworks/hybrid2/README.md`, 6 Python files): follow the player by its cell; two layers (mover on floor); effects on the player's line ahead and 2 cells behind (push, pull, repel, things appear or vanish), changes elsewhere masked; two decision trees (specific, general); goals over tiles close to PuzzleScript win conditions, code lists the candidates; best-first planning with a goal distance; exploration in the model, then in the game's own board graph; never stops. Every search is capped by states, not time, so a no-Qwen run replays action for action (checked on Modality, IceCrates, okosban, feeling_like_filling; slime_swap differs because the game itself is random).
+
+**Qwen** (not run yet): a closed-choice goal pick (letters from code's list; it only reorders, so Qwen on ⊇ Qwen off; first call after 20 moves in the first level, at most 2 a level) and a same-object question (groups of tiles, kept only if a refit explains more and loses nothing). Free fake-Qwen check: a scripted over-15k reply wrote `fails/001-goal/fail/` (prompt, thinking, why.md) and the run went on as without Qwen; a wrong merge (the two most common tiles) was rejected by the refit.
+
+**Dev results, no Qwen** (800 moves, deterministic; e2b007f):
+
+| Game | Hybrid2 | Exploration only | Old hybrid |
+|---|---|---|---|
+| Modality | 4/4 (780 moves) | 4/4 (789) | 4/4 (352) |
+| IceCrates | 2/6 | 2/6 | 6/6 (208) |
+| okosban | 3/11 | 1/11 | 0/11 |
+| alternatey | 2/3 | 2/3 | 0/3 |
+| flying_kick | 3/16 | 3/16 | 0/16 |
+| slime_swap (random game) | 1/15 | 0/15 | 0/15 |
+| sticky, push, barrier_trail, then_another | 1 each | 1 each | 0 |
+| 16 other games | 0 | 0 | 0 |
+| **total without baba_is_you** | **19** | **16** | **10** |
+| baba_is_you (random play wins it) | 10/10 | 10/10 | 4/10 |
+
+The old hybrid stops itself within 32 moves in 24 of 27 games. Two runs ended on the runtime's 502 timeout (stalemate_yourself at 651 moves, extra_lives exploration-only at 435), both 0 levels.
+
+**Simplicity (Adam's rule).** Each special mechanism was ablated on the 9 dev games that win levels, before dropping three; criterion fixed before the results: it stays only if removing it loses levels in at least two games. Levels lost without it (one run each; a single level won by exploration moves with any change, so 1-level losses are weak evidence):
+
+| Without | Games losing levels |
+|---|---|
+| cells behind the player | okosban −4, feeling_like_filling −3, push, sticky, then_another −1 |
+| animation merging | IceCrates −3, sticky, then_another −1 |
+| undo test | sticky, then_another, alternatey −1 |
+| following the player's pictures | Modality −3, then_another −1 |
+| other one-cell pictures of the player | Modality −3, alternatey −1 |
+| general tree | okosban −4, sticky −1 |
+| masking | sticky, then_another −1 |
+| retry on new boards | alternatey −2, sticky −1 |
+| things that appear | feeling_like_filling −3, sticky −1 |
+| **sliding (dropped)** | IceCrates −4 |
+| **two-condition goals (dropped)** | feeling_like_filling −3 |
+| **reset for a plan from the level's first board (dropped)** | okosban −2 |
+
+Dropping the three cost 9 levels on these games (IceCrates 6→2, okosban 5→3, feeling_like_filling 3→0); 474ab84 has them. Tuned constants are listed in the README. Outside the folder: `frameworks/registry.py` (one entry) and the `scripts/hybrid2_*.py` scripts.
+
+**Next (waiting for the council):** the Qwen probe on dev boards, the paid pilot, then the sealed test once (Qwen, no Qwen, exploration only, old hybrid with Qwen off).
+
 ### Hybrid controls: without Qwen, and held-out games (25 Nov, free)
 Same settings as the paid runs (800 moves, 90-minute limit), with `--no-qwen`: goals made by code only, no model call. Code unchanged since 0bf1b39.
 
@@ -158,192 +211,8 @@ The 5 Nov OpenCode runs (vLLM, the whole game) reached Modality 4/4 in 467 and 6
 
 Outputs: `adam_project/lean-harness-runs-20261124/hybrid/` (the 4 runs, the report and the offline results).
 
-### Round 4, part 1: with the plan handed to it, does Qwen play it briefly? (24 Nov, 6 calls, $0.088)
-A diagnostic only: those rules never ship. `scripts/lean_plan_probe.py` replays the recorded 5 Nov moves (read-only, from the main checkout) to the start of level 3 and of level 4. It checks every board against the recording: 96 and 216 moves matched exactly. It then loads the correct test-data rules (comments stripped, so nothing names the game), and the lean state message carries:
-- the check: 89 and 207 moves predicted, 0 wrong;
-- the planner's plan: 66 moves (501 boards searched) and 158 moves (5,406 boards).
-
-One Qwen call per state, 3 times each, the lean prompt (rules required), Chutes, 15k rule on. Output: `output/lean/probe-plan-20261124/`.
-
-| State | Call | Thinking tokens | Answer |
-|---|---|---|---|
-| Level 3 start | 1 | 9,197 | PLAN |
-| Level 3 start | 2 | 20,695 | FAIL: cut by the chunk counter, no answer |
-| Level 3 start | 3 | 18,323 | FAIL: ended by itself with PLAN, but over 15k, so not played |
-| Level 4 start | 1 | 5,682 | PLAN |
-| Level 4 start | 2 | 4,221 | PLAN |
-| Level 4 start | 3 | 10,784 | PLAN |
-
-**Reading:**
-- Qwen takes the plan every time it answers: 5 of 5 answers are `<act>PLAN</act>`, with notes that restate the rules correctly.
-- It does not think briefly. Before accepting, it re-traces the plan by hand against the rules, push by push. Its worry is the plan's length ("158 moves seems long for what looks like a simple push", "158 moves is expensive if it's wrong"), and at level 3 whether its push rule is right ("I don't have the log at hand").
-- Median 9,990 tokens; 2 of the 3 level-3 calls went over 15k.
-- So the tool premise holds only half-way in this format. A correct plan is accepted, but checking it by hand costs 4–20k tokens. These are single calls with rules Qwen did not write in this conversation, which invites the doubt.
-
-### Round 4, part 2: the old OpenCode harness built up one change at a time (`lean_oc`, 24 Nov)
-The two arms:
-- **plain:** the agentic OpenCode baseline, unchanged.
-- **solver:** the same, plus `board.json` and `moves.json` files, and the agent's own `solve.py` re-run at new levels and surprises, with the output in the next observation.
-
-Settings: Modality with `--stop-after-levels 3`, Chutes, the 15k rule on, a 3-hour wall limit, a $3 round stop. Table from `scripts/lean_stage1_report.py`, which reads OpenRouter's usage and generation records. The Opus session crashed while stopping solver2, so this section was written by the parent session.
-
-| Run | Levels | Moves | Calls | Thinking per call: median / p90 / max | Thinking per move | 15k FAIL | Completion tokens to the level-1 solve | Cost | End |
-|---|---|---|---|---|---|---|---|---|---|
-| plain1 | 2 | 197 | 221 | 31 / 1,637 / 8,811 | 563 | none | 22,175 | $0.81 | wall limit (3 h) |
-| plain2 | 1 | 43 | 58 | 248 / 2,377 / 18,084 | 1,440 | at call 58 | 10,082 | $0.13 | thinking_over_15k |
-| solver1 | 0 | 15 | 21 | 249 / 3,417 / 4,970 | – | none | – | $0.04 | aborted early, rerun as solver1b |
-| solver1b | 1 | 132 | 150 | 63 / 5,098 / 14,842 | 1,607 | none (14,842) | 197,174 | $0.83 | wall limit (3 h) |
-| solver2 | 1 | 181 | 200 | 38 / 2,613 / 8,565 | – | none | 23,369 | $0.84 | stopped by hand 8 min past the wall limit, near the $ stop |
-
-The round cost $2.65 for the runs, plus $0.09 for the plan probe.
-
-**Reading:**
-- **No run reached level 3**, so the level-3/4 starts where the old runs thought most were never tested. The provider's speed is the binding limit: about 200 moves in 3 hours.
-- **The solver addition did not help.** solver1b needed 197k completion tokens to reach level 1, against 10–22k for plain.
-- **The model's "solve.py" was a board printer,** not a search. It printed `ACTION1 None -> None` per move, so re-running it gave the model nothing (see `solver_runs.jsonl`).
-- **The plain old harness is still the best arm here.** It reached 2 levels with a median of 31 thinking tokens per call. One of its two runs also hit the 15k rule.
-- **The outputs are copied** to `adam_project/lean-harness-runs-20261124/stage3/`.
-
-### Arm A': rules optional (24 Nov, Adam's go)
-**Hypothesis:** demanding the game as a rule file triggers the long replies. D1 kept prose notes and thought little at the same moments.
-
-**Change** (general, behind a switch): `--rules optional`, now the default.
-- Notes are the memory. `rules.py` is offered as optional, and no prompt line asks for it.
-- The checker, the planner and the stop at a wrong prediction work only once a loadable `rules.py` with `won()` exists. Until then, the state message shows no rule-file, rule-check or planner section.
-- `--rules required` gives exactly the Stage 1 system prompt (checked text for text, 4 tool variants) and state message.
-- Also new: the 15k cut now counts thinking chunks as well as characters ("How the limit and the cap are enforced", in docs/notes/2026-11-24-lean-harness-evidence.md).
-
-**Runs:** the Stage 1 settings (Modality level 1, 800 moves shown, 60 replies, 90 minutes, effort xhigh, Chutes, no cap, 15k rule on), with `--rules optional`, 3 runs, at most 2 at a time. Hard stop $2.
-
-| Run | Levels | Moves | Replies | Thinking per reply: median / p90 / max | 15k fails | Completion tokens to the solve | Cost | End |
-|---|---|---|---|---|---|---|---|---|
-| A'1 | 0 | 9 | 3 | 8,893 / 19,003 / 21,531 | reply 3 (21,531; chunk cut) | not solved (31,891 in all) | $0.0397 | thinking_over_15k |
-| A'2 | 0 | 17 | 8 | 8,252 / 12,905 / 16,529 | reply 8 (16,529; ended by itself) | not solved (63,147 in all) | $0.0788 | thinking_over_15k |
-| A'3 | 0 | 8 | 5 | 6,430 / 15,805 / 21,714 | reply 5 (21,714; chunk cut) | not solved (39,450 in all) | $0.0491 | thinking_over_15k |
-| D1 (reference, Stage 1) | 1 | 41 | 65 calls | 219 / 2,063 / 3,780 | none | 45,064 | $0.1376 | level_target_reached |
-
-Total for A': **$0.1676**, all from Chutes (`output/lean/stage1b/report.json`). All counts are the server's or OpenRouter's billed `reasoning_tokens`.
-
-**Gate:** pass needed no 15k FAIL in at least 2 of 3 runs and level 1 solved in at least 2 of 3. Got 3 FAILs in 3 and no level: **fail**. So the level-3 run was not started.
-
-**The chunk cut fired twice (A'1, A'3), at 7,111 chunks**, as calibrated. OpenRouter then billed 21,531 and 21,714 thinking tokens. About 18–19k had streamed by the cut (an estimate from 0.38 chunks per token), so roughly 2,800 tokens ran on after it before the cancellation reached Chutes. That saved only about 1,300–1,500 tokens against the 23,000 belt.
-
-**Each FAIL, from its `why.md` and its thinking:**
-- **A'1 (reply 3, at move 9).**
-  - Its notes: "tile 5 is the active tile; each action swaps it with a neighbor"; goal guess "sort board row-major ascending".
-  - It wrote a swap `step()` and a `won()` for the exact sorted board at reply 2. The planner reported "no plan of 19 moves or fewer (the search stopped at 100,000 boards)".
-  - The FAIL reply then planned the whole sort by hand ("use the cursor to push tiles… let me redo the whole thing carefully"), board by board.
-- **A'3 (reply 5, at move 8).**
-  - Its notes: "L1 5x3 15-puzzle, blank=5"; goal guess "sorted rows".
-  - Its `won()` was a sub-goal (top row sorted), and the planner hit the same limit at 19 moves.
-  - The FAIL reply hand-planned the sort, with slips it caught itself ("I keep slipping. Let me just trust the step-by-step… retrace all 16 moves, writing the full board each time").
-- **A'2 (reply 8, at move 17).**
-  - It read the player's number (5/6/7 by floor) as a "value" that rises when it moves west, with walls at odd cells. Its `won()` was "player on (0,0) with value 8 or more", and the planner had found a 5-move plan.
-  - Move 17 (stepping onto grey gave 6, not the predicted 7) was a surprise. The FAIL reply weighed "the value depends on the column" against "on the distance from the corner", and planned sweeps of moves to test them.
-
-**What this says:**
-- **Offering the rule file was enough for Qwen to write one, fast:** at replies 2–4, before it knew the mechanics. Once it had a `won()`, the planner's report ("no plan within the limit") sent it back to planning by hand.
-- **The picture did not prevent the number-puzzle reading:** 2 of 3 A' runs fell into it, against 0 of 3 in Stage 1's arm A. One difference: optional mode dropped Stage 1's sentences "try the actions first" and "add `won()` only when you have evidence for a goal", because they mention rules. Those sentences may have protected arm A from guessing a goal too early.
-- **The hypothesis is still open.** These runs had a rule file. A clean test is a run with no rule file at all, which is what D1 had.
-
-### Stage 1 (24 Nov, Adam's go)
-Modality, level 1 only, 800 moves shown, at most 60 replies and 90 minutes per run, effort xhigh, OpenRouter pinned to Chutes, no fallbacks. The 15k rule was on for every lean run. The runs used my own copy of the game service (ports 3643/8100), at most 2 at a time. Spending was checked after every run (hard stop $5).
-
-| Run | Arm | Levels | Moves | Replies | Thinking per reply: median / p90 / max | 15k fails | Completion tokens to the solve | Cost | End |
-|---|---|---|---|---|---|---|---|---|---|
-| A1 | tools, picture, no cap | 0 | 19 | 9 | 8,573 / 14,392 / 21,626 | reply 9 (21,626) | not solved (80,071 in all) | $0.0999 | thinking_over_15k |
-| A2 | tools, picture, no cap | 0 | 15 | 6 | 5,622 / 18,435 / 22,832 | reply 6 (22,832) | not solved (53,227 in all) | $0.0664 | thinking_over_15k |
-| A3 | tools, picture, no cap | 0 | 10 | 6 | 4,271 / 12,594 / 15,562 | reply 6 (15,562) | not solved (37,111 in all) | $0.0464 | thinking_over_15k |
-| B1 | as A, 4k cap | 0 | 94 | 53 | 4,001 / 4,003 / 4,003 | none | not solved (220,502 in all) | $0.2949 | wall_budget_exhausted (5,408 s) |
-| B2 | as A, 4k cap | 0 | 39 | 19 | 4,001 / 4,003 / 4,003 | none | not solved (83,156 in all) | $0.1106 | agent_idle |
-| C1 | as A, no picture | 0 | 11 | 3 | 9,623 / 20,325 / 23,001 | reply 3 (23,001) | not solved (33,959 in all) | $0.0422 | thinking_over_15k |
-| D1 | old OpenCode baseline | 1 | 41 | 65 calls | 219 / 2,063 / 3,780 | none (no such rule there; no call over 15k) | 45,064 | $0.1376 | level_target_reached |
-
-Notes on the table:
-- All 15k counts are the server's `reasoning_tokens`, not estimates.
-- **The early cut never fired.** The failing replies had 2.3–3.2 characters per token, so none reached the 75,000-character cut: they ran to the 23,000-token belt, or ended by themselves just over 15k. So "do not pay for the rest" was met only by the belt; each FAIL reply cost $0.03–0.04. Across Stage 1, Chutes sent 0.34–0.47 thinking chunks per token. A chunk counter at about 7,100 chunks would never cut below 15k tokens and would cut number-heavy thinking earlier. Not built: it is Adam's call.
-- Under the 4k cap nearly every reply was cut and answered by a thinking-off call: 49 of 53 replies in B1, 18 of 19 in B2. Arm B therefore measured budget forcing on almost every reply, not a cap that rarely bites. No reply went over the cap.
-- Costs come from `calls/`, with OpenRouter's generation record for calls that had no usage.
-- Total: **$0.7980**, all from Chutes. Table and totals: `uv run python scripts/lean_stage1_report.py output/lean/stage1/*/` (also in `output/lean/stage1/report.json`).
-
-**Gate (decision.md):**
-
-| Condition | Required | Got | Verdict |
-|---|---|---|---|
-| Arm A, 15k fails | none in 3 runs | 3 of 3 | fail |
-| Arm A, level 1 solved | in at least 2 of 3 | 0 of 3 | fail |
-| Arm B, level 1 solved | in at least 1 of 2, no reply over the cap | 0 of 2 (the cap held) | fail |
-
-**No-go** (2 or more 15k fails in arm A). As the decision asks, I read the `why.md` files of A1 and A2 before the next run started. I then ran the rest of the set Adam had approved: it stayed far below the budget, and arm B answers whether the cap holds where arm A fails.
-
-**Each 15k FAIL, from its `why.md` and its thinking:**
-- **A2 (reply 6, 22,832 tokens; at move 15).**
-  - *Trigger:* move 15 was its first crate push, which its rules mispredicted. Its rules had no `won()`, so the planner was idle.
-  - *What the thinking did:*
-    - rebuilt a "player stands on tiles that reappear when it leaves" model;
-    - then guessed goals: "push 3 onto 0?", "crush the 1s?", "collect 0?";
-    - re-read the picture;
-    - wrote a rule file with a hand-kept table of the tiles hidden under the player;
-    - checked that file against all 15 moves in its head.
-- **A1 (reply 9, 21,626 tokens; at move 19).**
-  - *Trigger:* move 19 was its first crate push. Its rules returned None for moves 18 and 19. The check showed `won()` True after move 18, a board where the level went on, which refuted its goal guess "player on 0". The planner reached only 5 boards.
-  - *What the thinking did:* worked out which floors can be entered from which, by the player's number (2→{2,4}, 4→{1}, 1→{0,1}), which is the start of Modality's hidden floor-colour rule. It then designed how to carry "the floor under the player" through a board-only `step()`, and guessed goals.
-- **A3 (reply 6, 15,562 tokens; at move 10).**
-  - *Trigger:* move 10 was the first surprise. Stepping off the grey tile undid its rule "the player collected the 4 and became 6": the 4 came back and the player was 5 again. No `won()` yet.
-  - *What the thinking did* (corrected): it had the answer at 16% of the reply ("So the robot is a 5 that shows 6 when standing on a 4-cell"). The other 84% went on goal guessing and on designing a batch around the stop at a wrong prediction ("If it's wrong, the harness stops at the first mispredict, wasting the batch"), not on hidden state in `step()` (code was 9%). At 15,562 tokens it is an ordinary long lean reply, not a runaway.
-- **C1, no picture (reply 3, 23,001 tokens; at move 11).**
-  - *Trigger* (corrected): undo (ACTION7) took the first quarter and was solved ("Yes! A7 = undo"). The long part came from the planner limit in the prompt ("until it has seen 100,000 boards or 10 seconds") and a goal with no evidence: it decided a sorted board would be out of the planner's reach. It had only walked on black, so nothing had contradicted the swap reading. No rule file yet.
-  - *What the thinking did:* without the picture, Qwen read the board as a sliding number puzzle ("swapping the hole with a neighbor", a row-sorted goal, parity), the same reading as the smoke run. It then planned a full sort by hand, board by board (45% of the reply), catching its own errors ("trace error… I wrote the wrong old value").
-
-The common thread (corrected after `fail-readings.md`):
-- The FAIL reply is the top of a ramp. The reply before it already thought 5–14k tokens, and five of the seven runs (A1, A2, A3, A'2, A'3) had thought 2.5–3.3 times as much as D1 at the same move count before the FAIL. C1 and A'1 were at 1.3 times: there the FAIL reply itself is the excess.
-- The ramp starts at the reply that first writes `rules.py`, in all six runs that wrote one.
-- A1, A2 and A'2 answer a surprise with the rule, the goal, the code and the next batch at once. A1 and A2 reach "let me just act" only at 61–70% of the reply, around token 14–15k.
-- The planner made the sorted-goal pattern worse: on a guessed goal, "no plan within the limit" read as "close, finish it yourself" (C1, A'1, A'3).
-
-**The capped runs:**
-- **B1:**
-  - decided white floor (1) is a wall, so it never stepped from grey onto white;
-  - read undo as a hidden "facing";
-  - its rule file returned a list of boards for ACTION7, which errored in the harness;
-  - still blocked after 94 moves.
-- **B2:**
-  - learned that number 7 hides what the player stands on ("the robot's true ground is hidden state") and learned the push;
-  - guessed a wrong goal ("push 3 off the board");
-  - its rule file then raised an error on every action, and it played nothing for its last 6 replies (idle).
-
-**The old baseline (D1):**
-- OpenCode on Chutes, today, same limits: one move per call, thinking per call median 219 and max 3,780.
-- `reasoning_tokens` was present on all 65 calls.
-- Level 1 solved at move 41, with 45,064 completion tokens to the solve (of 45k+ in all; the run then wrote its report).
-- It is the first same-provider reference that solved anything (the 4 Nov run solved nothing in 327 moves).
-- At the moments where the lean runs failed it thought little:
-
-| D1 move | Event | Thinking of the next 3 calls |
-|---|---|---|
-| 15 | first step onto grey (6) | 219, 568, 424 (shell calls reading the picture), then 2,138 in the call that thought about the event |
-| 17 | onto grey again | 2,410, 2,193, 938 |
-| 34 | first crate push | 3,780, 311, 24 |
-| 41 | the winning push | 365, 757, 26 |
-
-- Its folder holds notes, `world_model.md` and a picture: no script, no rule file. The notes state the floor rule in prose: "House displays 5/6/7 = house+underlying tile"; it "may only move to a cell whose phase differs by <=1".
-
-**Commands** (run from this worktree; the launcher reads `OPENROUTER_API_KEY` from the environment or `.env`):
-
-```powershell
-$common = "--framework lean --harness lean --model openrouter/qwen/qwen3.8-27b --provider chutes --effort xhigh --game-id ps_modality-v1 --backend-url http://127.0.0.1:8100 --max-steps 800 --stop-after-levels 1 --max-replies 60 --max-wall-seconds 5400"
-# A1, A2, A3
-uv run python -m harnesses.launch $common --output-dir output/lean/stage1/A1
-# B1, B2
-uv run python -m harnesses.launch $common --thinking-cap 4k --output-dir output/lean/stage1/B1
-# C1
-uv run python -m harnesses.launch $common --no-picture --output-dir output/lean/stage1/C1
-# D1: the old OpenCode baseline
-uv run python -m harnesses.launch --framework baseline --driver agent --harness opencode --model openrouter/qwen/qwen3.8-27b --provider chutes --effort xhigh --game-id ps_modality-v1 --backend-url http://127.0.0.1:8100 --max-steps 800 --stop-after-levels 1 --max-wall-seconds 5400 --output-dir output/lean/stage1/D1
-```
-
 ### Older evidence (moved 25 Nov)
-The lean harness's design, the council's work order (round 2), the Step 0 probe, the correct Modality rules (test data), how the 15k limit and the cap are enforced, the tool switches, records, tests, the round 1 smoke run, known risks and the changes outside the new folders are in `docs/notes/2026-11-24-lean-harness-evidence.md`.
+Round 4 (plan probe, `lean_oc`), Arm A' and Stage 1 (moved again on 25 Nov, for Hybrid2), the lean harness's design, the council's work order (round 2), the Step 0 probe, the correct Modality rules (test data), how the 15k limit and the cap are enforced, the tool switches, records, tests, the round 1 smoke run, known risks and the changes outside the new folders are in `docs/notes/2026-11-24-lean-harness-evidence.md`.
 
 ## Next
 **Hybrid, suggested next steps (each Adam's call):**
