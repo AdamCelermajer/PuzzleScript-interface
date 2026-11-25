@@ -77,7 +77,7 @@ def goal_prompt(model: Model, board: list[list[int]], level: int, levels: int, m
     parts += ["", "Conditions the program can check (none of them has been true yet on a board where the level went on):"]
     parts += [f"{LETTERS[i]}: {text}" for i, text in enumerate(options)]
     parts += ["", "Question: which of these conditions most likely ends this level? Judge from the picture what "
-              "the objects are. Pick 1 to 3 letters, most likely first. Answer with JSON only:", '{"pick": ["B", "A"]}']
+              "the objects are. Pick 1 to 3 letters, most likely first. Answer with JSON only:", '{"pick": [letters]}']
     return "\n".join(parts)
 
 
@@ -86,7 +86,8 @@ def goal_text(goal: goal_language.Goal) -> str:
     things = " or ".join(map(str, goal.things))
     places = " or ".join(map(str, goal.places))
     return {"all_on": f"every {things} stands on a {places}", "all_covered": f"every {places} has a {things} on it",
-            "some_on": f"a {things} stands on a {places}", "none_left": f"no {things} is left on the board"}[goal.kind]
+            "some_on": f"a {things} stands on a {places}", "none_left": f"no {things} is left on the board",
+            "exact": f"every {things} stands on a {places} and every {places} has a {things} on it"}[goal.kind]
 
 
 def parse_pick(text: str, n: int) -> tuple[list[int], str]:
@@ -111,7 +112,7 @@ def same_prompt(model: Model, board: list[list[int]], level: int, levels: int) -
               "border that depends on its neighbours.",
               "Question: which tile numbers on this board show the same object? Give groups of 2 or more tile "
               "numbers (at most 4 groups); an empty list if none. Answer with JSON only:",
-              '{"same": [[3, 9], [4, 8, 10]]}']
+              '{"same": [[tile numbers], [tile numbers]]}']
     return "\n".join(parts)
 
 
@@ -155,11 +156,3 @@ def json_object(text: str) -> Any:
         except ValueError:
             continue
     return None
-
-
-def parse_goals(text: str) -> tuple[list[goal_language.Goal], str]:
-    data = json_object(text)
-    if not isinstance(data, dict) or not isinstance(data.get("goals"), list):
-        return [], "no JSON object with a goals list"
-    out = [goal for goal in (goal_language.parse(item) for item in data["goals"][:3]) if goal is not None]
-    return out, "" if out else "no goal fits the schema"

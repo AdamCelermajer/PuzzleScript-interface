@@ -7,6 +7,8 @@ A goal names tile numbers, as the board shows them; the world model maps them to
 - ``all_covered``: every place has a thing on it; there is at least one place.
 - ``some_on``: at least one thing stands on a place.
 - ``none_left``: no thing remains (a thing that never moved counts by its tile number).
+- ``exact``: ``all_on`` and ``all_covered`` at once (as many things on places as places; PuzzleScript
+  games often state both).
 
 A goal is refuted when it holds on a board where the level went on (every recorded board after a move
 that did not end the level, and every level's first board). Nothing here knows any game.
@@ -16,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-KINDS = ("all_on", "all_covered", "some_on", "none_left")
+KINDS = ("all_on", "all_covered", "some_on", "none_left", "exact")
 
 
 @dataclass
@@ -26,7 +28,7 @@ class Goal:
     places: tuple[int, ...] = ()
     source: str = "qwen"          # qwen | fallback | test
     call: int | None = None       # the Qwen call that proposed it
-    status: str = "open"          # open | refuted | no_plan | confirmed
+    status: str = "open"          # open | refuted | confirmed
     why: str = ""
     levels: list[int] = field(default_factory=list)  # levels it completed
     picked_by: list = field(default_factory=list)     # Qwen calls that picked it
@@ -35,7 +37,8 @@ class Goal:
         things = "/".join(map(str, self.things))
         places = "/".join(map(str, self.places))
         return {"all_on": f"every {things} on {places}", "all_covered": f"every {places} covered by {things}",
-                "some_on": f"some {things} on {places}", "none_left": f"no {things} left"}[self.kind]
+                "some_on": f"some {things} on {places}", "none_left": f"no {things} left",
+                "exact": f"every {things} on {places} and every {places} covered"}[self.kind]
 
     def as_json(self) -> dict:
         return {"type": self.kind, "things": list(self.things), "places": list(self.places), "source": self.source,
@@ -104,6 +107,11 @@ class Checker:
             return bool(spots) and all(cell[0] is not None and cell[0] in movers for cell in spots)
         if goal.kind == "some_on":
             return any(is_thing(cell) and cell[1] in places for cell in state)
+        if goal.kind == "exact":
+            things = [cell for cell in state if is_thing(cell)]
+            spots = [cell for cell in state if cell[1] in places]
+            return (bool(things) and all(cell[1] in places for cell in things)
+                    and all(cell[0] is not None and cell[0] in movers for cell in spots))
         return False
 
     def distance(self, goal: Goal, state: tuple, width: int) -> int:
@@ -123,6 +131,9 @@ class Checker:
         def nearest(cell, others) -> int:
             return min((abs(cell[0] - o[0]) + abs(cell[1] - o[1]) for o in others), default=0)
 
+        if goal.kind == "exact":
+            return (sum(nearest(cell, [c for c, _ in spots]) for cell, on in things if not on)
+                    + sum(nearest(cell, [c for c, _ in things]) for cell, covered in spots if not covered))
         if goal.kind == "all_on":
             return sum(nearest(cell, [c for c, _ in spots]) for cell, on in things if not on)
         if goal.kind == "all_covered":
@@ -159,64 +170,34 @@ class Checker:
         return ""
 
 
-def fallback(model, state: tuple, refuted: set[str]) -> list[Goal]:
-    """Goals made by code when Qwen gives none: for each mover kind and each rare floor on the board,
-    "every mover on it" and "it covered by movers"; for the agent, "the agent on it"."""
-    from collections import Counter
-
-    from frameworks.hybrid2.model import AGENT
-
-    floors = Counter(g for _, g in state if g in model.floors)
-    rare = [g for g, n in sorted(floors.items(), key=lambda kv: (kv[1], str(kv[0]))) if n <= 4]
-    kinds: dict[str, list[int]] = {}
-    for tile, mover in model.mover_of.items():
-        kinds.setdefault(mover, []).append(tile)
-    present = {m for m, _ in state if m is not None}
-    out: list[Goal] = []
-    for mover in sorted(present - {AGENT}):
-        for floor in rare:
-            out.append(Goal("all_on", tuple(sorted(kinds[mover])), (floor,), source="fallback"))
-            out.append(Goal("all_covered", tuple(sorted(kinds[mover])), (floor,), source="fallback"))
-    if AGENT in present:
-        for floor in rare:
-            out.append(Goal("some_on", tuple(sorted(kinds[AGENT])), (floor,), source="fallback"))
-    checker = Checker(model)
-    return [g for g in out if g.text() not in refuted and not checker.refuted(g)]
-
-
 def candidates(model, state: tuple, known: set[str], limit: int = 24) -> list[Goal]:
-    """Every goal of the language code can make for this board, in code's order, not yet known and not
-    ruled out by the recorded boards: first ``fallback``'s (movers onto rare floors, the agent onto a rare
-    floor), then the agent onto any other floor seen fewer than 5 times, then "no X left" for each mover
-    kind and each rare floor. At most ``limit``."""
+    """Code's goals for this board, in code's order, without the ``known`` ones and the ones the recorded
+    boards rule out. A *rare* tile is a floor tile on the board at most 4 times (rarest first). In order:
+    for each kind of thing on the board and each rare tile, every thing on it / it covered / both; the
+    player on a rare tile; no thing of a kind left; no rare tile left. At most ``limit``."""
     from collections import Counter
 
     from frameworks.hybrid2.model import AGENT
 
-    out = [g for g in fallback(model, state, known)]
-    texts = {g.text() for g in out} | set(known)
-    floors = Counter(g for _, g in state if g is not None and g != "?")
+    counts = Counter(g for _, g in state if isinstance(g, int))
+    rare = [g for g, n in sorted(counts.items(), key=lambda kv: (kv[1], kv[0])) if n <= 4]
     kinds: dict[str, list[int]] = {}
     for tile, mover in model.mover_of.items():
         kinds.setdefault(mover, []).append(tile)
-    present = {m for m, _ in state if m is not None}
-    extra: list[Goal] = []
-    if AGENT in present:
-        for floor, n in sorted(floors.items(), key=lambda kv: (kv[1], str(kv[0]))):
-            if n < 5 and isinstance(floor, int):
-                extra.append(Goal("some_on", tuple(sorted(kinds[AGENT])), (floor,), source="code"))
-    for mover in sorted(present - {AGENT}):
-        extra.append(Goal("none_left", tuple(sorted(kinds[mover])), (), source="code"))
-    for floor, n in sorted(floors.items(), key=lambda kv: (kv[1], str(kv[0]))):
-        if n <= 4 and isinstance(floor, int):
-            extra.append(Goal("none_left", (floor,), (), source="code"))
+    present = sorted({m for m, _ in state if m is not None} - {AGENT})
+    goals = [Goal(kind, tuple(sorted(kinds[m])), (g,), source="code")
+             for m in present for g in rare for kind in ("all_on", "all_covered", "exact")]
+    if AGENT in kinds and any(m == AGENT for m, _ in state):
+        goals += [Goal("some_on", tuple(sorted(kinds[AGENT])), (g,), source="code") for g in rare]
+    goals += [Goal("none_left", tuple(sorted(kinds[m])), (), source="code") for m in present]
+    goals += [Goal("none_left", (g,), (), source="code") for g in rare]
     checker = Checker(model)
-    for goal in extra:
+    out, texts = [], set(known)
+    for goal in goals:
         if goal.text() in texts or not checker.applies(goal, state) or checker.refuted(goal):
             continue
         texts.add(goal.text())
         out.append(goal)
-    for goal in out:
-        if goal.source == "fallback":
-            goal.source = "code"
-    return out[:limit]
+        if len(out) >= limit:
+            break
+    return out

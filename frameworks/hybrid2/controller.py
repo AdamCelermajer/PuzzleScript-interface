@@ -37,7 +37,8 @@ STUCK_LIMIT = 30          # loop turns in a row without a move before the run en
 WANDER_AFTER = 3          # loop turns in a row without a move before the controller wanders
 RETRY_BOARDS = 8          # boards on which an action with no known direction is tried again
 PLAN_GOALS = 6            # goals planned for at most in one turn (a goal with no plan on the same model is skipped)
-PLAN_TURN_SECONDS = 15    # planning time per turn before the controller explores instead
+PLAN_TURN_SECONDS = 8     # planning time per turn before the controller explores instead
+REPLAN_EVERY = 10         # moves before a goal with no plan is searched again (and only on a changed model)
 SAME_CALLS = 3            # same-object questions at most in a run (one per level)
 SAME_AFTER = 12           # moves on a level before the same-object question
 SAME_MODEL = "no plan on the same model before"
@@ -45,13 +46,11 @@ SAME_MODEL = "no plan on the same model before"
 
 class Controller:
     def __init__(self, server, session, workspace: Path, output: Path, *, max_calls: int = 40,
-                 max_cost: float = 0.7, goal_calls_per_level: int = 3, surprise_calls: int = 4,
-                 surprise_every: int = 30, plan_states: int = 200_000, plan_seconds: float = 20.0,
+                 max_cost: float = 0.7, plan_states: int = 200_000, plan_seconds: float = 10.0,
                  picture: bool = True, use_qwen: bool = True, use_goals: bool = True, seed: int = 0) -> None:
         self.server, self.session = server, session
         self.workspace, self.output = workspace, output
         self.max_calls, self.max_cost = max_calls, max_cost
-        self.goal_calls_per_level, self.surprise_calls, self.surprise_every = goal_calls_per_level, surprise_calls, surprise_every
         self.plan_states, self.plan_seconds = plan_states, plan_seconds
         self.picture, self.use_qwen, self.use_goals = picture, use_qwen and use_goals, use_goals
         self.rng = random.Random(seed)
@@ -70,14 +69,9 @@ class Controller:
         self.model = Model.fit([])
         self.goals: list[goal_language.Goal] = []
         self.same_tiles: list[list[int]] = []
-        self.extra_rules: list[dict] = []
-        self.shown_unexplained: set[int] = set()
         self.calls = 0
         self.cost = 0.0
         self.goal_calls: dict[int, int] = {}
-        self.surprises_asked = 0
-        self.last_surprise_move = -10_000
-        self.no_plan: dict[int, set[str]] = {}       # level -> goals with no plan there
         self.surprised: dict[tuple, int] = {}        # (state, action) -> surprises
         self.avoid: set = set()
         self.reset_tried: set = set()                # (level, board) where a RESET was played for lack of a plan
@@ -128,13 +122,13 @@ class Controller:
 
     # -- the model --------------------------------------------------------------------------
     def refit(self) -> None:
-        self.model = Model.fit(self.moves, self.extra_rules, self.same_tiles)
+        self.model = Model.fit(self.moves, self.same_tiles)
         checker = goal_language.Checker(self.model)
         sig = self.signature() if self.goals else None
         since = self.refuted_upto if sig == self.refuted_sig else 0   # all boards again once the model changed
         self.refuted_sig, self.refuted_upto = sig, len(self.moves)
         for goal in self.goals:
-            if goal.status in ("open", "no_plan"):
+            if goal.status == "open":
                 why = checker.refuted(goal, since)
                 if why:
                     goal.status, goal.why = "refuted", why
@@ -251,7 +245,7 @@ class Controller:
         base = self.model
         base_explained, base_right = self.explained(base), consistency(base)
         for group in groups:
-            trial = Model.fit(self.moves, self.extra_rules, self.same_tiles + [group])
+            trial = Model.fit(self.moves, self.same_tiles + [group])
             explained, right = self.explained(trial), consistency(trial)
             keep = base_explained <= explained and (len(explained) > len(base_explained) or right > base_right)
             verdicts.append({"group": group, "kept": keep, "explained": [len(base_explained), len(explained)],
@@ -348,14 +342,14 @@ class Controller:
         if predicted is None:
             return []
         checker = goal_language.Checker(self.model)
-        return [g for g in self.goals if g.status in ("open", "no_plan") and checker.holds(g, predicted)]
+        return [g for g in self.goals if g.status == "open" and checker.holds(g, predicted)]
 
     def signature(self) -> tuple:
         """What a search on the model depends on besides the start state."""
         m = self.model
         rules = tuple(sorted(str((r["when"], r["then"], r.get("conflict"))) for r in m.rules()))
         return (rules, len(m.tried), frozenset(m.agent_ids), tuple(sorted(m.directions.items())),
-                frozenset(m.floors), tuple(sorted(m.mover_of.items())), len(m.extra_rules), tuple(sorted(m.view.items())),
+                frozenset(m.floors), tuple(sorted(m.mover_of.items())), tuple(sorted(m.view.items())),
                 frozenset(m.ambiguous))
 
     def explore(self, state: tuple, shape: Shape) -> planner.Plan:
@@ -371,16 +365,17 @@ class Controller:
             self.dead |= plan.reached
         return plan
 
-    def plan_for(self, goal: goal_language.Goal, state: tuple, shape: Shape) -> planner.Plan:
+    def plan_for(self, goal: goal_language.Goal, state: tuple, shape: Shape, tag: str = "") -> planner.Plan:
         """A plan to the goal; a goal with no plan is not searched again on this level until the model
-        has learned something (its signature changed)."""
-        failed = (goal.text(), self.level)
+        has learned something (its signature changed) and REPLAN_EVERY moves have passed."""
+        failed = (goal.text(), self.level, tag)
         sig = self.signature()
-        if self.failed_plans.get(failed) == sig:
+        before = self.failed_plans.get(failed)
+        if before is not None and (before[0] == sig or len(self.server.actions) - before[1] < REPLAN_EVERY):
             return planner.Plan(False, limit=SAME_MODEL)
         plan = self._plan_for(goal, state, shape)
         if not plan.found:
-            self.failed_plans[failed] = sig
+            self.failed_plans[failed] = (sig, len(self.server.actions))
         return plan
 
     def _plan_for(self, goal: goal_language.Goal, state: tuple, shape: Shape) -> planner.Plan:
@@ -476,8 +471,19 @@ class Controller:
             else:
                 self.more_goals(state)
             started = time.monotonic()
+            start = self.level_start()
+            here = (self.level, key(self.board))
             for candidate in self.goal_order(state)[:PLAN_GOALS]:
                 plan = self.plan_for(candidate, state, shape)
+                if not plan.found and start is not None and start[0] != state and here not in self.reset_tried:
+                    # no way from here (things made or stuck since): is there one from the level's first board?
+                    again = self.plan_for(candidate, start[0], start[1], tag="start")
+                    if again.found and again.actions:
+                        self.reset_tried.add(here)
+                        self.note("reset", why=f"a plan for {candidate.text()} from the level's first board "
+                                               f"({len(again.actions)} moves), none from here")
+                        self.play("RESET", "reset")
+                        return
                 if plan.limit != SAME_MODEL:
                     self.note("plan", goal=candidate.text(), found=plan.found, length=len(plan.actions), how=plan.note,
                               explored=plan.explored, limit=plan.limit or None, seconds=round(plan.seconds, 2))

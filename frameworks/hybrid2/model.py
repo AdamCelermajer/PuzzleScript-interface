@@ -260,7 +260,6 @@ class Model:
         self.general: Leaf | Node | None = None      # the tree split by information gain
         self.relevant: set[int] = set()              # features the specific tree splits on
         self.tried: set[tuple] = set()               # novelty keys of the windows met
-        self.extra_rules: list[dict] = []            # rules from outside (Qwen), tested; they come first
         self.states: dict[int, tuple] = {}           # move index -> abstract state before it
         self.after_states: dict[int, tuple] = {}     # move index -> abstract state after it (not after a level end)
         self.shapes: dict[int, Shape] = {}
@@ -274,12 +273,11 @@ class Model:
 
     # -- fitting ---------------------------------------------------------------------------
     @classmethod
-    def fit(cls, moves: list[Move], extra_rules: list[dict] | None = None,
+    def fit(cls, moves: list[Move],
             same_tiles: list[list[int]] | None = None, split: str = "near") -> "Model":
         started = time.monotonic()
         model = cls()
         model.moves = list(moves)
-        model.extra_rules = list(extra_rules or [])
         model._agent_and_directions()
         model._animation(same_tiles or [])
         model._layers()
@@ -880,9 +878,6 @@ class Model:
         return answer
 
     def _predict(self, feats: tuple) -> tuple[tuple, str]:
-        for rule in self.extra_rules:
-            if all(feats[FEATURES.index(name)] == value for name, value in rule["when"].items()):
-                return rule["effect"], "rule"
         node = self.tree
         if node is None:
             return BLOCKED, "guess"
@@ -1000,8 +995,7 @@ class Model:
 
     def rules(self) -> list[dict]:
         """The tree's leaves as rules in the rule language (JSON-ready)."""
-        out = [{"when": dict(rule["when"]), "then": effect_json(rule["effect"]), "source": rule.get("source", "outside")}
-               for rule in self.extra_rules]
+        out = []
         for path, leaf in self._leaves(self.tree, []):
             out.append({"when": {name: value for name, value in path}, "then": effect_json(leaf.label),
                         "seen": sum(leaf.counts.values()), **({"conflict": True} if leaf.conflict else {})})

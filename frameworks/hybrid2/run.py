@@ -49,7 +49,7 @@ def play(env, output: Path, *, model: str, effort: str, provider: str, max_steps
          thinking_cap: str = "unlimited", cap_method: str = "auto", thinking_fail_limit: int = FAIL_LIMIT,
          start_level: int = 1, stop_after_levels: int = 0, temperature: float | None = None,
          harness: str = "hybrid", max_calls: int = 40, max_cost: float = 0.7, picture: bool = True,
-         use_qwen: bool = True, plan_states: int = 200_000, plan_seconds: float = 20.0, use_goals: bool = True,
+         use_qwen: bool = True, plan_states: int = 200_000, plan_seconds: float = 10.0, use_goals: bool = True,
          seed: int = 0) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     workspace = Path(tempfile.mkdtemp(prefix="hybrid-player-"))
@@ -86,8 +86,7 @@ def play(env, output: Path, *, model: str, effort: str, provider: str, max_steps
                                                            "rules": controller.model.rules(),
                                                            "unexplained": controller.model.unexplained(),
                                                            "conflicts": controller.model.conflicts(),
-                                                           "same_tiles": controller.same_tiles,
-                                                           "extra_rules": [{**r, "effect": list(map(list, r["effect"]))} for r in controller.extra_rules]},
+                                                           "same_tiles": controller.same_tiles},
                                                           indent=1, default=str), encoding="utf-8")
             (output / "goals.json").write_text(json.dumps([g.as_json() for g in controller.goals], indent=1), encoding="utf-8")
         server.snapshots.final()
@@ -105,8 +104,7 @@ def play(env, output: Path, *, model: str, effort: str, provider: str, max_steps
               "moves_by_kind": controller.counts if controller else {}, "moves_per_level": controller.level_moves if controller else {},
               "goals": [g.as_json() for g in controller.goals] if controller else [],
               "unexplained_moves": len(controller.model.unexplained()) if controller else None,
-              "same_tiles": controller.same_tiles if controller else [],
-              "extra_rules": len(controller.extra_rules) if controller else 0}
+              "same_tiles": controller.same_tiles if controller else []}
     result = {"status": "error" if error else "completed", "reason": reason, "error": error or None,
               "solved": server.solved, "actions": server.actions, "action_count": len(server.actions),
               "agent_turns": controller.calls if controller else 0,
@@ -147,7 +145,7 @@ def main(argv: list[str] | None = None) -> None:
                         help="no goals and no Qwen: exploration alone (the blind-exploration control)")
     parser.add_argument("--seed", type=int, default=0, help="seed of the controller's random choices")
     parser.add_argument("--plan-states", type=int, default=200_000)
-    parser.add_argument("--plan-seconds", type=float, default=20)
+    parser.add_argument("--plan-seconds", type=float, default=10)
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.harness != "hybrid":

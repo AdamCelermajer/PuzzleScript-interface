@@ -93,7 +93,7 @@ HYBRID2 = Framework(
         Option("explore_only", "bool", False, "no goals and no Qwen: exploration alone (the blind-exploration control)"),
         Option("seed", "int", 0, "seed of the controller's random choices", minimum=0, maximum=1_000_000),
         Option("plan_states", "int", 200_000, "planner: states searched at most", minimum=100, maximum=5_000_000),
-        Option("plan_seconds", "int", 20, "planner: seconds at most per search", minimum=1, maximum=600),
+        Option("plan_seconds", "int", 10, "planner: seconds at most per goal (rule-backed steps first, then guesses)", minimum=1, maximum=600),
         Option("temperature", "str", "", "sampling temperature (empty: Qwen's recommended 1.0 with thinking)"),
         Option("stop_after_levels", "int", 0, "end the game once this many levels are completed (0 = play on)",
                minimum=0, maximum=100),
