@@ -31,7 +31,8 @@ from frameworks.hybrid2.model import Model, Move, Shape, agent_index, changed, k
 from game.grid import last_grid
 
 STUCK_LIMIT = 30          # loop turns in a row without a move before the run ends
-GOAL_CALLS = 2            # goal questions at most per level (each when code's candidate list has grown)
+GOAL_CALLS = 2            # goal questions at most per level (each when the list holds candidates Qwen has not seen)
+GOAL_AFTER = 20           # moves before the first goal question in the run's first level
 RETRY_BOARDS = 8          # boards on which an action with no known direction is tried again
 PLAN_GOALS = 6            # goals planned for at most in one turn (a goal with no plan on the same model is skipped)
 PLAN_TURN_STATES = 150_000  # states searched for goals in one turn before the controller explores instead
@@ -58,6 +59,8 @@ class Controller:
         self.dead: set = set()                        # states from which no new window is reachable
         self.failed_plans: dict[tuple, tuple] = {}    # (goal, level) -> model signature when no plan was found
         self.level_order: dict[int, list[str]] = {}   # level -> goal texts in the order to try them
+        self.shown: dict[int, set[str]] = {}          # level -> goal texts Qwen was shown
+        self.first_level = int(server.frame.levels_completed)
         self.candidates_sig: tuple | None = None
         self.same_asked: set[int] = set()             # levels where the same-object question was asked
         self.refuted_upto = 0                         # moves already checked against the open goals
@@ -192,36 +195,39 @@ class Controller:
 
     def update_goals(self, state: tuple) -> None:
         """Code's candidates for this board, made again whenever the model has changed; new ones go after
-        the level's order. When Qwen is on and new candidates came, it picks from the level's list (at most
-        GOAL_CALLS a level): its picks go first, every other candidate keeps code's order after them."""
+        the level's order. When Qwen is on and the list holds candidates it has not seen, it picks from the
+        level's list (at most GOAL_CALLS a level; in the run's first level only after GOAL_AFTER moves, so
+        the basic moves and rules are known): its picks go first, every other candidate keeps code's order."""
         level = self.level
         sig = (level, self.signature())
-        if self.candidates_sig == sig:
-            return
-        self.candidates_sig = sig
-        fresh = goal_language.candidates(self.model, state, {g.text() for g in self.goals})
-        self.goals += fresh
-        order = self.level_order.setdefault(level, [])
+        if self.candidates_sig != sig:
+            self.candidates_sig = sig
+            self.goals += goal_language.candidates(self.model, state, {g.text() for g in self.goals})
+            order = self.level_order.setdefault(level, [])
+            new = [g.text() for g in self.goal_order(state) if g.text() not in order]
+            if new:
+                order += new
+                self.note("goal_order", order=order, new=new)
         here = self.goal_order(state)[:len(qwen.LETTERS)]
-        new = [g.text() for g in here if g.text() not in order]
-        if not new:
+        shown = self.shown.setdefault(level, set())
+        ready = level > self.first_level or len(self.server.actions) >= GOAL_AFTER
+        if (not ready or all(g.text() in shown for g in here) or not self.budget_left()
+                or self.goal_calls.get(level, 0) >= GOAL_CALLS or self.server.out_of_time):
             return
-        order += new
-        picked: list[str] = []
-        why = ""
-        if self.budget_left() and self.goal_calls.get(level, 0) < GOAL_CALLS and not self.server.out_of_time:
-            self.goal_calls[level] = self.goal_calls.get(level, 0) + 1
-            frame = self.server.frame
-            prompt = qwen.goal_prompt(self.model, self.board, level + 1, frame.win_levels, len(self.server.actions),
-                                      [qwen.goal_text(g) for g in self.goals if g.status == "confirmed"],
-                                      [qwen.goal_text(g) for g in here])
-            text, record = self.ask("goal", prompt)
-            picks, why = qwen.parse_pick(text, len(here)) if text else ([], record.get("dropped") or "empty answer")
-            for index in picks:
-                here[index].picked_by.append(record.get("reply"))
-                picked.append(here[index].text())
-            self.level_order[level] = picked + [t for t in order if t not in picked]
-        self.note("goal_order", order=self.level_order[level], new=new, qwen_picks=picked, problem=why or None)
+        self.goal_calls[level] = self.goal_calls.get(level, 0) + 1
+        shown |= {g.text() for g in here}
+        frame = self.server.frame
+        prompt = qwen.goal_prompt(self.model, self.board, level + 1, frame.win_levels, len(self.server.actions),
+                                  [qwen.goal_text(g) for g in self.goals if g.status == "confirmed"],
+                                  [qwen.goal_text(g) for g in here])
+        text, record = self.ask("goal", prompt)
+        picks, why = qwen.parse_pick(text, len(here)) if text else ([], record.get("dropped") or "empty answer")
+        picked = [here[index].text() for index in picks]
+        for index in picks:
+            here[index].picked_by.append(record.get("reply"))
+        order = self.level_order.setdefault(level, [])
+        self.level_order[level] = picked + [t for t in order if t not in picked]
+        self.note("goal_pick", order=self.level_order[level], qwen_picks=picked, problem=why or None)
 
     # -- perception: tiles that show the same object ---------------------------------------------
     def explained(self, model: Model) -> set[int]:
