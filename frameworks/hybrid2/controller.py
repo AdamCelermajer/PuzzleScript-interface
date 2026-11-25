@@ -1,15 +1,14 @@
-"""The hybrid2 loop: a deterministic controller plays and learns; Qwen answers two narrow questions.
+"""The hybrid2 loop: a deterministic controller plays and learns; Qwen answers one narrow question.
 
 Each turn the controller refits the world model on every recorded move (model.py), then:
 
 1. retries each action with no known direction on a board it was not tried on (the first tries too);
-2. tests an action that could be an undo (a perpendicular step, then the action);
-3. plans for the level's goals in order (goals.candidates; Qwen's picks first when Qwen is on): best-first
+2. plans for the level's goals in order (goals.candidates; Qwen's picks first when Qwen is on): best-first
    on the model, rule-backed steps first, then guesses at a higher cost (planner.py); plays the plan
    and stops at the first board the model did not predict; a plan that ends without the level ending
    refutes the goal;
-4. walks to the nearest window of the model never tried (exploration);
-5. else wanders the game's own board graph (least-tried action, RESET out of dead ends).
+3. walks to the nearest window of the model never tried (exploration);
+4. else wanders the game's own board graph (least-tried action, RESET out of dead ends).
 
 Every search stops at a number of states, never on a clock, so a run without Qwen is the same run
 every time. Every Qwen reply is one line of replies.jsonl; a reply over the 15k thinking limit is a
@@ -27,7 +26,7 @@ from typing import Any
 from frameworks.baseline.prompt import available
 from frameworks.hybrid2 import goals as goal_language
 from frameworks.hybrid2 import planner, qwen
-from frameworks.hybrid2.model import Model, Move, Shape, agent_index, key
+from frameworks.hybrid2.model import Model, Move, Shape, key
 from game.grid import last_grid
 
 STUCK_LIMIT = 30          # loop turns in a row without a move before the run ends
@@ -37,8 +36,6 @@ RETRY_BOARDS = 8          # boards on which an action with no known direction is
 PLAN_GOALS = 6            # goal searches at most in one turn (a goal with no plan on the same model is passed over)
 PLAN_TURN_STATES = 150_000  # states searched for goals in one turn before the controller explores instead
 REPLAN_EVERY = 10         # moves before a goal with no plan is searched again (and only on a changed model)
-SAME_CALLS = 3            # same-object questions at most in a run (one per level)
-SAME_AFTER = 12           # moves on a level before the same-object question
 SAME_MODEL = "no plan on the same model before"
 
 
@@ -64,20 +61,17 @@ class Controller:
         self.avoid_sig: tuple | None = None           # model signature ``avoid`` belongs to
         self.first_level = int(server.frame.levels_completed)
         self.candidates_sig: tuple | None = None
-        self.same_asked: set[int] = set()             # levels where the same-object question was asked
         self.refuted_upto = 0                         # moves already checked against the open goals
         self.refuted_sig: tuple | None = None
         self.moves: list[Move] = []
         self.model = Model.fit([])
         self.goals: list[goal_language.Goal] = []
-        self.same_tiles: list[list[int]] = []
         self.calls = 0
         self.cost = 0.0
         self.goal_calls: dict[int, int] = {}
         self.surprised: dict[tuple, int] = {}        # (state, action) -> surprises
         self.avoid: set = set()
-        self.counts = {"retry": 0, "test": 0, "plan": 0, "explore": 0, "wander": 0, "reset": 0, "surprises": 0}
-        self.tests: dict[str, int] = {}              # action -> undo-or-move tests played
+        self.counts = {"retry": 0, "plan": 0, "explore": 0, "wander": 0, "reset": 0, "surprises": 0}
         self.level_moves: dict[int, int] = {}
         self.log = output / "hybrid_log.jsonl"
         self.replies_log = output / "replies.jsonl"
@@ -96,8 +90,8 @@ class Controller:
         return [a for a in available(self.server.frame) if a != "RESET"]
 
     def move_actions(self) -> list[str]:
-        """Actions the planner may use: move actions the model is sure of (not the untested ones)."""
-        return [a for a in sorted(self.model.directions) if a not in self.model.ambiguous]
+        """Actions the planner may use: the move actions (each has a direction)."""
+        return sorted(self.model.directions)
 
     def note(self, kind: str, **fields: Any) -> None:
         line = {"t": round(time.time(), 1), "move": len(self.server.actions), "level": self.level + 1, "kind": kind, **fields}
@@ -137,7 +131,7 @@ class Controller:
 
     # -- the model --------------------------------------------------------------------------
     def refit(self) -> None:
-        self.model = Model.fit(self.moves, self.same_tiles)
+        self.model = Model.fit(self.moves)
         checker = goal_language.Checker(self.model)
         model_sig = self.signature()
         if model_sig != self.avoid_sig:  # pairs that surprised the controller on an older model may work now
@@ -260,49 +254,6 @@ class Controller:
         self.note("goal_pick", order=[g.text() for g in self.level_order[level]], qwen_picks=[g.text() for g in picked],
                   problem=why or None)
 
-    # -- perception: tiles that show the same object ---------------------------------------------
-    def explained(self, model: Model) -> set[int]:
-        return {s["i"] for s in model.statuses if s.get("kind") not in ("unexplained", "partial")}
-
-    def try_same(self, groups: list[list[int]], source: str) -> list[dict]:
-        """Refit with each group of tiles merged; keep a group if more recorded moves are explained (or
-        predicted right) and none that was explained is lost."""
-        verdicts = []
-        base = self.model
-        base_explained, base_right = self.explained(base), consistency(base)
-        for group in groups:
-            trial = Model.fit(self.moves, self.same_tiles + [group])
-            explained, right = self.explained(trial), consistency(trial)
-            keep = base_explained <= explained and (len(explained) > len(base_explained) or right > base_right)
-            verdicts.append({"group": group, "kept": keep, "explained": [len(base_explained), len(explained)],
-                             "right": [base_right, right], "source": source})
-            if keep:
-                self.same_tiles = self.same_tiles + [group]
-                base, base_explained, base_right = trial, explained, right
-        self.model = base
-        return verdicts
-
-    def maybe_ask_same(self) -> None:
-        """Once per level (at most SAME_CALLS a run), after SAME_AFTER moves on it, when some of the level's
-        moves are not fully explained: ask Qwen which tiles show the same object, and test each group."""
-        level = self.level
-        if (not self.budget_left() or level in self.same_asked or len(self.same_asked) >= SAME_CALLS
-                or self.server.out_of_time):
-            return
-        mine = [s for s in self.model.statuses if any(m.i == s["i"] and m.level == level for m in self.moves[-200:])]
-        if len(mine) < SAME_AFTER:
-            return
-        bad = [s for s in mine if s.get("kind") in ("unexplained", "partial")]
-        if len(bad) < 0.2 * len(mine):
-            return
-        self.same_asked.add(level)
-        frame = self.server.frame
-        text, record = self.ask("same", qwen.same_prompt(self.model, self.board, level + 1, frame.win_levels))
-        tiles = {x for row in self.board for x in row}
-        groups, why = qwen.parse_same(text, tiles) if text else ([], record.get("dropped") or "empty answer")
-        verdicts = self.try_same(groups, "qwen") if groups else []
-        self.note("same_answer", call=record.get("reply"), groups=groups, verdicts=verdicts, problem=why or None)
-
     # -- playing plans ------------------------------------------------------------------------
     def follow(self, plan: planner.Plan, shape: Shape, why: str, goal: goal_language.Goal | None) -> str:
         """Play a plan; stop at a level end, the game's end, or the first board the model did not predict."""
@@ -344,28 +295,6 @@ class Controller:
             self.avoid.add((state, action))
         self.note("surprise", action=action, where=where, **fields)
 
-    def test_action(self, state: tuple, shape: Shape) -> bool:
-        """An action whose every change so far was both a step one way and an undo: step a perpendicular
-        way first, then play it (a move goes its own way again; an undo goes back). True if played."""
-        for action in sorted(self.model.ambiguous):
-            if self.tests.get(action, 0) >= 2:
-                continue
-            d = self.model.directions[action]
-            for other in self.move_actions():
-                e = self.model.directions[other]
-                if e[0] * d[0] + e[1] * d[1] != 0:   # not perpendicular
-                    continue
-                nxt, how = self.model.step(state, shape, other)
-                if nxt is None or how != "rule" or agent_index(nxt) == agent_index(state):
-                    continue
-                self.tests[action] = self.tests.get(action, 0) + 1
-                self.note("test", action=action, after=other)
-                move = self.play(other, "test")
-                if move is not None and not move.level_up and not self.server.finished:
-                    self.play(action, "test")
-                return True
-        return False
-
     def goals_true_after(self, state: tuple, shape: Shape, action: str) -> list[goal_language.Goal]:
         """Open goals that hold on the board the model predicts after the move that ended the level."""
         predicted, _ = self.model.step(state, shape, action)
@@ -379,8 +308,7 @@ class Controller:
         m = self.model
         rules = tuple(sorted(str((r["when"], r["then"], r.get("conflict"))) for r in m.rules()))
         return (rules, frozenset(m.agent_ids), tuple(sorted(m.directions.items())),
-                frozenset(m.floors), tuple(sorted(m.mover_of.items())), tuple(sorted(m.view.items())),
-                frozenset(m.ambiguous))
+                frozenset(m.floors), tuple(sorted(m.mover_of.items())), tuple(sorted(m.view.items())))
 
     def explore(self, state: tuple, shape: Shape) -> planner.Plan:
         """planner.explore, skipped when ``state`` was among the states of a search that found nothing new
@@ -433,7 +361,6 @@ class Controller:
             if self.level != level_seen:
                 level_seen, self.first_board = self.level, self.board
                 self.note("level_start", board=self.board)
-            self.maybe_ask_same()
             state, shape = self.state()
             self.step(state, shape)
             if len(self.server.actions) == moves_before and not self.server.finished:
@@ -480,9 +407,8 @@ class Controller:
 
     def step(self, state: tuple, shape: Shape) -> None:
         """One decision: retry actions with no known direction on new boards (this is also how every
-        action is tried first), test possible undos, plan for goals, explore the model; if none of these
-        moves, run() wanders."""
-        if self.retry() or self.test_action(state, shape):
+        action is tried first), plan for goals, explore the model; if none of these moves, run() wanders."""
+        if self.retry():
             return
         if self.use_goals and self.plan_goals(state, shape):
             return
@@ -520,19 +446,3 @@ class Controller:
             if searches >= PLAN_GOALS or searched > PLAN_TURN_STATES:
                 break
         return False
-
-
-def consistency(model: Model) -> int:
-    """How many recorded moves the fitted model predicts right from its own tracked states."""
-    right = 0
-    for move in model.moves:
-        if move.level_up or move.action not in model.directions:
-            continue
-        state = model.states.get(move.i)
-        shape = model.shapes.get(move.i)
-        if state is None or shape is None:
-            continue
-        predicted, _ = model.step(state, shape, move.action)
-        if predicted is not None and not model.mismatch(predicted, shape, move.after):
-            right += 1
-    return right

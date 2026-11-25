@@ -100,36 +100,6 @@ def parse_pick(text: str, n: int) -> tuple[list[int], str]:
     return out, "" if out else "no letter of the list"
 
 
-def same_prompt(model: Model, board: list[list[int]], level: int, levels: int) -> str:
-    parts = [f"Level {level} of {levels}. The board as tile numbers (row 0 is the top row; the picture shows the "
-             f"same board, one number per cell):", render(board), "", "What the program found out:"]
-    parts += legend_lines(model, board)
-    parts += ["", "In this game one object can show as different tile numbers: the player facing another way, a "
-              "box on another floor, a floor cell shaded by the wall or object above it, an object drawn with a "
-              "border that depends on its neighbours.",
-              "Question: which tile numbers on this board show the same object? Give groups of 2 or more tile "
-              "numbers (at most 4 groups); an empty list if none. Answer with JSON only:",
-              '{"same": [[tile numbers], [tile numbers]]}']
-    return "\n".join(parts)
-
-
-def parse_same(text: str, board_tiles: set[int]) -> tuple[list[list[int]], str]:
-    data = json_object(text)
-    if not isinstance(data, dict) or not isinstance(data.get("same"), list):
-        return [], "no JSON object with a same list"
-    out: list[list[int]] = []
-    for group in data["same"][:4]:
-        if not isinstance(group, list):
-            continue
-        try:
-            tiles = sorted({int(t) for t in group})
-        except (TypeError, ValueError):
-            continue
-        if len(tiles) >= 2 and all(t in board_tiles for t in tiles):
-            out.append(tiles)
-    return out, ""
-
-
 def json_object(text: str) -> Any:
     """The first JSON object in a reply (fenced or bare); None if there is none."""
     if not text:

@@ -7,8 +7,7 @@ Qwen session, then the script checks what the paid runs depend on.
 The fake answers: the first call of the run is over the 15k thinking limit (a FAIL: its files must be
 written and its answer dropped); every goal question picks the last letter offered (``--pick-first``: the
 first, which leaves code's order as it is, so the run must replay the no-Qwen run action for action);
-every same-object question names the two most common tile numbers on the board as one object (a wrong
-merge, which code must reject unless it really explains more moves). No model is called. A sealed test
+No model is called. A sealed test
 game is refused.
 """
 from __future__ import annotations
@@ -17,7 +16,6 @@ import argparse
 import json
 import re
 import sys
-from collections import Counter
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -58,9 +56,7 @@ class FakeSession:
             letters = re.findall(r"^([A-X]): ", text, re.M)
             return SimpleNamespace(text=json.dumps({"pick": letters[:1] if self.pick_first else letters[-1:]}),
                                    timed_out=False, error="")
-        board = [int(x) for line in text.split("\n\n")[0].splitlines()[2:] for x in line.split()[1:]]
-        common = [t for t, _ in Counter(board).most_common(2)]
-        return SimpleNamespace(text=json.dumps({"same": [common]}), timed_out=False, error="")
+        return SimpleNamespace(text="", timed_out=False, error="unexpected question")
 
 
 def main() -> None:
@@ -85,8 +81,6 @@ def main() -> None:
     print("calls:", [(r["reply"], r["purpose"], r.get("dropped")) for r in replies])
     print("FAIL files:", fails)
     print("goal picks:", [(e["move"], e.get("qwen_picks"), e.get("problem")) for e in log if e["kind"] == "goal_pick"])
-    print("same answers:", [(e["move"], e.get("groups"), [(v["group"], v["kept"], v["explained"], v["right"])
-                                                         for v in e.get("verdicts", [])]) for e in log if e["kind"] == "same_answer"])
 
 
 if __name__ == "__main__":

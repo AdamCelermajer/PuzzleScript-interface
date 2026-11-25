@@ -85,8 +85,7 @@ def play(env, output: Path, *, model: str, effort: str, provider: str, max_steps
             (output / "model.json").write_text(json.dumps({"legend": controller.model.legend(),
                                                            "rules": controller.model.rules(),
                                                            "unexplained": controller.model.unexplained(),
-                                                           "conflicts": controller.model.conflicts(),
-                                                           "same_tiles": controller.same_tiles},
+                                                           "conflicts": controller.model.conflicts()},
                                                           indent=1, default=str), encoding="utf-8")
             (output / "goals.json").write_text(json.dumps([g.as_json() for g in controller.goals], indent=1), encoding="utf-8")
         server.snapshots.final()
@@ -103,8 +102,7 @@ def play(env, output: Path, *, model: str, effort: str, provider: str, max_steps
     hybrid = {"calls": controller.calls if controller else 0, "cost_usd": round(controller.cost, 6) if controller else 0,
               "moves_by_kind": controller.counts if controller else {}, "moves_per_level": controller.level_moves if controller else {},
               "goals": [g.as_json() for g in controller.goals] if controller else [],
-              "unexplained_moves": len(controller.model.unexplained()) if controller else None,
-              "same_tiles": controller.same_tiles if controller else []}
+              "unexplained_moves": len(controller.model.unexplained()) if controller else None}
     result = {"status": "error" if error else "completed", "reason": reason, "error": error or None,
               "solved": server.solved, "actions": server.actions, "action_count": len(server.actions),
               "agent_turns": controller.calls if controller else 0,

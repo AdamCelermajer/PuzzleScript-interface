@@ -13,7 +13,7 @@ needs it (``Model.fit``); a fit is deterministic. Its built-in assumptions are t
    from when the cell was last seen uncovered; an undo or RESET brings back what was remembered for
    the board it returns to.
 4. A move changes only the cells on the line from the agent in the move's direction and the BACK cells
-   behind it. Its effect: movers there advance, vanish or appear, and floors change. Changes elsewhere
+   behind it. Its effect: movers there advance or vanish, and floors change. Changes elsewhere
    are recorded and masked.
 5. Which effect happens depends only on the window: the floor under the agent, the mover and floor of
    the next three cells and of the two behind (or the board's edge), and the action, used last.
@@ -22,9 +22,8 @@ needs it (``Model.fit``); a fit is deterministic. Its built-in assumptions are t
 7. An action that brings back the board before the last change is an undo; RESET brings back the
    level's first board. Other actions that change nothing are no-ops.
 
-Effects and rules are data: an effect is ``(moves, floors, spawns)``, ``moves`` a tuple of ``(from, to)``
-offsets along the line (``to`` None: the mover vanished), ``floors`` a tuple of ``(offset, new floor)``
-and ``spawns`` a tuple of ``(offset, mover)``.
+Effects and rules are data: an effect is ``(moves, floors)``, ``moves`` a tuple of ``(from, to)``
+offsets along the line (``to`` None: the mover vanished) and ``floors`` a tuple of ``(offset, new floor)``.
 Which effect happens in which window is learned as a decision tree over the window's features; its
 leaves are the readable rules (``rules()``).
 """
@@ -41,7 +40,7 @@ EDGE = "edge"        # outside the board, as a feature value
 NOTHING = "-"        # no mover in a cell
 UNKNOWN = "?"        # a floor not seen yet (under a mover since the level began)
 AGENT = "A"
-BLOCKED = ((), (), ())   # the effect "nothing changes": (moves, floors, spawns)
+BLOCKED = ((), ())   # the effect "nothing changes": (moves, floors)
 FEATURES = ("g0", "m1", "g1", "m2", "g2", "m3", "g3", "mb", "gb", "mb2", "gb2", "act")
 GROUND_FEATURES = {0, 2, 4, 6, 8, 10}   # indices of floor features
 ACT = 11
@@ -240,7 +239,6 @@ class Model:
         self.moves: list[Move] = []
         self.agent_ids: set[int] = set()
         self.directions: dict[str, tuple[int, int]] = {}
-        self.ambiguous: set[str] = set()             # move actions whose every change was also an undo
         self.view: dict[int, int] = {}              # tile -> its animation class (the smallest tile in it)
         self.animated: list[list[int]] = []
         self.floors: set[int] = set()               # tiles seen as a floor (entered or uncovered)
@@ -250,7 +248,6 @@ class Model:
         self.show_n: Counter = Counter()
         self.undo_actions: set[str] = set()
         self.noop_actions: set[str] = set()
-        self.reset_ok = 0
         self.statuses: list[dict] = []               # one per recorded move: how it was explained
         self.examples: list[tuple[tuple, tuple, int]] = []
         self.tree: Leaf | Node | None = None
@@ -268,13 +265,12 @@ class Model:
 
     # -- fitting ---------------------------------------------------------------------------
     @classmethod
-    def fit(cls, moves: list[Move],
-            same_tiles: list[list[int]] | None = None) -> "Model":
+    def fit(cls, moves: list[Move]) -> "Model":
         started = time.monotonic()
         model = cls()
         model.moves = list(moves)
         model._agent_and_directions()
-        model._animation(same_tiles or [])
+        model._animation()
         model._layers()
         model._replay()
         rows = model.examples
@@ -355,16 +351,13 @@ class Model:
                 if (r0 == r1) != (c0 == c1):
                     votes[move.action][((r1 > r0) - (r1 < r0), (c1 > c0) - (c1 < c0))] += 1
         # A move action carries the agent one fixed way. An undo brings back the board before the last
-        # change, so it carries the agent whichever way undoes the last move. When every change an action
-        # made fits both (a step back is an undo too), it counts as a move until a test tells them apart.
+        # change, so it carries the agent whichever way undoes the last move: an action whose every change
+        # was also an undo is taken as an undo, not a move, until one of its changes is not.
         for action, counter in votes.items():
-            undo_all = tries[action] > 0 and hits[action] == tries[action]
+            if tries[action] > 0 and hits[action] == tries[action]:
+                continue
             direction, n = counter.most_common(1)[0]
-            if len(counter) == 1:
-                self.directions[action] = direction
-                if undo_all:
-                    self.ambiguous.add(action)
-            elif not undo_all and n >= 0.8 * sum(counter.values()):
+            if n >= 0.8 * sum(counter.values()):
                 self.directions[action] = direction
         self.agent_ids = agent
 
@@ -449,7 +442,7 @@ class Model:
             out.append((r, c))
         return out
 
-    def _animation(self, same_tiles: list[list[int]]) -> None:
+    def _animation(self) -> None:
         pairs: Counter = Counter()
         for move in self._effective():
             d = self.directions.get(move.action)
@@ -465,9 +458,6 @@ class Model:
         for (x, y), n in pairs.items():
             if n >= 2:
                 groups.union(x, y)
-        for tiles in same_tiles:
-            for tile in tiles[1:]:
-                groups.union(tiles[0], tile)
         for rep, members in groups.groups().items():
             if len(members) > 1:
                 self.animated.append(sorted(members))
@@ -613,8 +603,8 @@ class Model:
 
     def apply(self, state: tuple, shape: Shape, p: int, d: tuple[int, int], effect: tuple) -> tuple | None:
         """The state after one effect at agent index ``p``; None when the effect cannot happen here."""
-        moves, grounds, spawns = effect
-        if not moves and not grounds and not spawns:
+        moves, grounds = effect
+        if not moves and not grounds:
             return state
         r, c = divmod(p, shape.w)
 
@@ -647,11 +637,6 @@ class Model:
             if index is None:
                 return None
             cells[index] = (cells[index][0], floor)
-        for k, mover in spawns:
-            index = at(k)
-            if index is None or cells[index][0] is not None:
-                return None
-            cells[index] = (mover, cells[index][1])
         return tuple(cells)
 
     def _target(self, state: tuple, board: Board) -> tuple:
@@ -673,18 +658,10 @@ class Model:
             if target[index][0] is not None:
                 after[target[index][0]].append(k)
         moves = []
-        spawns = []
         for mover in sorted(set(before) | set(after)):
             b, a = before.get(mover, []), after.get(mover, [])
             if len(a) > len(b):
-                # things that appeared: where none was before, nearest the agent's old cell first
-                if mover == AGENT:
-                    return None
-                new = sorted((k for k in a if k not in b), key=lambda k: (abs(k), k))[:len(a) - len(b)]
-                if len(new) < len(a) - len(b):
-                    return None
-                spawns += [(k, mover) for k in new]
-                a = [k for k in a if k not in new]
+                return None
             vanish = len(b) - len(a)
             # the movers that vanished: the ones furthest ahead (a pushed thing that fell into something)
             kept = b[:len(b) - vanish] if vanish else b
@@ -698,7 +675,7 @@ class Model:
             g0, g1 = state[index][1], target[index][1]
             if g0 != g1 and g0 != UNKNOWN and g1 != UNKNOWN:
                 grounds.append((k, g1))
-        effect = (tuple(sorted(moves, key=lambda m: m[0])), tuple(grounds), tuple(sorted(spawns)))
+        effect = (tuple(sorted(moves, key=lambda m: m[0])), tuple(grounds))
         result = self.apply(state, shape, p, d, effect)
         if result is None:
             return None
@@ -742,9 +719,7 @@ class Model:
             board_changed = before != after
             if move.action == "RESET":
                 status["kind"] = "reset"
-                if key(after) == key(start_board):
-                    self.reset_ok += 1
-                else:
+                if key(after) != key(start_board):
                     status.update(kind="unexplained", why="RESET did not bring back the level's first board")
             elif move.action in self.directions:
                 status.update(self._explain_move(move, state, shape, after))
@@ -933,7 +908,7 @@ class Model:
                 "pictures": {f"{m} on {g}": t for (m, g), t in sorted(self.show.items(), key=lambda kv: str(kv[0]))},
                 "animated": self.animated, "directions": {a: list(d) for a, d in sorted(self.directions.items())},
                 "undo": sorted(self.undo_actions), "nothing": sorted(self.noop_actions),
-                "untested": sorted(self.ambiguous)}
+                }
 
 
 def split_features(node) -> set[int]:
@@ -946,18 +921,14 @@ def split_features(node) -> set[int]:
 
 
 def effect_text(effect: tuple) -> str:
-    moves, grounds, spawns = effect
-    if not moves and not grounds and not spawns:
+    moves, grounds = effect
+    if not moves and not grounds:
         return "nothing changes"
     parts = [f"{a}->{'gone' if b is None else b}" for a, b in moves]
     parts += [f"floor {k} becomes {g}" for k, g in grounds]
-    parts += [f"{m} appears at {k}" for k, m in spawns]
     return ", ".join(parts)
 
 
 def effect_json(effect: tuple) -> dict:
-    moves, grounds, spawns = effect
-    out = {"moves": [[a, b] for a, b in moves], "floors": {str(k): g for k, g in grounds}}
-    if spawns:
-        out["appear"] = {str(k): m for k, m in spawns}
-    return out
+    moves, grounds = effect
+    return {"moves": [[a, b] for a, b in moves], "floors": {str(k): g for k, g in grounds}}

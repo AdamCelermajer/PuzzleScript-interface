@@ -29,7 +29,7 @@ Nothing in the code names a game or has per-game logic. What it assumes:
    when it moved) stands on a *floor*. The floor under a mover is remembered from when it was last seen.
    A thing that followed the player (pull) is recognised only when its picture did not change.
 4. **Locality**: a move changes the cells on the player's line ahead and the two cells behind it. Its
-   *effect*: movers there advance, vanish or appear, and floors change. Changes elsewhere on the board
+   *effect*: movers there advance or vanish, and floors change. Changes elsewhere on the board
    are recorded and masked, not explained.
 5. **The window**: the effect depends on the player's floor, the mover and floor of the 3 cells ahead
    and the 2 behind, and (last) the action. Two decision trees are learned over it: a specific one
@@ -49,13 +49,12 @@ Nothing in the code names a game or has per-game logic. What it assumes:
 
 So this is a learner of push/pull mechanics around one player, with PuzzleScript-like win conditions.
 Several things moving at once, sliding, a move changing far cells, or a tile whose picture depends on
-its neighbours are outside the language; masking keeps the player moving there, and the same-object
-question (below) can merge pictures.
+its neighbours are outside the language; masking keeps the player moving there.
 
 ## The loop (controller.py)
 
 Each turn: refit; retry each action with no known direction on a board it was not tried on (the first
-tries too); test an action that could be an undo; plan for the level's goals in order (best-first
+tries too); plan for the level's goals in order (best-first
 search with a goal distance, a guessed step costs 4; at most 6 searches and 150,000 states a turn; a goal
 with no plan is passed over until the rules change or a RESET, so every goal in the order is reached;
 a goal with no plan from here but one from the level's first board, searched once per model, makes it
@@ -72,16 +71,10 @@ never on a clock, so a run without Qwen is the same run every time.
 - **Goal** (`purpose: goal`, when code's candidate list for the level has grown, at most 2 a level):
   the candidates as a lettered list; Qwen picks up to 3 letters. Its picks go first in the level's
   order and every other candidate stays after them, so Qwen on tries everything Qwen off tries.
-- **Same object** (`purpose: same`, at most once per level and 3 a run, after 12 moves on a level where
-  at least 20% of the moves were only partly explained): groups of tile numbers that show the same object.
-  Code refits with each group merged and keeps it only if more recorded moves are explained or predicted
-  right and none that was explained is lost. Offline on recorded dev moves, four wrong merges (a crate with a
-  wall, a crate with a floor, a floor with a target, the player with a floor) were rejected; no dev case
-  where a merge is kept has been seen yet.
 
 A reply over 15,000 thinking tokens is a FAIL for that call: its answer is dropped, and its prompt,
 thinking and `why.md` are written to `fails/<call>-<purpose>/fail/` (the lean harness's files). The
-controller then goes on exactly as without Qwen: code's goal order for that level, no merge.
+controller then goes on exactly as without Qwen: code's goal order for that level.
 
 ## Tuned constants
 
@@ -92,6 +85,12 @@ search; a failed goal is searched again after 10 moves; a guessed step costs 4 a
 RESETs out of a dead end, or with chance 1/4 once the next board was seen more than 6 times.
 
 ## Simplicity: what was dropped
+
+Council decision (26 Nov): the same-object question, the undo test (an action whose every change was also
+an undo is now taken as an undo), things that appear, and the unused RESET counter were cut (no measured
+effect). The RESET for a goal planned only from the level's first board came back as a general dead-end
+rule (council instruction 7).
+
 
 Each special mechanism was ablated on the 9 development games that win levels; a mechanism stays only if
 removing it loses levels in at least two games (criterion fixed before the results). Dropped as
