@@ -4,8 +4,8 @@
 
 ROOT holds ``<game>/<condition>/`` run folders; conditions: ``qwen`` (hybrid2, Qwen on), ``noqwen``
 (hybrid2, Qwen off), ``explore`` (hybrid2, exploration only: no goals, no Qwen), ``old`` (the first
-hybrid, Qwen off). A level counts as evidence for Qwen only if the Qwen run completed it and the no-Qwen
-run did not. Cost and thinking come from the recorded calls (scripts/hybrid_report.py).
+hybrid, Qwen off). The levels column is signed (Qwen on minus Qwen off): losses are shown, not hidden.
+Cost and thinking come from the recorded calls (scripts/hybrid_report.py).
 """
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ def main() -> None:
                 item["thinking"].append(int(reply.get("thinking_tokens") or 0))
                 item["fails"] += bool(reply.get("thinking_fail"))
         q, n = row.get("qwen", {}), row.get("noqwen", {})
-        row["qwen_only_levels"] = max(0, int(q.get("levels") or 0) - int(n.get("levels") or 0)) if q and n else None
+        row["qwen_minus_noqwen"] = int(q.get("levels") or 0) - int(n.get("levels") or 0) if q and n else None
         rows.append(row)
 
     def cell(data: dict | None) -> str:
@@ -58,12 +58,12 @@ def main() -> None:
             return "-"
         return f"{data['levels']}/{data['win_levels']} ({data['moves']})"
 
-    print("| Game | Qwen on | Qwen off | Old hybrid (Qwen off) | Exploration only | Levels only with Qwen | Qwen calls | 15k FAILs | Cost |")
+    print("| Game | Qwen on | Qwen off | Old hybrid (Qwen off) | Exploration only | Qwen on − off (signed) | Qwen calls | 15k FAILs | Cost |")
     print("|---|---|---|---|---|---|---|---|---|")
     for row in rows:
         q = row.get("qwen") or {}
         print(f"| {row['game']} | {cell(row.get('qwen'))} | {cell(row.get('noqwen'))} | {cell(row.get('old'))} | "
-              f"{cell(row.get('explore'))} | {row['qwen_only_levels'] if row['qwen_only_levels'] is not None else '-'} | "
+              f"{cell(row.get('explore'))} | {row['qwen_minus_noqwen'] if row['qwen_minus_noqwen'] is not None else '-'} | "
               f"{q.get('calls', '-')} | {q.get('fails_15k', '-')} | {('$%.3f' % q['cost_usd']) if q else '-'} |")
     total = {c: sum(int((r.get(c) or {}).get("levels") or 0) for r in rows) for c in CONDITIONS}
     print(f"\nlevels in all: {total}; cost: ${sum(float((r.get('qwen') or {}).get('cost_usd') or 0) for r in rows):.4f}")

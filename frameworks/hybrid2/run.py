@@ -151,7 +151,7 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit("error: the hybrid framework runs only with --harness hybrid")
     output = args.output_dir.resolve()
     output.mkdir(parents=True, exist_ok=True)
-    config = {"framework": "hybrid", "driver": "controller", "harness": args.harness, "provider": args.provider,
+    config = {"framework": "hybrid2", "driver": "controller", "harness": args.harness, "provider": args.provider,
               "model": args.model, "reasoning_effort": args.effort, "game_id": args.game_id,
               "backend_url": args.backend_url, "max_steps": args.max_steps, "max_wall_seconds": args.max_wall_seconds,
               "thinking_cap": args.thinking_cap, "cap_method": args.cap_method,

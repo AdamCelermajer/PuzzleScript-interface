@@ -20,12 +20,14 @@ uv run python scripts/hybrid2_fake_qwen.py --game-id GAME ...             # free
 Nothing in the code names a game or has per-game logic. What it assumes:
 
 1. **A grid of tile numbers**, one number per picture. The player never sees the game source.
-2. **One player** that the move actions move one cell, each action one fixed direction. The player is
-   followed by its *cell*: its first picture is the one-cell tile whose moves agree best with the
-   actions; other one-cell tiles that move the same way are its pictures too; where its cell changes
-   picture (it turns, stands on another floor), the new picture is added. Its pictures count as one.
+2. **One player** that each move action moves one fixed way (a direction is read from the player's
+   displacement, so a move of several cells along a row or column also votes). The player is followed
+   by its *cell*: its first picture is the one-cell tile whose moves agree best with the actions; other
+   one-cell tiles that move the same way are its pictures too; where its cell changes picture (it turns,
+   stands on another floor), the new picture is added. Its pictures count as one.
 3. **Two layers**, a PuzzleScript-like simplification: a *mover* (the player, or a thing that moved
    when it moved) stands on a *floor*. The floor under a mover is remembered from when it was last seen.
+   A thing that followed the player (pull) is recognised only when its picture did not change.
 4. **Locality**: a move changes the cells on the player's line ahead and the two cells behind it. Its
    *effect*: movers there advance, vanish or appear, and floors change. Changes elsewhere on the board
    are recorded and masked, not explained.
@@ -34,10 +36,16 @@ Nothing in the code names a game or has per-game logic. What it assumes:
    (always split on the cell ahead and the player's floor) and a general one (split by information
    gain); the specific tree's rule is used where its examples covered the query's values, the general
    tree's effect (as a guess) elsewhere.
-6. **Animation, undo**: tiles that change in place off the line at least twice are one tile; undo and
-   RESET are learned.
-7. **Goals are win conditions over tiles**, close to PuzzleScript's: every thing on a place, every place
-   covered by a thing, the player on a place, no thing left. Code lists the candidates for each board.
+6. **Animation, undo**: tiles that change in place off the line at least twice are one tile; an action
+   that brings back the board before the last change is an undo (one such press is enough to label it).
+   RESET is not learned: it is assumed to bring back the level's first board.
+7. **Unknown tiles block**: where the rules have no example, a step onto a tile the player never stood on
+   is predicted to be blocked.
+8. **Goals are win conditions over tiles**, close to PuzzleScript's: every thing on a place, every place
+   covered by a thing, the player on a place, no thing left. Code lists the candidates for each board; a
+   place must be a *rare* tile (on the board at most 4 times), so a level with 5 or more targets of one
+   kind gets no code goal for them. A goal is identified by the things and places its tile numbers
+   resolve to, and a confirmed goal carries over to later levels by tile number.
 
 So this is a learner of push/pull mechanics around one player, with PuzzleScript-like win conditions.
 Several things moving at once, sliding, a move changing far cells, or a tile whose picture depends on
@@ -49,11 +57,15 @@ question (below) can merge pictures.
 Each turn: refit; retry each action with no known direction on a board it was not tried on (the first
 tries too); test an action that could be an undo; plan for the level's goals in order (best-first
 search with a goal distance, a guessed step costs 4; at most 6 searches and 150,000 states a turn; a goal
-with no plan is passed over until the rules change, so every goal in the order is reached); else walk to the nearest window the model
-never tried; else **wander** the game's own board graph (an action not yet played from this board, else
-the one whose result was seen least; RESET out of dead ends). It never stops before the move budget,
-the wall clock or the game's end. Every search stops at a number of states, never on a clock, so a run
-without Qwen is the same run every time.
+with no plan is passed over until the rules change or a RESET, so every goal in the order is reached;
+a goal with no plan from here but one from the level's first board, searched once per model, makes it
+RESET); else walk to the nearest window the model never tried (a walk is not issued twice from the same
+state on the same model); else **wander** the game's own board graph (an action not yet played from
+this board, else the one whose result was seen least; RESET out of dead ends). Any move that ends a
+level confirms the goals that hold on the board the model predicts. A plan that ends without the level
+ending refutes its goal only if the goal holds on the real board (else it is a surprise). It never stops
+before the move budget, the wall clock or the game's end. Every search stops at a number of states,
+never on a clock, so a run without Qwen is the same run every time.
 
 ## What Qwen is asked (each call one question, JSON answer, the board picture)
 

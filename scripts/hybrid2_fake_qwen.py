@@ -84,7 +84,7 @@ def main() -> None:
     print(f"levels {result['levels_completed']}/{result['win_levels']}, moves {result['action_count']}, error {result['error']}")
     print("calls:", [(r["reply"], r["purpose"], r.get("dropped")) for r in replies])
     print("FAIL files:", fails)
-    print("goal orders:", [(e["move"], e.get("qwen_picks"), e.get("problem")) for e in log if e["kind"] == "goal_order"])
+    print("goal picks:", [(e["move"], e.get("qwen_picks"), e.get("problem")) for e in log if e["kind"] == "goal_pick"])
     print("same answers:", [(e["move"], e.get("groups"), [(v["group"], v["kept"], v["explained"], v["right"])
                                                          for v in e.get("verdicts", [])]) for e in log if e["kind"] == "same_answer"])
 

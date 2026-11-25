@@ -66,6 +66,12 @@ class Checker:
                 places |= {g for (m, g), t in self.model.show.items() if m == mover and t == self.model.v(tile)}
         return places
 
+    def key(self, goal: Goal) -> tuple:
+        """A goal's identity on this model: its kind and the movers, static tiles and floors its tile numbers
+        resolve to (two goals that name different pictures of the same things are the same goal)."""
+        movers, static = self._things(goal)
+        return (goal.kind, frozenset(movers), frozenset(static), frozenset(self._places(goal)))
+
     def holds(self, goal: Goal, state: tuple) -> bool:
         movers, static = self._things(goal)
         places = self._places(goal)
@@ -139,8 +145,8 @@ class Checker:
         return ""
 
 
-def candidates(model, state: tuple, known: set[str], limit: int = 24) -> list[Goal]:
-    """Code's goals for this board, in code's order, without the ``known`` ones and the ones the recorded
+def candidates(model, state: tuple, known: set, limit: int = 24) -> list[Goal]:
+    """Code's goals for this board, in code's order, without the ``known`` ones (``Checker.key``) and the ones the recorded
     boards rule out. A *rare* tile is a floor tile on the board at most 4 times (rarest first). In order:
     for each kind of thing on the board and each rare tile, every thing on it / it covered; the
     player on a rare tile; no thing of a kind left; no rare tile left. At most ``limit``."""
@@ -161,11 +167,11 @@ def candidates(model, state: tuple, known: set[str], limit: int = 24) -> list[Go
     goals += [Goal("none_left", tuple(sorted(kinds[m])), ()) for m in present]
     goals += [Goal("none_left", (g,), ()) for g in rare]
     checker = Checker(model)
-    out, texts = [], set(known)
+    out, keys = [], set(known)
     for goal in goals:
-        if goal.text() in texts or not checker.applies(goal, state) or checker.refuted(goal):
+        if checker.key(goal) in keys or not checker.applies(goal, state) or checker.refuted(goal):
             continue
-        texts.add(goal.text())
+        keys.add(checker.key(goal))
         out.append(goal)
         if len(out) >= limit:
             break

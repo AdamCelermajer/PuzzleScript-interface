@@ -57,9 +57,11 @@ class Controller:
         self.retried: dict[str, set] = {}             # action -> boards it was tried on
         self.dead_sig: tuple | None = None            # model signature of ``dead``
         self.dead: set = set()                        # states from which no new window is reachable
-        self.failed_plans: dict[tuple, tuple] = {}    # (goal, level) -> model signature when no plan was found
-        self.level_order: dict[int, list[str]] = {}   # level -> goal texts in the order to try them
-        self.shown: dict[int, set[str]] = {}          # level -> goal texts Qwen was shown
+        self.failed_plans: dict[tuple, tuple] = {}    # (goal key, level, from) -> (signature, move) of a search without a plan
+        self.level_order: dict[int, list] = {}        # level -> goals in the order to try them
+        self.shown: dict[int, set] = {}               # level -> goal keys Qwen was shown
+        self.first_board: list[list[int]] | None = None   # the current level's first board
+        self.avoid_sig: tuple | None = None           # model signature ``avoid`` belongs to
         self.first_level = int(server.frame.levels_completed)
         self.candidates_sig: tuple | None = None
         self.same_asked: set[int] = set()             # levels where the same-object question was asked
@@ -102,8 +104,14 @@ class Controller:
         with self.log.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(line, default=str) + "\n")
 
-    def play(self, action: str, why: str) -> Move | None:
+    def play(self, action: str, why: str, state: tuple | None = None) -> Move | None:
+        """Play one action. A move that ends the level is logged, and the goals that hold on the board the
+        model predicts after it (from ``state``, the abstract state before it) are confirmed. RESET makes
+        the level's failed goal searches be tried again."""
         before, level = self.board, self.level
+        shape = Shape(len(before), len(before[0]))
+        if state is None:
+            state = self.state()[0]
         ok, text = self.server.handle("do", action)
         if not ok:
             self.note("refused", action=action, text=text.splitlines()[0] if text else "")
@@ -117,13 +125,24 @@ class Controller:
         self.moves.append(move)
         self.counts[why] = self.counts.get(why, 0) + 1
         self.level_moves[level + 1] = self.level_moves.get(level + 1, 0) + 1
+        if move.level_up:
+            credited = self.goals_true_after(state, shape, action)
+            for won in credited:
+                won.status = "confirmed"
+                won.levels.append(level + 1)
+            self.note("level_completed", level=level + 1, goal=[g.text() for g in credited] or None, by=why)
+        if action == "RESET":
+            self.failed_plans = {k: v for k, v in self.failed_plans.items() if k[1] != level}
         return move
 
     # -- the model --------------------------------------------------------------------------
     def refit(self) -> None:
         self.model = Model.fit(self.moves, self.same_tiles)
         checker = goal_language.Checker(self.model)
-        sig = self.signature() if self.goals else None
+        model_sig = self.signature()
+        if model_sig != self.avoid_sig:  # pairs that surprised the controller on an older model may work now
+            self.avoid_sig, self.avoid = model_sig, set()
+        sig = model_sig if self.goals else None
         since = self.refuted_upto if sig == self.refuted_sig else 0   # all boards again once the model changed
         self.refuted_sig, self.refuted_upto = sig, len(self.moves)
         for goal in self.goals:
@@ -149,10 +168,24 @@ class Controller:
         when Qwen was asked, then code's order), then any other open goal that applies to the board."""
         checker = goal_language.Checker(self.model)
         order = self.level_order.get(self.level, [])
-        rank = {text: i for i, text in enumerate(order)}
+        rank = {id(g): i for i, g in enumerate(order)}
+        index = {id(g): i for i, g in enumerate(self.goals)}
         usable = [g for g in self.goals if g.status in ("confirmed", "open") and checker.applies(g, state)]
-        return sorted(usable, key=lambda g: (g.status != "confirmed", rank.get(g.text(), len(order)),
-                                             self.goals.index(g)))
+        usable.sort(key=lambda g: (g.status != "confirmed", rank.get(id(g), len(order)), index[id(g)]))
+        out, keys = [], set()
+        for goal in usable:   # a goal once named with fewer pictures of the same things is the same goal
+            k = checker.key(goal)
+            if k not in keys:
+                keys.add(k)
+                out.append(goal)
+        return out
+
+    def level_start(self) -> tuple | None:
+        """The abstract state of the level's first board (with the floors remembered when it was seen)."""
+        board = self.first_board
+        if board is None or len(board) * len(board[0]) != len(self.state()[0]):
+            return None
+        return self.model.seen_states.get(key(board)) or self.model.initial(board)
 
     def budget_left(self) -> bool:
         return self.use_qwen and self.calls < self.max_calls and self.cost < self.max_cost
@@ -196,34 +229,36 @@ class Controller:
         the basic moves and rules are known): its picks go first, every other candidate keeps code's order."""
         level = self.level
         sig = (level, self.signature())
+        checker = goal_language.Checker(self.model)
         if self.candidates_sig != sig:
             self.candidates_sig = sig
-            self.goals += goal_language.candidates(self.model, state, {g.text() for g in self.goals})
+            self.goals += goal_language.candidates(self.model, state, {checker.key(g) for g in self.goals})
             order = self.level_order.setdefault(level, [])
-            new = [g.text() for g in self.goal_order(state) if g.text() not in order]
+            new = [g for g in self.goal_order(state) if all(g is not o for o in order)]
             if new:
                 order += new
-                self.note("goal_order", order=order, new=new)
+                self.note("goal_order", order=[g.text() for g in order], new=[g.text() for g in new])
         here = self.goal_order(state)[:len(qwen.LETTERS)]
         shown = self.shown.setdefault(level, set())
         ready = level > self.first_level or len(self.server.actions) >= GOAL_AFTER
-        if (not ready or all(g.text() in shown for g in here) or not self.budget_left()
+        if (not ready or all(checker.key(g) in shown for g in here) or not self.budget_left()
                 or self.goal_calls.get(level, 0) >= GOAL_CALLS or self.server.out_of_time):
             return
         self.goal_calls[level] = self.goal_calls.get(level, 0) + 1
-        shown |= {g.text() for g in here}
+        shown |= {checker.key(g) for g in here}
         frame = self.server.frame
         prompt = qwen.goal_prompt(self.model, self.board, level + 1, frame.win_levels, len(self.server.actions),
                                   [qwen.goal_text(g) for g in self.goals if g.status == "confirmed"],
                                   [qwen.goal_text(g) for g in here])
         text, record = self.ask("goal", prompt)
         picks, why = qwen.parse_pick(text, len(here)) if text else ([], record.get("dropped") or "empty answer")
-        picked = [here[index].text() for index in picks]
-        for index in picks:
-            here[index].picked_by.append(record.get("reply"))
+        picked = [here[index] for index in picks]
+        for goal in picked:
+            goal.picked_by.append(record.get("reply"))
         order = self.level_order.setdefault(level, [])
-        self.level_order[level] = picked + [t for t in order if t not in picked]
-        self.note("goal_pick", order=self.level_order[level], qwen_picks=picked, problem=why or None)
+        self.level_order[level] = picked + [g for g in order if all(g is not p for p in picked)]
+        self.note("goal_pick", order=[g.text() for g in self.level_order[level]], qwen_picks=[g.text() for g in picked],
+                  problem=why or None)
 
     # -- perception: tiles that show the same object ---------------------------------------------
     def explained(self, model: Model) -> set[int]:
@@ -277,33 +312,37 @@ class Controller:
             if self.server.finished:
                 return "game over"
             predicted = plan.states[index] if index < len(plan.states) else None
-            move = self.play(action, why)
+            move = self.play(action, why, state)
             if move is None:
                 return "refused"
             if move.level_up:
-                credited = [goal] if goal is not None else self.goals_true_after(state, shape, action)
-                for won in credited:
-                    won.status = "confirmed"
-                    won.levels.append(move.level + 1)
-                self.note("level_completed", level=move.level + 1, goal=[g.text() for g in credited] or None, by=why)
                 return "level"
             if predicted is None:
                 return "tried"
             wrong = self.model.mismatch(predicted, shape, move.after, self.model.near_cells(state, shape, action))
             if wrong:
-                self.counts["surprises"] += 1
-                hit = (key(move.before), action)
-                self.surprised[hit] = self.surprised.get(hit, 0) + 1
-                if self.surprised[hit] >= 2:
-                    self.avoid.add((state, action))
-                self.note("surprise", action=action, step=index + 1, of=len(plan.actions), by=why,
-                          cells=[list(c) for c in wrong[:6]])
+                self.surprise(move, state, action, f"step {index + 1} of {len(plan.actions)}", by=why,
+                              cells=[list(c) for c in wrong[:6]])
                 return "surprise"
+            last = (move, state, action)
             state = predicted
         if why == "plan" and goal is not None and not self.server.finished:
-            goal.status, goal.why = "refuted", "a plan reached it and the level went on"
-            self.note("goal_refuted", goal=goal.text(), why=goal.why)
+            if goal_language.Checker(self.model).holds(goal, self.model.advance(state, self.board)):
+                goal.status, goal.why = "refuted", "a plan reached it and the level went on"
+                self.note("goal_refuted", goal=goal.text(), why=goal.why)
+            else:  # the board differs from the prediction where the model did not look: a surprise
+                self.surprise(*last, "the goal does not hold on the board the plan reached", by=why)
         return "done"
+
+    def surprise(self, move: Move, state: tuple, action: str, where: str, **fields: Any) -> None:
+        """Count a board the model did not predict; an action from a state that surprised twice is avoided
+        by plans on this model."""
+        self.counts["surprises"] += 1
+        hit = (key(move.before), action)
+        self.surprised[hit] = self.surprised.get(hit, 0) + 1
+        if self.surprised[hit] >= 2:
+            self.avoid.add((state, action))
+        self.note("surprise", action=action, where=where, **fields)
 
     def test_action(self, state: tuple, shape: Shape) -> bool:
         """An action whose every change so far was both a step one way and an undo: step a perpendicular
@@ -333,7 +372,7 @@ class Controller:
         if predicted is None:
             return []
         checker = goal_language.Checker(self.model)
-        return [g for g in self.goals if g.status == "open" and checker.holds(g, predicted)]
+        return [g for g in self.goals if g.status in ("open", "confirmed") and checker.holds(g, predicted)]
 
     def signature(self) -> tuple:
         """What a plan on the model depends on besides the start state: its rules and objects."""
@@ -352,20 +391,24 @@ class Controller:
         if state in self.dead:
             return planner.Plan(False, limit="known: nothing new reachable")
         plan = planner.explore(self.model, state, shape, self.move_actions())
-        if not plan.found and not plan.limit:
+        if plan.found:      # not issued again from here unless it taught something (the signature changes)
+            self.dead.add(state)
+        elif not plan.limit:
             self.dead |= plan.reached
         return plan
 
-    def plan_for(self, goal: goal_language.Goal, state: tuple, shape: Shape) -> planner.Plan:
-        """A plan to the goal; a goal with no plan is not searched again on this level until the model
-        has learned something (its signature changed) and REPLAN_EVERY moves have passed."""
-        failed = (goal.text(), self.level)
+    def plan_for(self, goal: goal_language.Goal, state: tuple, shape: Shape, origin: str = "here") -> planner.Plan:
+        """A plan to the goal from ``state``. From here, a goal with no plan is not searched again on this
+        level until the model has learned something (its signature changed) and REPLAN_EVERY moves have
+        passed, or a RESET; from the level's first board (``origin="start"``), once per signature."""
+        failed = (goal_language.Checker(self.model).key(goal), self.level, origin)
         sig = self.signature()
         before = self.failed_plans.get(failed)
-        if before is not None and (before[0] == sig or len(self.server.actions) - before[1] < REPLAN_EVERY):
+        if before is not None and (before[0] == sig or (origin == "here"
+                                                         and len(self.server.actions) - before[1] < REPLAN_EVERY)):
             return planner.Plan(False, limit=SAME_MODEL)
         plan = self._plan_for(goal, state, shape)
-        if not plan.found:
+        if not plan.found or origin == "start":
             self.failed_plans[failed] = (sig, len(self.server.actions))
         return plan
 
@@ -388,7 +431,7 @@ class Controller:
             moves_before = len(self.server.actions)
             self.refit()
             if self.level != level_seen:
-                level_seen = self.level
+                level_seen, self.first_board = self.level, self.board
                 self.note("level_start", board=self.board)
             self.maybe_ask_same()
             state, shape = self.state()
@@ -454,8 +497,15 @@ class Controller:
         order is reached over the turns. True if a move was played."""
         self.update_goals(state)
         searches, searched = 0, 0
+        start = self.level_start()
         for goal in self.goal_order(state):
             plan = self.plan_for(goal, state, shape)
+            if not plan.found and start is not None and start != state:
+                again = self.plan_for(goal, start, shape, origin="start")
+                if again.found and again.actions:  # a dead end here (a move that cannot be undone): start over
+                    self.note("reset", why=f"no plan for {goal.text()} from here, one from the level's first board")
+                    self.play("RESET", "reset")
+                    return True
             if plan.limit == SAME_MODEL:
                 continue
             self.note("plan", goal=goal.text(), found=plan.found, length=len(plan.actions), how=plan.note,
