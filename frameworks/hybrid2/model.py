@@ -10,8 +10,8 @@ needs it (``Model.fit``); a fit is deterministic. Its built-in assumptions are t
    found where it changes picture while it moves.
 3. Two layers: a mover (the agent, or a thing it can move) stands on a floor. A tile number shows a floor
    alone, or one mover on one floor (the appearance table). What lies under a mover is remembered
-   from when the cell was last seen uncovered, and an earlier board seen again on the level brings
-   back what was remembered then (undo, reset).
+   from when the cell was last seen uncovered; an undo or RESET brings back what was remembered for
+   the board it returns to.
 4. A move changes only the cells on the line from the agent in the move's direction and the BACK cells
    behind it. Its effect: movers there advance, vanish or appear, and floors change. Changes elsewhere
    are recorded and masked.
@@ -761,10 +761,11 @@ class Model:
                     noop_bad[move.action] += 1
                     status.update(kind="unexplained", why=f"{move.action} changed the board in a way no rule covers")
             self.statuses.append(status)
-            # the next state: an earlier board on this level brings back what was remembered then
+            # the next state: an undo or RESET brings back what was remembered for that board; any other
+            # move reads the board with the floors remembered now (a floor seen since stays known)
             if not board_changed:
                 nxt = state
-            elif key(after) in seen:
+            elif key(after) in seen and (status.get("kind") in ("undo", "reset")):
                 nxt = seen[key(after)]
             else:
                 nxt = self.advance(state, move.after)
