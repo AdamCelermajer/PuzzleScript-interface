@@ -51,7 +51,7 @@ class Checker:
         for tile in goal.things:
             mover = self.model.kind(tile)
             if mover is None:
-                static.add(self.model.v(tile))
+                static.add(tile)
             else:
                 movers.add(mover)
         return movers, static
@@ -61,9 +61,9 @@ class Checker:
         for tile in goal.places:
             mover = self.model.kind(tile)
             if mover is None:
-                places.add(self.model.v(tile))
+                places.add(tile)
             else:  # a picture of a mover on a floor: the floors it shows
-                places |= {g for (m, g), t in self.model.show.items() if m == mover and t == self.model.v(tile)}
+                places |= {g for (m, g), t in self.model.show.items() if m == mover and t == tile}
         return places
 
     def key(self, goal: Goal) -> tuple:

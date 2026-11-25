@@ -17,9 +17,7 @@ needs it (``Model.fit``); a fit is deterministic. Its built-in assumptions are t
    are recorded and masked.
 5. Which effect happens depends only on the window: the floor under the agent, the mover and floor of
    the next three cells and of the two behind (or the board's edge), and the action, used last.
-6. Tiles that change in place away from the agent's line are one tile with several pictures
-   (animation): the model compares boards with such tiles merged.
-7. An action that brings back the board before the last change is an undo; RESET brings back the
+6. An action that brings back the board before the last change is an undo; RESET brings back the
    level's first board. Other actions that change nothing are no-ops.
 
 Effects and rules are data: an effect is ``(moves, floors)``, ``moves`` a tuple of ``(from, to)``
@@ -239,8 +237,6 @@ class Model:
         self.moves: list[Move] = []
         self.agent_ids: set[int] = set()
         self.directions: dict[str, tuple[int, int]] = {}
-        self.view: dict[int, int] = {}              # tile -> its animation class (the smallest tile in it)
-        self.animated: list[list[int]] = []
         self.floors: set[int] = set()               # tiles seen as a floor (entered or uncovered)
         self.mover_of: dict[int, str] = {}           # tile -> mover type ("A" or "M<tile>")
         self.show: dict[tuple[str, int], int] = {}   # (mover, floor) -> tile (the most common picture)
@@ -270,7 +266,6 @@ class Model:
         model = cls()
         model.moves = list(moves)
         model._agent_and_directions()
-        model._animation()
         model._layers()
         model._replay()
         rows = model.examples
@@ -279,14 +274,6 @@ class Model:
         model.relevant = split_features(model.tree)
         model.fit_seconds = time.monotonic() - started
         return model
-
-    def v(self, tile: int) -> int:
-        return self.view.get(tile, tile)
-
-    def vboard(self, board: Board) -> Board:
-        if not self.view:
-            return board
-        return [[self.view.get(x, x) for x in row] for row in board]
 
     def _effective(self) -> Iterable[Move]:
         for move in self.moves:
@@ -442,39 +429,16 @@ class Model:
             out.append((r, c))
         return out
 
-    def _animation(self) -> None:
-        pairs: Counter = Counter()
-        for move in self._effective():
-            d = self.directions.get(move.action)
-            p = self.agent_cell(move.before)
-            if d is None or p is None:
-                continue
-            line = set(self.ray(move.before, p, d)) | set(self.behind(move.before, p, d))
-            for (r, c) in changed(move.before, move.after):
-                x, y = move.before[r][c], move.after[r][c]
-                if (r, c) not in line and x not in self.agent_ids and y not in self.agent_ids:
-                    pairs[(min(x, y), max(x, y))] += 1
-        groups = UnionFind()
-        for (x, y), n in pairs.items():
-            if n >= 2:
-                groups.union(x, y)
-        for rep, members in groups.groups().items():
-            if len(members) > 1:
-                self.animated.append(sorted(members))
-                for tile in members:
-                    self.view[tile] = rep
-
     def _layers(self) -> None:
         """Floors, movers and the appearance table, from the moves where the agent went along its line.
         Cells that changed off the line (and the BACK cells behind the agent) are left out here."""
-        agent = {self.v(t) for t in self.agent_ids}
-        self.agent_ids = self.agent_ids | agent
+        agent = set(self.agent_ids)
         movers = UnionFind()
         floors: set[int] = set()
         seen: Counter = Counter()          # (who, floor under, picture) -> times
         for move in self._effective():
             d = self.directions.get(move.action)
-            before, after = self.vboard(move.before), self.vboard(move.after)
+            before, after = move.before, move.after
             p = self.agent_cell(before)
             q = self.agent_cell(after)
             if d is None or p is None or q is None or p == q:
@@ -539,7 +503,7 @@ class Model:
             self.show[slot] = max(sorted(counter), key=lambda t: counter[t])
 
     def kind(self, tile: int) -> str | None:
-        return self.mover_of.get(self.v(tile))
+        return self.mover_of.get(tile)
 
     def under_guess(self, mover: str, tile: int) -> Any:
         """The floor under a mover shown as ``tile``, when nothing is remembered: the floor most often
@@ -550,7 +514,7 @@ class Model:
 
     def initial(self, board: Board) -> tuple:
         cells = []
-        for row in self.vboard(board):
+        for row in board:
             for tile in row:
                 mover = self.mover_of.get(tile)
                 cells.append((None, tile) if mover is None else (mover, self.under_guess(mover, tile)))
@@ -559,7 +523,7 @@ class Model:
     def advance(self, state: tuple, board: Board) -> tuple:
         """The state after a move, from the board seen: a floor is what was last seen there."""
         cells = []
-        for index, tile in enumerate(x for row in self.vboard(board) for x in row):
+        for index, tile in enumerate(x for row in board for x in row):
             mover = self.mover_of.get(tile)
             if mover is None:
                 cells.append((None, tile))
@@ -692,8 +656,7 @@ class Model:
         noop_seen: Counter = Counter()
         noop_bad: Counter = Counter()
         for move in self.moves:
-            before = self.vboard(move.before)
-            after = self.vboard(move.after)
+            before, after = move.before, move.after
             if state is None or move.level != level or shape is None or (shape.h, shape.w) != (len(before), len(before[0])):
                 shape = Shape(len(before), len(before[0]))
                 if move.level != level:  # a new level: nothing remembered yet
@@ -852,7 +815,7 @@ class Model:
         """(row, column, predicted, seen) where a predicted state and a board differ (known cells only;
         only ``cells`` (row, column) when given). Any two of the agent's pictures count as equal."""
         shown = self.render(state, shape)
-        seen = self.vboard(board)
+        seen = board
         agent = self.agent_ids
         return [(r, c, shown[r][c], seen[r][c]) for r in range(shape.h) for c in range(shape.w)
                 if (cells is None or (r, c) in cells) and shown[r][c] is not None and shown[r][c] != seen[r][c]
@@ -906,7 +869,7 @@ class Model:
                 "movers": {name: tiles for name, tiles in sorted(kinds.items()) if name != AGENT},
                 "floors": sorted(self.floors),
                 "pictures": {f"{m} on {g}": t for (m, g), t in sorted(self.show.items(), key=lambda kv: str(kv[0]))},
-                "animated": self.animated, "directions": {a: list(d) for a, d in sorted(self.directions.items())},
+                "directions": {a: list(d) for a, d in sorted(self.directions.items())},
                 "undo": sorted(self.undo_actions), "nothing": sorted(self.noop_actions),
                 }
 

@@ -53,12 +53,10 @@ def legend_lines(model: Model, board: list[list[int]]) -> list[str]:
     if model.floors:
         lines.append(f"- Floor tiles (the player or things stood on them): {', '.join(map(str, sorted(model.floors)))}")
     on_board = {x for row in board for x in row}
-    known = set(model.mover_of) | set(model.floors) | {t for group in model.animated for t in group}
+    known = set(model.mover_of) | set(model.floors)
     other = sorted(on_board - known)
     if other:
         lines.append(f"- Tiles not walked on or moved yet (unknown; not necessarily walls): {', '.join(map(str, other))}")
-    for group in model.animated:
-        lines.append(f"- Tiles {', '.join(map(str, group))} are one tile that changes picture by itself")
     return lines
 
 

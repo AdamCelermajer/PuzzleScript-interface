@@ -36,8 +36,7 @@ Nothing in the code names a game or has per-game logic. What it assumes:
    (always split on the cell ahead and the player's floor) and a general one (split by information
    gain); the specific tree's rule is used where its examples covered the query's values, the general
    tree's effect (as a guess) elsewhere.
-6. **Animation, undo**: tiles that change in place off the line at least twice are one tile; an action
-   that brings back the board before the last change is an undo (one such press is enough to label it).
+6. **Undo**: an action that brings back the board before the last change is an undo (one such press is enough to label it).
    RESET is not learned: it is assumed to bring back the level's first board.
 7. **Unknown tiles block**: where the rules have no example, a step onto a tile the player never stood on
    is predicted to be blocked.
@@ -81,14 +80,15 @@ controller then goes on exactly as without Qwen: code's goal order for that leve
 3 cells ahead and 2 behind; a rare tile is on the board at most 4 times; at most 24 goal candidates;
 an action with no direction is retried on up to 8 boards; 6 goal searches and 150,000 states a turn, 50,000 per
 search; a failed goal is searched again after 10 moves; a guessed step costs 4 and the distance weighs
-2; animation needs 2 in-place changes; a picture joins the player when 80% of its moves agree; wander
+2; a picture joins the player when 80% of its moves agree; wander
 RESETs out of a dead end, or with chance 1/4 once the next board was seen more than 6 times.
 
 ## Simplicity: what was dropped
 
 Council decision (26 Nov): the same-object question, the undo test (an action whose every change was also
 an undo is now taken as an undo), things that appear, and the unused RESET counter were cut (no measured
-effect). The RESET for a goal planned only from the level's first board came back as a general dead-end
+effect), then merging tiles that change in place off the player's line (it merged up to 27 tiles in 18
+of 27 games; off-line masking stays). The RESET for a goal planned only from the level's first board came back as a general dead-end
 rule (council instruction 7).
 
 

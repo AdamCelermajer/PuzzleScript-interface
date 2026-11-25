@@ -308,7 +308,7 @@ class Controller:
         m = self.model
         rules = tuple(sorted(str((r["when"], r["then"], r.get("conflict"))) for r in m.rules()))
         return (rules, frozenset(m.agent_ids), tuple(sorted(m.directions.items())),
-                frozenset(m.floors), tuple(sorted(m.mover_of.items())), tuple(sorted(m.view.items())))
+                frozenset(m.floors), tuple(sorted(m.mover_of.items())))
 
     def explore(self, state: tuple, shape: Shape) -> planner.Plan:
         """planner.explore, skipped when ``state`` was among the states of a search that found nothing new
