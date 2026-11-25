@@ -48,8 +48,8 @@ question (below) can merge pictures.
 
 Each turn: refit; retry each action with no known direction on a board it was not tried on (the first
 tries too); test an action that could be an undo; plan for the level's goals in order (best-first
-search with a goal distance, a guessed step costs 4; at most 6 goals and 150,000 states a turn; a goal
-with no plan is searched again only after the rules change); else walk to the nearest window the model
+search with a goal distance, a guessed step costs 4; at most 6 searches and 150,000 states a turn; a goal
+with no plan is passed over until the rules change, so every goal in the order is reached); else walk to the nearest window the model
 never tried; else **wander** the game's own board graph (an action not yet played from this board, else
 the one whose result was seen least; RESET out of dead ends). It never stops before the move budget,
 the wall clock or the game's end. Every search stops at a number of states, never on a clock, so a run
@@ -74,7 +74,7 @@ controller then goes on exactly as without Qwen: code's goal order for that leve
 ## Tuned constants
 
 3 cells ahead and 2 behind; a rare tile is on the board at most 4 times; at most 24 goal candidates;
-an action with no direction is retried on up to 8 boards; 6 goals and 150,000 states a turn, 50,000 per
+an action with no direction is retried on up to 8 boards; 6 goal searches and 150,000 states a turn, 50,000 per
 search; a failed goal is searched again after 10 moves; a guessed step costs 4 and the distance weighs
 2; animation needs 2 in-place changes; a picture joins the player when 80% of its moves agree; wander
 RESETs out of a dead end, or with chance 1/4 once the next board was seen more than 6 times.
