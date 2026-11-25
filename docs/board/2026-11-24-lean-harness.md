@@ -26,7 +26,7 @@ Can Qwen 3.8-27B keep its levels with much less thinking, if the harness hands i
 The goal (Adam, 24 Nov): the harness gives Qwen enough that it does not *need* long thinking, so its thinking drops on its own, with no cap. The cap stays as a backstop and as a comparison condition. Adam's rule: a reply that thinks more than 15,000 tokens ends the run as a FAIL.
 
 ## Current answer
-**Hybrid2 (25 Nov, free so far; stopped at the council checkpoint, no paid call yet).** A general controller (`frameworks/hybrid2/`) on 27 development games, without Qwen, seeds 0/1/2: **19 / 19 / 15 levels** (baba_is_you set apart), against 17 / 12 / 9 for exploration alone and 10 for the old hybrid. Goals clearly add levels in one dev game (okosban 3/5/5 vs 1/1/1), which bounds what Qwen's goal pick can add; most mechanisms cannot be told from seed noise on the dev set. The sealed test set (6 games) was committed before any code and is unopened. Section Hybrid2 below.
+**Hybrid2 after the council (26 Nov, free; wrapped up before the paid probe).** The council's 16 instructions (`lean-harness-council-20261124/hybrid2/decision.md`) are implemented through step 15. On 27 dev games, Qwen off, seeds 0/1/2: **21 / 17 / 17 levels** (baba_is_you apart) on the final code, against 21 / 20 / 18 after the bug fixes alone; exploration only 14 / 17 / 14. Every cut stayed. Qwen has not been called; the second sealed set (24 games) is committed beside the first 6. Section Hybrid2 (council round) below.
 
 **Hybrid (25 Nov): with a program as the player, the games get solved, but Qwen's answers barely helped.** A deterministic controller learns rules in a small general rule language and plans; Qwen is asked only for goals and surprises (section Hybrid below).
 - Modality 4/4 in 352 and 398 moves, IceCrates 6/6 in 231, Knightoban 0/6 (outside the rule language). The plain OpenCode reference had 2 levels in 197 moves, $0.81, 3 hours; this round cost $0.23 in all.
@@ -68,6 +68,26 @@ What went wrong:
 So this bundle (the tools, the compact state, the reply format) does not yet make Qwen's thinking drop by itself. Stage 2 has not started.
 
 ## Evidence
+### Hybrid2: the council round (26 Nov, free; wrapped up at Adam's request before step 17)
+**Done** (commits): bugs 1 and 3–7 (0a19a3a): an explore plan is not issued twice from the same state on the same model; goals identified by what they resolve to; every level end logged and confirming the goals that hold; refuting only a goal that holds on the real board, `avoid` cleared on a new model; RESET forgets the level's failed searches and a goal planned only from the level's first board makes it RESET; report, fake and README fixes. Restore from `seen` only after undo or RESET (2cb2a55). Cuts: the same-object question, the undo test, things that appear, `reset_ok` (8334ff5); animation merging (ff27a0d). Second sealed set, the next 24 games of the seeded order, after checking no output folder names any of the 30 (be29fac). One open goal question with the closed pick kept behind `--question pick`, the new trigger, the random and echo fakes, and the credit count (6a18559).
+
+**Free sweeps** (27 dev games, 800 moves, levels without baba_is_you; all runs completed):
+
+| Sweep | Qwen off, seeds 0 / 1 / 2 | Total | Exploration only, seeds 0 / 1 / 2 |
+|---|---|---|---|
+| (i) bugs 1, 3–7 | 21 / 20 / 18 | 59 | 18 / 15 / 13 |
+| (ii) + restore only after undo or RESET | 22 / 18 / 17 | 57 | 19 / 14 / 15 |
+| (iii) + cuts of instruction 8 | 19 / 18 / 19 | 56 | 16 / 18 / 16 |
+| (iv) + no animation merging (final code) | 21 / 17 / 17 | 55 | 14 / 17 / 14 |
+
+- (i) passes: 59 ≥ 53, no seed below 15, and the four loop games explore 88–316 of 800 moves (under half).
+- (ii)–(iv) stay: no total falls below (i)'s seed range (18 × 3 = 54). Without animation merging, aaaah and pull_and_push explore more again (389–594 moves in some seeds).
+- stalemate_yourself ends on the 1-hour wall clock in most Qwen-off runs; okosban now wins 5/11 in every seed.
+
+**Fake-Qwen checks** (the final code): stating code's first candidate replays the Qwen-off run move for move (Modality, then_another, okosban; 250–300 moves each). An over-15k reply is dropped with its FAIL files written, and a malformed reply is reported; both runs then equal the Qwen-off run for all 800 moves (Modality 4/4, then_another 1/7). Calls fire at moves 72 and 199 (Modality) and 77 and 108 (then_another); okosban wins every level by plan, so it never calls.
+
+**Unfinished** (stopped at Adam's request): the instruction-13 arms on all 27 games (Qwen off seeds 3–4 finished 18 and 21 of 27 games, the random-goal fake 6 / 6 / 3, the echo fake none), so there is no random-arm baseline yet; step 17 (the paid probe, pilot, dev grid and both sealed sets) has not started. Infrastructure: my game runtimes slowed after many sessions and returned 502s; restarted, the errored runs were redone and every sweep row above is complete.
+
 ### Hybrid2: a general hybrid player (25 Nov, free; checkpoint before any paid run)
 **Split first** (commit 3e359ea, before any hybrid2 code; `scripts/hybrid2_split.py`). Candidates: the 82 unseen games whose actions are exactly moves + undo. Seed 2026112502 drew the **sealed test**: sliding_ground, dup_block, blocker_snake, cubes_medusa, collapsing_tiles, grouping (scripts unread, never run). **Development pool** (27): the first round's 3 + its 4 held-out games + 20 drawn. I read the dev games' scripts; every design choice used dev evidence only (sliding was dropped although a sealed game's name suggests it).
 
