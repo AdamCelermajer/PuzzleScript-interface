@@ -12,8 +12,9 @@ links:
   - "Hybrid framework (rule and goal languages) | frameworks/hybrid/README.md"
   - "Hybrid report script | scripts/hybrid_report.py"
   - "Hybrid offline tests | scripts/hybrid_offline.py"
+  - "Random-walk recorder (held-out test) | scripts/hybrid_random_walk.py"
   - "Older evidence (lean design, limit, tools, tests) | docs/notes/2026-11-24-lean-harness-evidence.md"
-runs: [output/hybrid/modality1, output/hybrid/modality2, output/hybrid/icecrates1, output/hybrid/knightoban1, output/lean/stage1b/Ap1, output/lean/stage1b/Ap2, output/lean/stage1b/Ap3, output/lean/stage1/A1, output/lean/stage1/A2, output/lean/stage1/A3, output/lean/stage1/B1, output/lean/stage1/B2, output/lean/stage1/C1, output/lean/stage1/D1]
+runs: [output/hybrid/modality1, output/hybrid/modality2, output/hybrid/icecrates1, output/hybrid/knightoban1, output/hybrid/noqwen-modality, output/hybrid/noqwen-icecrates, output/hybrid/noqwen-knightoban, output/hybrid/heldout-noqwen-alternatey, output/hybrid/heldout-noqwen-okosban, output/hybrid/heldout-noqwen-side_painting, output/hybrid/heldout-noqwen-stalemate_yourself, output/lean/stage1b/Ap1, output/lean/stage1b/Ap2, output/lean/stage1b/Ap3, output/lean/stage1/A1, output/lean/stage1/A2, output/lean/stage1/A3, output/lean/stage1/B1, output/lean/stage1/B2, output/lean/stage1/C1, output/lean/stage1/D1]
 ---
 ## Question
 Can Qwen 3.8-27B keep its levels with much less thinking, if the harness hands it everything a program can do?
@@ -26,6 +27,12 @@ The goal (Adam, 24 Nov): the harness gives Qwen enough that it does not *need* l
 - 12 of the 14 solved levels were won by the controller's exploration, 1 by a plan with Qwen's goal and 1 with a goal made by code.
 - On Knightoban Qwen named the right goal in its first call, but the rule language cannot play that game.
 - Qwen still thinks long on the small questions: 16 calls, median 10,859 thinking tokens, max 19,142, 4 over 15k (logged and dropped).
+
+**Controls (25 Nov, free): Qwen added nothing, and the rule language is fitted to the development games.**
+- Without Qwen (goals made by code): Modality 4/4 in 352 moves, IceCrates 6/6 in 208, Knightoban 0/6. Each run took seconds.
+- modality1 (9 Qwen calls, $0.13, 39 min) played exactly the same 352 moves as the run without Qwen. In modality2 and icecrates1, a wrong Qwen goal that was never refuted kept code from proposing its own goals: 46 and 23 more moves.
+- 4 held-out games drawn by name: no level solved without Qwen. The controller stopped after 7–13 of 800 moves in each.
+- The induction on 300-move random walks predicts 94.5% / 96.2% / 83.5% of moves on the development games, but 91.1% / 46.0% / 33.4% / 1.8% on the held-out ones.
 
 **Arm A' (rules optional) is a no-go too.** All 3 runs FAIL on the 15k rule, at replies 3, 8 and 5, after 8–17 moves, with no level ($0.17).
 
@@ -55,6 +62,39 @@ What went wrong:
 So this bundle (the tools, the compact state, the reply format) does not yet make Qwen's thinking drop by itself. Stage 2 has not started.
 
 ## Evidence
+### Hybrid controls: without Qwen, and held-out games (25 Nov, free)
+Same settings as the paid runs (800 moves, 90-minute limit), with `--no-qwen`: goals made by code only, no model call. Code unchanged since 0bf1b39.
+
+**Development games, with and without Qwen:**
+
+| Game | With Qwen (paid) | Without Qwen | Levels without Qwen won by |
+|---|---|---|---|
+| Modality | modality1 4/4 in 352 moves (39 min, $0.13); modality2 4/4 in 398 (4 min, $0.015) | 4/4 in 352 (8 s) | L1, L2 exploration; L3, L4 plan with a code goal (crate on target) |
+| IceCrates | 6/6 in 231 (10 min, $0.030) | 6/6 in 208 (10 s) | L1, L6 exploration; L2–L5 plan with a code goal (player on the goal tile) |
+| Knightoban | 0/6, stopped at move 29 | 0/6, stopped at move 29 | – |
+
+- **modality1 and the run without Qwen are the same 352 moves, action for action:** the controller is deterministic, and Qwen's one useful goal ("every 8 on 0") gave the same plan as the code's ("every 3 on 0").
+- modality2 leaves that path at move 107, icecrates1 at move 20. Qwen's goal ("no 5 left"; "player on tile 8", an inner wall) could never hold and was never refuted. So it stayed the active goal, code never proposed its own, and exploration had to stumble on every win: 46 and 23 more moves.
+
+**Held-out games.** All 86 games whose actions are exactly moves + undo, excluding the three development games, were candidates. The control sets were read from one RESET through the ARC API (no frame kept), and 4 were drawn by name with seed 20261125 (`output/hybrid/heldout-choice.json`). Their scripts stayed unopened.
+
+| Game | Levels | Moves used | End | Induction on a 300-move random walk (right / scored) | Moves unexplained (walk) |
+|---|---|---|---|---|---|
+| alternatey | 0/3 | 7 | stopped itself | 1.8% (5 / 284) | 81 |
+| okosban | 0/11 | 9 | stopped itself | 91.1% (216 / 237) | 0 |
+| side_painting | 0/8 | 13 | stopped itself | 46.0% (136 / 296) | 40 |
+| stalemate_yourself | 0/7 | 13 | stopped itself | 33.4% (97 / 290) | 39 |
+| *same walk on Modality / IceCrates / Knightoban* | | | | *94.5% / 96.2% / 83.5%* | |
+
+The walks (`scripts/hybrid_random_walk.py`) play random actions, so the data does not depend on the controller. On the controller's own 7–13 moves the rate is 0–50% (too few moves to read).
+
+**Why the held-out runs stop** (read from the recorded moves, not fixed, so the games stay held out):
+- **alternatey:** one move changes most of the board, so locality fails and no agent is found.
+- **okosban:** left and right were blocked on the first try. The controller tries each action only once, so they never get a direction, and exploration ends.
+- **side_painting, stalemate_yourself:** the agent shows another picture on another tile. Directions are voted only by its main picture, so left gets none and right is read as an undo.
+
+No held-out game solved a level, so the paid held-out Qwen run was not made (Adam's condition).
+
 ### Hybrid: a deterministic player that asks Qwen small questions (25 Nov, Adam's go, $0.23)
 **The idea (Adam):** a program plays and learns the game, close to Shen's LIVE, and calls Qwen only for what it cannot work out: the goal, and hypotheses when its rules break. `frameworks/hybrid/` (README: both languages), harness `hybrid` (the lean harness's calls, unchanged). Commit 365ccb9.
 
@@ -307,10 +347,15 @@ The lean harness's design, the council's work order (round 2), the Step 0 probe,
 
 ## Next
 **Hybrid, suggested next steps (each Adam's call):**
-1. A free control: `--no-qwen` (goals made by code only) on the three games, to measure what Qwen adds over exploration.
+1. Make the controller general before asking what Qwen adds:
+   - retry an action that did nothing in a new situation;
+   - vote directions with all of the agent's pictures;
+   - explore at random instead of stopping.
+
+   Then draw a new set of held-out games: the four used here are no longer held out once their failures guide the fixes.
 2. Games where blind exploration cannot stumble on the win (several crates, larger levels), so that the goal matters.
-3. Ask for the goal later (after the first push) and word the legend as "not yet walked on (unknown)"; refute a goal that the planner shows can never hold.
-4. A stricter surprise test (the hypothesis must explain the moves it was asked about, and lose no right prediction), and random exploration instead of stopping when nothing is left.
+3. Ask for the goal later (after the first push), word the legend as "not yet walked on (unknown)", and never let a Qwen goal block the code's goals. Refute a goal the planner shows can never hold.
+4. Tighten the surprise test: a hypothesis must explain the moves it was asked about and lose no right prediction.
 
 **Earlier suggestion (lean): no rule file at all** (`--rules off`, not built yet).
 - The prompt would not mention `rules.py`. There would be no checker, no planner and no plan stop; the picture, the level's move log, the change report, untried actions and the notes stay. That is as close to D1 as this harness gets.
