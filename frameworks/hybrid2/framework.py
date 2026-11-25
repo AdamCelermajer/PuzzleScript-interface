@@ -24,7 +24,7 @@ def entry(spec: dict, resume: bool, results: Path, parent: Path) -> list[str]:
             "--max-steps", str(options["max_steps"]), "--max-wall-seconds", str(spec["max_wall_seconds"]),
             "--thinking-cap", options["thinking_cap"], "--thinking-fail-limit", str(options["thinking_fail_limit"]),
             "--max-calls", str(options["max_calls"]), "--max-cost", str(options["max_cost"]),
-            "--plan-states", str(options["plan_states"]), "--plan-seconds", str(options["plan_seconds"]),
+            "--plan-states", str(options["plan_states"]),
             "--output-dir", str(results)]
     if options["temperature"]:
         argv += ["--temperature", options["temperature"]]
@@ -92,8 +92,7 @@ HYBRID2 = Framework(
         Option("no_qwen", "bool", False, "never call Qwen: goals in code's order only (a control condition)"),
         Option("explore_only", "bool", False, "no goals and no Qwen: exploration alone (the blind-exploration control)"),
         Option("seed", "int", 0, "seed of the controller's random choices", minimum=0, maximum=1_000_000),
-        Option("plan_states", "int", 200_000, "planner: states searched at most", minimum=100, maximum=5_000_000),
-        Option("plan_seconds", "int", 10, "planner: seconds at most per goal (rule-backed steps first, then guesses)", minimum=1, maximum=600),
+        Option("plan_states", "int", 50_000, "planner: states searched at most per search (no clock: the controller is deterministic)", minimum=100, maximum=5_000_000),
         Option("temperature", "str", "", "sampling temperature (empty: Qwen's recommended 1.0 with thinking)"),
         Option("stop_after_levels", "int", 0, "end the game once this many levels are completed (0 = play on)",
                minimum=0, maximum=100),

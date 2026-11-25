@@ -1,23 +1,20 @@
-"""The hybrid loop: a deterministic controller plays and learns; Qwen answers two small questions.
+"""The hybrid2 loop: a deterministic controller plays and learns; Qwen answers two narrow questions.
 
-Each turn of the loop, the controller refits the world model on every recorded move (model.py), then:
+Each turn the controller refits the world model on every recorded move (model.py), then:
 
-1. tries each game action it has never tried, once;
-2. if it has no goal that applies to this board, asks Qwen for goal candidates (qwen.py), or, when Qwen
-   gives none it can use, takes goals made by code (goals.fallback);
-3. with a goal, plans: first only with steps a rule covers, then letting guessed steps cost more
-   (planner.py); plays the plan and stops at the first board the model did not predict. A plan that
-   ends without the level ending refutes the goal;
-4. without a plan, walks to the nearest window never tried and tries it (exploration);
-5. with nothing left to try here, plans or explores from the level's first board and plays RESET;
-   failing that, marks the goal "no plan" and takes the next one.
+1. retries each action with no known direction on a board it was not tried on (the first tries too);
+2. tests an action that could be an undo (a perpendicular step, then the action);
+3. plans for the level's goals in order (goals.candidates; Qwen's picks first when Qwen is on): best-first
+   on the model, rule-backed steps first, then guesses at a higher cost (planner.py); plays the plan
+   and stops at the first board the model did not predict; a plan that ends without the level ending
+   refutes the goal. A goal with a plan only from the level's first board makes it RESET;
+4. walks to the nearest window of the model never tried (exploration);
+5. else wanders the game's own board graph (least-tried action, RESET out of dead ends).
 
-Recorded moves the rule language cannot explain trigger a surprise question (rate-limited); a
-hypothesis is kept only if a refit with it explains more moves and loses none.
-
-Every Qwen reply is one line of replies.jsonl (the lean shape, plus ``purpose``); a reply over the 15k
-thinking limit is logged and dropped, and the run goes on. Every controller decision is one line of
-hybrid_log.jsonl. Nothing here knows any game.
+Every search stops at a number of states, never on a clock, so a run without Qwen is the same run
+every time. Every Qwen reply is one line of replies.jsonl; a reply over the 15k thinking limit is a
+FAIL for that call (its files in fails/), its answer is dropped and the run goes on as without Qwen.
+Every controller decision is one line of hybrid_log.jsonl. Nothing here knows any game.
 """
 from __future__ import annotations
 
@@ -34,10 +31,10 @@ from frameworks.hybrid2.model import Model, Move, Shape, agent_index, changed, k
 from game.grid import last_grid
 
 STUCK_LIMIT = 30          # loop turns in a row without a move before the run ends
-WANDER_AFTER = 3          # loop turns in a row without a move before the controller wanders
+GOAL_CALLS = 2            # goal questions at most per level (each when code's candidate list has grown)
 RETRY_BOARDS = 8          # boards on which an action with no known direction is tried again
 PLAN_GOALS = 6            # goals planned for at most in one turn (a goal with no plan on the same model is skipped)
-PLAN_TURN_SECONDS = 8     # planning time per turn before the controller explores instead
+PLAN_TURN_STATES = 150_000  # states searched for goals in one turn before the controller explores instead
 REPLAN_EVERY = 10         # moves before a goal with no plan is searched again (and only on a changed model)
 SAME_CALLS = 3            # same-object questions at most in a run (one per level)
 SAME_AFTER = 12           # moves on a level before the same-object question
@@ -46,12 +43,12 @@ SAME_MODEL = "no plan on the same model before"
 
 class Controller:
     def __init__(self, server, session, workspace: Path, output: Path, *, max_calls: int = 40,
-                 max_cost: float = 0.7, plan_states: int = 200_000, plan_seconds: float = 10.0,
+                 max_cost: float = 0.7, plan_states: int = 50_000,
                  picture: bool = True, use_qwen: bool = True, use_goals: bool = True, seed: int = 0) -> None:
         self.server, self.session = server, session
         self.workspace, self.output = workspace, output
         self.max_calls, self.max_cost = max_calls, max_cost
-        self.plan_states, self.plan_seconds = plan_states, plan_seconds
+        self.plan_states = plan_states
         self.picture, self.use_qwen, self.use_goals = picture, use_qwen and use_goals, use_goals
         self.rng = random.Random(seed)
         self.visits: dict[tuple, int] = {}            # (level, board) -> times seen
@@ -204,21 +201,27 @@ class Controller:
                   dropped=dropped or None, cost=record.get("cost_usd"))
         return ("" if dropped else (result.text or "")), record
 
-    def ask_goal(self, state: tuple) -> bool:
-        """Make this level's goal order: code's candidates for the board (goals.candidates), and, once per
-        level when Qwen is on, Qwen's pick of up to 3 of them first. True if the level has a goal to try."""
+    def update_goals(self, state: tuple) -> None:
+        """Code's candidates for this board, made again whenever the model has changed; new ones go after
+        the level's order. When Qwen is on and new candidates came, it picks from the level's list (at most
+        GOAL_CALLS a level): its picks go first, every other candidate keeps code's order after them."""
         level = self.level
-        known = {g.text() for g in self.goals}
-        fresh = goal_language.candidates(self.model, state, known)
+        sig = (level, self.signature())
+        if self.candidates_sig == sig:
+            return
+        self.candidates_sig = sig
+        fresh = goal_language.candidates(self.model, state, {g.text() for g in self.goals})
         self.goals += fresh
-        checker = goal_language.Checker(self.model)
-        here = [g for g in self.goals if g.status in ("open", "confirmed") and checker.applies(g, state)]
-        here = sorted(here, key=lambda g: (g.status != "confirmed", self.goals.index(g)))[:len(qwen.LETTERS)]
-        order = [g.text() for g in here]
+        order = self.level_order.setdefault(level, [])
+        here = self.goal_order(state)[:len(qwen.LETTERS)]
+        new = [g.text() for g in here if g.text() not in order]
+        if not new:
+            return
+        order += new
         picked: list[str] = []
         why = ""
-        if here and self.budget_left() and level not in self.goal_calls and not self.server.out_of_time:
-            self.goal_calls[level] = 1
+        if self.budget_left() and self.goal_calls.get(level, 0) < GOAL_CALLS and not self.server.out_of_time:
+            self.goal_calls[level] = self.goal_calls.get(level, 0) + 1
             frame = self.server.frame
             prompt = qwen.goal_prompt(self.model, self.board, level + 1, frame.win_levels, len(self.server.actions),
                                       [qwen.goal_text(g) for g in self.goals if g.status == "confirmed"],
@@ -226,13 +229,10 @@ class Controller:
             text, record = self.ask("goal", prompt)
             picks, why = qwen.parse_pick(text, len(here)) if text else ([], record.get("dropped") or "empty answer")
             for index in picks:
-                goal = here[index]
-                goal.picked_by.append(record.get("reply"))
-                picked.append(goal.text())
-            order = picked + [t for t in order if t not in picked]
-        self.level_order[level] = order
-        self.note("goal_order", order=order, qwen_picks=picked, problem=why or None, new=[g.text() for g in fresh])
-        return bool(order)
+                here[index].picked_by.append(record.get("reply"))
+                picked.append(here[index].text())
+            self.level_order[level] = picked + [t for t in order if t not in picked]
+        self.note("goal_order", order=self.level_order[level], new=new, qwen_picks=picked, problem=why or None)
 
     # -- perception: tiles that show the same object ---------------------------------------------
     def explained(self, model: Model) -> set[int]:
@@ -345,17 +345,17 @@ class Controller:
         return [g for g in self.goals if g.status == "open" and checker.holds(g, predicted)]
 
     def signature(self) -> tuple:
-        """What a search on the model depends on besides the start state."""
+        """What a plan on the model depends on besides the start state: its rules and objects."""
         m = self.model
         rules = tuple(sorted(str((r["when"], r["then"], r.get("conflict"))) for r in m.rules()))
-        return (rules, len(m.tried), frozenset(m.agent_ids), tuple(sorted(m.directions.items())),
+        return (rules, frozenset(m.agent_ids), tuple(sorted(m.directions.items())),
                 frozenset(m.floors), tuple(sorted(m.mover_of.items())), tuple(sorted(m.view.items())),
                 frozenset(m.ambiguous))
 
     def explore(self, state: tuple, shape: Shape) -> planner.Plan:
         """planner.explore, skipped when ``state`` was among the states of a search that found nothing new
         on the same model (it would search the same states again)."""
-        sig = self.signature()
+        sig = (self.signature(), len(self.model.tried))   # exploring also depends on the windows met
         if self.dead_sig != sig:
             self.dead_sig, self.dead = sig, set()
         if state in self.dead:
@@ -379,20 +379,12 @@ class Controller:
         return plan
 
     def _plan_for(self, goal: goal_language.Goal, state: tuple, shape: Shape) -> planner.Plan:
-        """Best-first search on the model towards the goal: rule-covered steps only first, then letting
-        guessed steps cost more."""
+        """Best-first search on the model towards the goal; a step the model only guessed costs 4."""
         checker = goal_language.Checker(self.model)
-        moves = self.move_actions()
-        done = lambda s: checker.holds(goal, s)  # noqa: E731
-        h = lambda s: checker.distance(goal, s, shape.w)  # noqa: E731
-        plan = planner.weighted(self.model, state, shape, moves, done, max_states=self.plan_states,
-                                seconds=self.plan_seconds / 2, avoid=self.avoid, h=h, strict=True)
-        if plan.found:
-            plan.note = "strict"
-            return plan
-        plan = planner.weighted(self.model, state, shape, moves, done, max_states=self.plan_states,
-                                seconds=self.plan_seconds / 2, avoid=self.avoid, h=h)
-        plan.note = "with guesses"
+        plan = planner.weighted(self.model, state, shape, self.move_actions(), lambda s: checker.holds(goal, s),
+                                max_states=self.plan_states, avoid=self.avoid,
+                                h=lambda s: checker.distance(goal, s, shape.w))
+        plan.note = "with guesses" if plan.guessed else "rules only"
         return plan
 
     # -- the loop -----------------------------------------------------------------------------
@@ -409,10 +401,9 @@ class Controller:
                 self.note("level_start", board=self.board)
             self.maybe_ask_same()
             state, shape = self.state()
-            if idle >= WANDER_AFTER:
+            self.step(state, shape)
+            if len(self.server.actions) == moves_before and not self.server.finished:
                 self.wander()
-            else:
-                self.step(state, shape)
             idle = 0 if len(self.server.actions) > moves_before else idle + 1
         return self.server.reason
 
@@ -454,78 +445,48 @@ class Controller:
         return False
 
     def step(self, state: tuple, shape: Shape) -> None:
-        tried = {m.action for m in self.moves}
-        for action in self.game_actions():
-            if action not in tried:
-                self.note("try", action=action)
-                self.play(action, "try")
-                return
-        if self.retry():
+        """One decision: retry actions with no known direction on new boards (this is also how every
+        action is tried first), test possible undos, plan for goals, explore the model; if none of these
+        moves, run() wanders."""
+        if self.retry() or self.test_action(state, shape):
             return
-        if self.test_action(state, shape):
+        if self.use_goals and self.plan_goals(state, shape):
             return
-        goal = None
-        if self.use_goals:
-            if self.level not in self.level_order:
-                self.ask_goal(state)
-            else:
-                self.more_goals(state)
-            started = time.monotonic()
-            start = self.level_start()
-            here = (self.level, key(self.board))
-            for candidate in self.goal_order(state)[:PLAN_GOALS]:
-                plan = self.plan_for(candidate, state, shape)
-                if not plan.found and start is not None and start[0] != state and here not in self.reset_tried:
-                    # no way from here (things made or stuck since): is there one from the level's first board?
-                    again = self.plan_for(candidate, start[0], start[1], tag="start")
-                    if again.found and again.actions:
-                        self.reset_tried.add(here)
-                        self.note("reset", why=f"a plan for {candidate.text()} from the level's first board "
-                                               f"({len(again.actions)} moves), none from here")
-                        self.play("RESET", "reset")
-                        return
-                if plan.limit != SAME_MODEL:
-                    self.note("plan", goal=candidate.text(), found=plan.found, length=len(plan.actions), how=plan.note,
-                              explored=plan.explored, limit=plan.limit or None, seconds=round(plan.seconds, 2))
-                if plan.found and plan.actions:
-                    self.follow(plan, shape, "plan", candidate)
-                    return
-                if plan.found and not plan.actions:  # true already, but the level goes on
-                    candidate.status, candidate.why = "refuted", "it holds here and the level went on"
-                    continue
-                goal = goal or candidate
-                if time.monotonic() - started > PLAN_TURN_SECONDS:
-                    break
         plan = self.explore(state, shape)
         if plan.found:
             self.note("explore", length=len(plan.actions), explored=plan.explored)
             self.follow(plan, shape, "explore", None)
-            return
+
+    def plan_goals(self, state: tuple, shape: Shape) -> bool:
+        """Plan for this level's goals in order (at most PLAN_GOALS, PLAN_TURN_STATES states a turn). A goal
+        with no plan from here but one from the level's first board makes the controller RESET. True if a
+        move was played."""
+        self.update_goals(state)
+        searched = 0
         start = self.level_start()
         here = (self.level, key(self.board))
-        if start is not None and start[0] != state and here not in self.reset_tried:
-            s0, shape0 = start
-            again = (goal is not None and self.plan_for(goal, s0, shape0).found) or \
-                self.explore(s0, shape0).found
-            if again:
-                self.reset_tried.add(here)
-                self.note("reset", why="a plan or something new to try from the level's first board")
-                self.play("RESET", "reset")
-                return
-        self.note("nothing_to_do")
-        self.wander()
-
-    def more_goals(self, state: tuple) -> None:
-        """Code's new candidates once the model has changed (new kinds of things, new floors), after this
-        level's order."""
-        sig = (self.level, self.signature())
-        if self.candidates_sig == sig:
-            return
-        self.candidates_sig = sig
-        fresh = goal_language.candidates(self.model, state, {g.text() for g in self.goals})
-        if fresh:
-            self.goals += fresh
-            self.note("goal_more", new=[g.text() for g in fresh])
+        for goal in self.goal_order(state)[:PLAN_GOALS]:
+            plan = self.plan_for(goal, state, shape)
+            if plan.limit != SAME_MODEL:
+                self.note("plan", goal=goal.text(), found=plan.found, length=len(plan.actions), how=plan.note,
+                          explored=plan.explored, limit=plan.limit or None)
+            if plan.found and plan.actions:
+                self.follow(plan, shape, "plan", goal)
+                return True
+            if plan.found:  # true already, but the level goes on
+                goal.status, goal.why = "refuted", "it holds here and the level went on"
+                continue
+            if start is not None and start[0] != state and here not in self.reset_tried:
+                again = self.plan_for(goal, start[0], start[1], tag="start")
+                if again.found and again.actions:
+                    self.reset_tried.add(here)
+                    self.note("reset", why=f"a plan for {goal.text()} from the level's first board, none from here")
+                    self.play("RESET", "reset")
+                    return True
+            searched += plan.explored
+            if searched > PLAN_TURN_STATES:
+                break
+        return False
 
 
 def consistency(model: Model) -> int:

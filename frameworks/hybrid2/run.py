@@ -49,7 +49,7 @@ def play(env, output: Path, *, model: str, effort: str, provider: str, max_steps
          thinking_cap: str = "unlimited", cap_method: str = "auto", thinking_fail_limit: int = FAIL_LIMIT,
          start_level: int = 1, stop_after_levels: int = 0, temperature: float | None = None,
          harness: str = "hybrid", max_calls: int = 40, max_cost: float = 0.7, picture: bool = True,
-         use_qwen: bool = True, plan_states: int = 200_000, plan_seconds: float = 10.0, use_goals: bool = True,
+         use_qwen: bool = True, plan_states: int = 50_000, use_goals: bool = True,
          seed: int = 0) -> dict:
     output.mkdir(parents=True, exist_ok=True)
     workspace = Path(tempfile.mkdtemp(prefix="hybrid-player-"))
@@ -67,7 +67,7 @@ def play(env, output: Path, *, model: str, effort: str, provider: str, max_steps
         from frameworks.hybrid2.qwen import SYSTEM
         session.start(workspace, SYSTEM, model, effort, "player", output, provider=provider)
         controller = Controller(server, session, workspace, output, max_calls=max_calls, max_cost=max_cost,
-                                picture=picture, use_qwen=use_qwen, plan_states=plan_states, plan_seconds=plan_seconds,
+                                picture=picture, use_qwen=use_qwen, plan_states=plan_states,
                                 use_goals=use_goals, seed=seed)
         reason = controller.run()
     except Exception as exc:  # recorded in result.json; the run's records stay
@@ -144,8 +144,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--explore-only", action="store_true",
                         help="no goals and no Qwen: exploration alone (the blind-exploration control)")
     parser.add_argument("--seed", type=int, default=0, help="seed of the controller's random choices")
-    parser.add_argument("--plan-states", type=int, default=200_000)
-    parser.add_argument("--plan-seconds", type=float, default=10)
+    parser.add_argument("--plan-states", type=int, default=50_000)
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.harness != "hybrid":
@@ -160,7 +159,7 @@ def main(argv: list[str] | None = None) -> None:
               "start_level": args.start_level, "stop_after_levels": args.stop_after_levels or None,
               "max_calls": args.max_calls, "max_cost": args.max_cost, "picture": not args.no_picture,
               "qwen": not args.no_qwen and not args.explore_only, "explore_only": args.explore_only, "seed": args.seed,
-              "plan_states": args.plan_states, "plan_seconds": args.plan_seconds}
+              "plan_states": args.plan_states}
     (output / "run_config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
     try:
         env = ArcadeEnv(game_id=args.game_id, backend_url=args.backend_url, start_level=args.start_level)
@@ -170,7 +169,7 @@ def main(argv: list[str] | None = None) -> None:
                       start_level=args.start_level, stop_after_levels=args.stop_after_levels,
                       temperature=args.temperature, max_calls=args.max_calls, max_cost=args.max_cost,
                       picture=not args.no_picture, use_qwen=not args.no_qwen and not args.explore_only,
-                      plan_states=args.plan_states, plan_seconds=args.plan_seconds, use_goals=not args.explore_only,
+                      plan_states=args.plan_states, use_goals=not args.explore_only,
                       seed=args.seed)
     except (ValueError, RuntimeError) as exc:
         raise SystemExit(f"error: {exc}") from exc
