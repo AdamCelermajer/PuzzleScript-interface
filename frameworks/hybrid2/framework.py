@@ -34,7 +34,7 @@ def entry(spec: dict, resume: bool, results: Path, parent: Path) -> list[str]:
         argv.append("--no-qwen")
     if options["explore_only"]:
         argv.append("--explore-only")
-    argv += ["--seed", str(options["seed"])]
+    argv += ["--seed", str(options["seed"]), "--question", options["question"]]
     return argv + level_argv(options)
 
 
@@ -92,6 +92,8 @@ HYBRID2 = Framework(
         Option("no_qwen", "bool", False, "never call Qwen: goals in code's order only (a control condition)"),
         Option("explore_only", "bool", False, "no goals and no Qwen: exploration alone (the blind-exploration control)"),
         Option("seed", "int", 0, "seed of the controller's random choices", minimum=0, maximum=1_000_000),
+        Option("question", "str", "state", "Qwen's question: state the goal in the goal language (open), or pick "
+               "letters from code's list (closed)", choices=("state", "pick")),
         Option("plan_states", "int", 50_000, "planner: states searched at most per search (no clock: the controller is deterministic)", minimum=100, maximum=5_000_000),
         Option("temperature", "str", "", "sampling temperature (empty: Qwen's recommended 1.0 with thinking)"),
         Option("stop_after_levels", "int", 0, "end the game once this many levels are completed (0 = play on)",

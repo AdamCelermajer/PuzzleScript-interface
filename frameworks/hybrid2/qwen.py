@@ -65,8 +65,7 @@ LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWX"
 
 def goal_prompt(model: Model, board: list[list[int]], level: int, levels: int, moves: int, confirmed: list[str],
                 options: list[str]) -> str:
-    parts = [f"Level {level} of {levels}. The board as tile numbers (row 0 is the top row; the picture shows the "
-             f"same board, one number per cell):", render(board), "", f"What the program found out ({moves} moves so far):"]
+    parts = board_lines(board, level, levels) + ["", f"What the program found out ({moves} moves so far):"]
     parts += legend_lines(model, board)
     if confirmed:
         parts.append("- Earlier levels ended when: " + "; ".join(confirmed))
@@ -75,6 +74,98 @@ def goal_prompt(model: Model, board: list[list[int]], level: int, levels: int, m
     parts += ["", "Question: which of these conditions most likely ends this level? Judge from the picture what "
               "the objects are. Pick 1 to 3 letters, most likely first. Answer with JSON only:", '{"pick": [letters]}']
     return "\n".join(parts)
+
+
+def board_lines(board: list[list[int]], level: int, levels: int) -> list[str]:
+    return [f"Level {level} of {levels}. The board as tile numbers (row 0 is the top row):", render(board),
+            "The picture shows the same board as the game draws it. It has no numbers: cell (row r, column c) of the "
+            "picture is cell (r, c) of the numbers."]
+
+
+def goal_json(goal: goal_language.Goal) -> dict:
+    return {"type": goal.kind, "things": list(goal.things), "places": list(goal.places)}
+
+
+FEATURE_WORDS = {"g0": "the player stands on floor", "m1": "1 ahead is", "g1": "floor 1 ahead is", "m2": "2 ahead is",
+                 "g2": "floor 2 ahead is", "m3": "3 ahead is", "g3": "floor 3 ahead is", "mb": "1 behind is",
+                 "gb": "floor 1 behind is", "mb2": "2 behind is", "gb2": "floor 2 behind is", "act": "the action is"}
+
+
+def rule_words(model: Model, rule: dict) -> str:
+    """One learned rule in plain words (offset 0 is the player's cell, 1 the next cell in the move's
+    direction, -1 the cell behind)."""
+    kinds: dict[str, list[int]] = {}
+    for tile, mover in model.mover_of.items():
+        kinds.setdefault(mover, []).append(tile)
+
+    def value(v) -> str:
+        if v == "-":
+            return "nothing"
+        if v == AGENT:
+            return "the player"
+        if isinstance(v, str) and v in kinds:
+            return "a thing " + "/".join(map(str, sorted(kinds[v])))
+        return str(v)
+
+    def where(k: int) -> str:
+        return "the player's cell" if k == 0 else (f"{k} ahead" if k > 0 else f"{-k} behind")
+
+    when = ", ".join(f"{FEATURE_WORDS.get(f, f)} {value(v)}" for f, v in rule["when"].items())
+    then = rule["then"]
+    def who(k: int) -> str:
+        return "the player" if k == 0 else f"the thing at {where(k)}"
+
+    parts = [f"{who(a)} moves to {where(b)}" if b is not None else f"{who(a)} vanishes" for a, b in then["moves"]]
+    parts += [f"the floor at {where(int(k))} becomes {g}" for k, g in then["floors"].items()]
+    return f"When {when}: " + ("; ".join(parts) if parts else "nothing changes (blocked)")
+
+
+def state_prompt(model: Model, board: list[list[int]], level: int, levels: int, moves: int, confirmed: list[dict],
+                 options: list[dict]) -> str:
+    """The one open question: what ends this level, as goals of the goal language."""
+    parts = board_lines(board, level, levels) + ["", f"What the program found out ({moves} moves so far):"]
+    parts += legend_lines(model, board)
+    rules = sorted(model.rules(), key=lambda r: -r.get("seen", 0))[:12]
+    if rules:
+        parts += ["", "Rules it learned (the player moves one cell; 1 ahead is the next cell in the move's direction):"]
+        parts += [f"- {rule_words(model, r)}" for r in rules]
+    if confirmed:
+        parts += ["", "Earlier levels ended when these held: " + json.dumps(confirmed)]
+    if options:
+        parts += ["", "The program's own guesses for this level, in its order (none was true yet on a board where the "
+                  "level went on): " + json.dumps(options)]
+    parts += ["", "Question: what ends this level? Give 1 to 3 goals, most likely first, using any tile numbers on the "
+              "board. Answer with JSON only:",
+              '{"goals": [{"type": "all_on", "things": [tile numbers], "places": [tile numbers]}]}',
+              "Types: all_on: every thing (a tile in things) stands on a place (a tile in places); all_covered: every "
+              "place has a thing on it; some_on: at least one thing stands on a place; none_left: no thing is left "
+              "(places empty)."]
+    return "\n".join(parts)
+
+
+def parse_goals(text: str, board_tiles: set[int]) -> tuple[list[goal_language.Goal], str]:
+    """At most 3 goals of the grammar over ``board_tiles`` (the board's tiles and the tiles the model knows
+    under them); the reason when there is none."""
+    data = json_object(text)
+    if not isinstance(data, dict) or not isinstance(data.get("goals"), list):
+        return [], "no JSON object with a goals list"
+    out = []
+    for item in data["goals"][:3]:
+        if not isinstance(item, dict) or item.get("type") not in goal_language.KINDS:
+            continue
+        try:
+            things = tuple(sorted({int(x) for x in item.get("things") or []}))
+            places = tuple(sorted({int(x) for x in item.get("places") or []}))
+        except (TypeError, ValueError):
+            continue
+        if not things or not set(things) <= board_tiles or not set(places) <= board_tiles:
+            continue
+        if item["type"] == "none_left":
+            places = ()
+        elif not places:
+            continue
+        out.append(goal_language.Goal(item["type"], things, places))
+    return out, "" if out else "no goal fits the grammar and the board"
 
 
 def goal_text(goal: goal_language.Goal) -> str:

@@ -50,7 +50,7 @@ def play(env, output: Path, *, model: str, effort: str, provider: str, max_steps
          start_level: int = 1, stop_after_levels: int = 0, temperature: float | None = None,
          harness: str = "hybrid", max_calls: int = 40, max_cost: float = 0.7, picture: bool = True,
          use_qwen: bool = True, plan_states: int = 50_000, use_goals: bool = True,
-         seed: int = 0) -> dict:
+         seed: int = 0, question: str = "state") -> dict:
     output.mkdir(parents=True, exist_ok=True)
     workspace = Path(tempfile.mkdtemp(prefix="hybrid-player-"))
     server = GameServer(env, workspace, output, max_steps, max_wall_seconds,
@@ -68,7 +68,7 @@ def play(env, output: Path, *, model: str, effort: str, provider: str, max_steps
         session.start(workspace, SYSTEM, model, effort, "player", output, provider=provider)
         controller = Controller(server, session, workspace, output, max_calls=max_calls, max_cost=max_cost,
                                 picture=picture, use_qwen=use_qwen, plan_states=plan_states,
-                                use_goals=use_goals, seed=seed)
+                                use_goals=use_goals, seed=seed, question=question)
         reason = controller.run()
     except Exception as exc:  # recorded in result.json; the run's records stay
         import traceback
@@ -142,6 +142,8 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--explore-only", action="store_true",
                         help="no goals and no Qwen: exploration alone (the blind-exploration control)")
     parser.add_argument("--seed", type=int, default=0, help="seed of the controller's random choices")
+    parser.add_argument("--question", choices=("state", "pick"), default="state",
+                        help="Qwen's question: state the goal (open) or pick from code's list (closed)")
     parser.add_argument("--plan-states", type=int, default=50_000)
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args(argv)
@@ -156,7 +158,7 @@ def main(argv: list[str] | None = None) -> None:
               "thinking_fail_limit": args.thinking_fail_limit, "temperature": args.temperature,
               "start_level": args.start_level, "stop_after_levels": args.stop_after_levels or None,
               "max_calls": args.max_calls, "max_cost": args.max_cost, "picture": not args.no_picture,
-              "qwen": not args.no_qwen and not args.explore_only, "explore_only": args.explore_only, "seed": args.seed,
+              "qwen": not args.no_qwen and not args.explore_only, "explore_only": args.explore_only, "seed": args.seed, "question": args.question,
               "plan_states": args.plan_states}
     (output / "run_config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
     try:
@@ -168,7 +170,7 @@ def main(argv: list[str] | None = None) -> None:
                       temperature=args.temperature, max_calls=args.max_calls, max_cost=args.max_cost,
                       picture=not args.no_picture, use_qwen=not args.no_qwen and not args.explore_only,
                       plan_states=args.plan_states, use_goals=not args.explore_only,
-                      seed=args.seed)
+                      seed=args.seed, question=args.question)
     except (ValueError, RuntimeError) as exc:
         raise SystemExit(f"error: {exc}") from exc
     lean, hybrid = result["lean"], result["hybrid"]

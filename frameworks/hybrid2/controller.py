@@ -30,8 +30,8 @@ from frameworks.hybrid2.model import Model, Move, Shape, key
 from game.grid import last_grid
 
 STUCK_LIMIT = 30          # loop turns in a row without a move before the run ends
-GOAL_CALLS = 2            # goal questions at most per level (each when the list holds candidates Qwen has not seen)
-GOAL_AFTER = 20           # moves before the first goal question in the run's first level
+GOAL_CALLS = 2            # goal questions at most per level (a second only on a changed model)
+GOAL_AFTER = 20           # moves since the later of the level's start and the model's last change before a question
 RETRY_BOARDS = 8          # boards on which an action with no known direction is tried again
 PLAN_GOALS = 6            # goal searches at most in one turn (a goal with no plan on the same model is passed over)
 PLAN_TURN_STATES = 150_000  # states searched for goals in one turn before the controller explores instead
@@ -42,13 +42,15 @@ SAME_MODEL = "no plan on the same model before"
 class Controller:
     def __init__(self, server, session, workspace: Path, output: Path, *, max_calls: int = 40,
                  max_cost: float = 0.7, plan_states: int = 50_000,
-                 picture: bool = True, use_qwen: bool = True, use_goals: bool = True, seed: int = 0) -> None:
+                 picture: bool = True, use_qwen: bool = True, use_goals: bool = True, seed: int = 0,
+                 question: str = "state") -> None:
         self.server, self.session = server, session
         self.workspace, self.output = workspace, output
         self.max_calls, self.max_cost = max_calls, max_cost
         self.plan_states = plan_states
         self.picture, self.use_qwen, self.use_goals = picture, use_qwen and use_goals, use_goals
         self.rng = random.Random(seed)
+        self.question = question                      # "state": Qwen states goals; "pick": Qwen picks from code's list
         self.visits: dict[tuple, int] = {}            # (level, board) -> times seen
         self.edges: dict[tuple, tuple] = {}           # (level, board, action) -> board after
         self.retried: dict[str, set] = {}             # action -> boards it was tried on
@@ -56,10 +58,12 @@ class Controller:
         self.dead: set = set()                        # states from which no new window is reachable
         self.failed_plans: dict[tuple, tuple] = {}    # (goal key, level, from) -> (signature, move) of a search without a plan
         self.level_order: dict[int, list] = {}        # level -> goals in the order to try them
-        self.shown: dict[int, set] = {}               # level -> goal keys Qwen was shown
+        self.call_sigs: dict[int, list] = {}          # level -> model signature at each Qwen call
+        self.skip_noted: set[int] = set()             # levels where a call was skipped for a confirmed goal
+        self.level_start_move = 0                     # moves played when the current level began
+        self.sig_move = 0                             # moves played when the model last changed
         self.first_board: list[list[int]] | None = None   # the current level's first board
         self.avoid_sig: tuple | None = None           # model signature ``avoid`` belongs to
-        self.first_level = int(server.frame.levels_completed)
         self.candidates_sig: tuple | None = None
         self.refuted_upto = 0                         # moves already checked against the open goals
         self.refuted_sig: tuple | None = None
@@ -68,7 +72,6 @@ class Controller:
         self.goals: list[goal_language.Goal] = []
         self.calls = 0
         self.cost = 0.0
-        self.goal_calls: dict[int, int] = {}
         self.surprised: dict[tuple, int] = {}        # (state, action) -> surprises
         self.avoid: set = set()
         self.counts = {"retry": 0, "plan": 0, "explore": 0, "wander": 0, "reset": 0, "surprises": 0}
@@ -98,10 +101,10 @@ class Controller:
         with self.log.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(line, default=str) + "\n")
 
-    def play(self, action: str, why: str, state: tuple | None = None) -> Move | None:
+    def play(self, action: str, why: str, state: tuple | None = None, goal=None) -> Move | None:
         """Play one action. A move that ends the level is logged, and the goals that hold on the board the
         model predicts after it (from ``state``, the abstract state before it) are confirmed. RESET makes
-        the level's failed goal searches be tried again."""
+        the level's failed goal searches be tried again. ``goal``: the goal of the plan this move belongs to."""
         before, level = self.board, self.level
         shape = Shape(len(before), len(before[0]))
         if state is None:
@@ -124,7 +127,8 @@ class Controller:
             for won in credited:
                 won.status = "confirmed"
                 won.levels.append(level + 1)
-            self.note("level_completed", level=level + 1, goal=[g.text() for g in credited] or None, by=why)
+            self.note("level_completed", level=level + 1, goal=[g.text() for g in credited] or None, by=why,
+                      plan_goal=goal.text() if goal is not None else None)
         if action == "RESET":
             self.failed_plans = {k: v for k, v in self.failed_plans.items() if k[1] != level}
         return move
@@ -135,7 +139,7 @@ class Controller:
         checker = goal_language.Checker(self.model)
         model_sig = self.signature()
         if model_sig != self.avoid_sig:  # pairs that surprised the controller on an older model may work now
-            self.avoid_sig, self.avoid = model_sig, set()
+            self.avoid_sig, self.avoid, self.sig_move = model_sig, set(), len(self.server.actions)
         sig = model_sig if self.goals else None
         since = self.refuted_upto if sig == self.refuted_sig else 0   # all boards again once the model changed
         self.refuted_sig, self.refuted_upto = sig, len(self.moves)
@@ -218,41 +222,74 @@ class Controller:
 
     def update_goals(self, state: tuple) -> None:
         """Code's candidates for this board, made again whenever the model has changed; new ones go after
-        the level's order. When Qwen is on and the list holds candidates it has not seen, it picks from the
-        level's list (at most GOAL_CALLS a level; in the run's first level only after GOAL_AFTER moves, so
-        the basic moves and rules are known): its picks go first, every other candidate keeps code's order."""
+        the level's order."""
         level = self.level
         sig = (level, self.signature())
-        checker = goal_language.Checker(self.model)
-        if self.candidates_sig != sig:
-            self.candidates_sig = sig
-            self.goals += goal_language.candidates(self.model, state, {checker.key(g) for g in self.goals})
-            order = self.level_order.setdefault(level, [])
-            new = [g for g in self.goal_order(state) if all(g is not o for o in order)]
-            if new:
-                order += new
-                self.note("goal_order", order=[g.text() for g in order], new=[g.text() for g in new])
-        here = self.goal_order(state)[:len(qwen.LETTERS)]
-        shown = self.shown.setdefault(level, set())
-        ready = level > self.first_level or len(self.server.actions) >= GOAL_AFTER
-        if (not ready or all(checker.key(g) in shown for g in here) or not self.budget_left()
-                or self.goal_calls.get(level, 0) >= GOAL_CALLS or self.server.out_of_time):
+        if self.candidates_sig == sig:
             return
-        self.goal_calls[level] = self.goal_calls.get(level, 0) + 1
-        shown |= {checker.key(g) for g in here}
-        frame = self.server.frame
-        prompt = qwen.goal_prompt(self.model, self.board, level + 1, frame.win_levels, len(self.server.actions),
-                                  [qwen.goal_text(g) for g in self.goals if g.status == "confirmed"],
-                                  [qwen.goal_text(g) for g in here])
-        text, record = self.ask("goal", prompt)
-        picks, why = qwen.parse_pick(text, len(here)) if text else ([], record.get("dropped") or "empty answer")
-        picked = [here[index] for index in picks]
-        for goal in picked:
-            goal.picked_by.append(record.get("reply"))
+        self.candidates_sig = sig
+        checker = goal_language.Checker(self.model)
+        self.goals += goal_language.candidates(self.model, state, {checker.key(g) for g in self.goals})
         order = self.level_order.setdefault(level, [])
-        self.level_order[level] = picked + [g for g in order if all(g is not p for p in picked)]
-        self.note("goal_pick", order=[g.text() for g in self.level_order[level]], qwen_picks=[g.text() for g in picked],
-                  problem=why or None)
+        new = [g for g in self.goal_order(state) if all(g is not o for o in order)]
+        if new:
+            order += new
+            self.note("goal_order", order=[g.text() for g in order], new=[g.text() for g in new])
+
+    def maybe_ask(self, state: tuple) -> None:
+        """Qwen's question, after a turn whose goal search found no plan: once GOAL_AFTER moves have passed
+        since the later of the level's start and the model's last change; never while a confirmed goal
+        applies; at most GOAL_CALLS a level, a second only on a model that differs from the first call's.
+        Qwen's goals (or picks) go first in the level's order; code's list stays behind them."""
+        level = self.level
+        calls = self.call_sigs.setdefault(level, [])
+        sig = self.signature()
+        if (not self.budget_left() or self.server.out_of_time or len(calls) >= GOAL_CALLS
+                or (calls and sig == calls[0])
+                or len(self.server.actions) - max(self.level_start_move, self.sig_move) < GOAL_AFTER):
+            return
+        checker = goal_language.Checker(self.model)
+        if any(g.status == "confirmed" and checker.applies(g, state) for g in self.goals):
+            if level not in self.skip_noted:
+                self.skip_noted.add(level)
+                self.note("goal_call_skipped", why="a confirmed goal applies")
+            return
+        calls.append(sig)
+        code = self.goal_order(state)
+        frame = self.server.frame
+        confirmed = [g for g in self.goals if g.status == "confirmed"]
+        if self.question == "pick":
+            here = code[:len(qwen.LETTERS)]
+            prompt = qwen.goal_prompt(self.model, self.board, level + 1, frame.win_levels, len(self.server.actions),
+                                      [qwen.goal_text(g) for g in confirmed], [qwen.goal_text(g) for g in here])
+            text, record = self.ask("goal", prompt)
+            picks, why = qwen.parse_pick(text, len(here)) if text else ([], record.get("dropped") or "empty answer")
+            stated = [here[index] for index in picks]
+        else:
+            prompt = qwen.state_prompt(self.model, self.board, level + 1, frame.win_levels, len(self.server.actions),
+                                       [qwen.goal_json(g) for g in confirmed], [qwen.goal_json(g) for g in code[:8]])
+            text, record = self.ask("goal", prompt)
+            tiles = {x for row in self.board for x in row} | set(self.model.floors) | set(self.model.mover_of)
+            stated, why = qwen.parse_goals(text, tiles) if text else ([], record.get("dropped") or "empty answer")
+        code_keys = [checker.key(g) for g in code]
+        chosen, logged = [], []
+        for goal in stated:
+            k = checker.key(goal)
+            same = next((g for g in self.goals if checker.key(g) == k), None)
+            if same is None:   # a goal code did not have: checked against the recorded boards like code's
+                refuted = checker.refuted(goal)
+                if refuted:
+                    goal.status, goal.why = "refuted", refuted
+                self.goals.append(goal)
+                same = goal
+            same.picked_by.append(record.get("reply"))
+            rank = code_keys.index(k) if k in code_keys else None
+            logged.append({"goal": same.text(), "code_rank": rank, "status": same.status})
+            if same.status in ("open", "confirmed") and all(same is not c for c in chosen):
+                chosen.append(same)
+        order = self.level_order.setdefault(level, [])
+        self.level_order[level] = chosen + [g for g in order if all(g is not c for c in chosen)]
+        self.note("goal_stated", call=record.get("reply"), question=self.question, stated=logged, problem=why or None)
 
     # -- playing plans ------------------------------------------------------------------------
     def follow(self, plan: planner.Plan, shape: Shape, why: str, goal: goal_language.Goal | None) -> str:
@@ -263,7 +300,7 @@ class Controller:
             if self.server.finished:
                 return "game over"
             predicted = plan.states[index] if index < len(plan.states) else None
-            move = self.play(action, why, state)
+            move = self.play(action, why, state, goal)
             if move is None:
                 return "refused"
             if move.level_up:
@@ -359,7 +396,7 @@ class Controller:
             moves_before = len(self.server.actions)
             self.refit()
             if self.level != level_seen:
-                level_seen, self.first_board = self.level, self.board
+                level_seen, self.first_board, self.level_start_move = self.level, self.board, len(self.server.actions)
                 self.note("level_start", board=self.board)
             state, shape = self.state()
             self.step(state, shape)
@@ -445,4 +482,5 @@ class Controller:
             searches, searched = searches + 1, searched + plan.explored
             if searches >= PLAN_GOALS or searched > PLAN_TURN_STATES:
                 break
+        self.maybe_ask(state)
         return False

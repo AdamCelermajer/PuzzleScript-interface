@@ -65,11 +65,20 @@ ending refutes its goal only if the goal holds on the real board (else it is a s
 before the move budget, the wall clock or the game's end. Every search stops at a number of states,
 never on a clock, so a run without Qwen is the same run every time.
 
-## What Qwen is asked (each call one question, JSON answer, the board picture)
+## What Qwen is asked (one question, JSON answer, with the board picture)
 
-- **Goal** (`purpose: goal`, when code's candidate list for the level has grown, at most 2 a level):
-  the candidates as a lettered list; Qwen picks up to 3 letters. Its picks go first in the level's
-  order and every other candidate stays after them, so Qwen on tries everything Qwen off tries.
+**What ends this level?** (`purpose: goal`, `--question state`, the default). Shown: the board as numbers,
+the picture (it has no numbers; cells match by position), what code found out (the player, things,
+floors), at most 12 learned rules in plain words, goals confirmed on earlier levels, and code's first 8
+candidates, all as JSON. Qwen answers with at most 3 goals of the goal language over tiles on the board
+(or under the pictures on it). Each is checked like code's: refuted on the recorded boards, then planned.
+Qwen's goals go first in the level's order; code's list stays behind them, so a wrong answer costs
+searches, not coverage. `--question pick` keeps the closed pick (letters from code's list) until the paid
+probe has passed (council instruction 11).
+
+**When:** after a turn whose goal search found no plan, once 20 moves have passed since the later of the
+level's start and the model's last change; never while a confirmed goal applies; at most 2 a level, the
+second only on a model that differs from the first call's.
 
 A reply over 15,000 thinking tokens is a FAIL for that call: its answer is dropped, and its prompt,
 thinking and `why.md` are written to `fails/<call>-<purpose>/fail/` (the lean harness's files). The
@@ -78,7 +87,7 @@ controller then goes on exactly as without Qwen: code's goal order for that leve
 ## Tuned constants
 
 3 cells ahead and 2 behind; a rare tile is on the board at most 4 times; at most 24 goal candidates;
-an action with no direction is retried on up to 8 boards; 6 goal searches and 150,000 states a turn, 50,000 per
+an action with no direction is retried on up to 8 boards; Qwen is asked 20 moves after the level starts or the model changes, at most twice a level; 6 goal searches and 150,000 states a turn, 50,000 per
 search; a failed goal is searched again after 10 moves; a guessed step costs 4 and the distance weighs
 2; a picture joins the player when 80% of its moves agree; wander
 RESETs out of a dead end, or with chance 1/4 once the next board was seen more than 6 times.
