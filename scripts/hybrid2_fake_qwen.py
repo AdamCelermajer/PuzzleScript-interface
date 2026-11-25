@@ -5,9 +5,11 @@ Qwen session, then the script checks what the paid runs depend on.
         --out output/hybrid2/fake/sticky [--max-steps 200]
 
 The fake answers: the first call of the run is over the 15k thinking limit (a FAIL: its files must be
-written and its answer dropped); every goal question picks the last letter offered; every same-object
-question names the two most common tile numbers on the board as one object (a wrong merge, which code
-must reject unless it really explains more moves). No model is called. A sealed test game is refused.
+written and its answer dropped); every goal question picks the last letter offered (``--pick-first``: the
+first, which leaves code's order as it is, so the run must replay the no-Qwen run action for action);
+every same-object question names the two most common tile numbers on the board as one object (a wrong
+merge, which code must reject unless it really explains more moves). No model is called. A sealed test
+game is refused.
 """
 from __future__ import annotations
 
@@ -28,7 +30,8 @@ SPLIT = json.loads((Path(__file__).resolve().parents[1] / "frameworks/hybrid2/ga
 
 
 class FakeSession:
-    def __init__(self) -> None:
+    def __init__(self, pick_first: bool = False) -> None:
+        self.pick_first = pick_first
         self.replies: list[dict] = []
         self.last_request: dict = {}
         self.last_thinking = ""
@@ -53,7 +56,8 @@ class FakeSession:
         self.replies.append({"turn": n, "thinking_on": True, "thinking_tokens": 100, "cost_usd": 0.0})
         if '"pick"' in text:
             letters = re.findall(r"^([A-X]): ", text, re.M)
-            return SimpleNamespace(text=json.dumps({"pick": letters[-1:]}), timed_out=False, error="")
+            return SimpleNamespace(text=json.dumps({"pick": letters[:1] if self.pick_first else letters[-1:]}),
+                                   timed_out=False, error="")
         board = [int(x) for line in text.split("\n\n")[0].splitlines()[2:] for x in line.split()[1:]]
         common = [t for t, _ in Counter(board).most_common(2)]
         return SimpleNamespace(text=json.dumps({"same": [common]}), timed_out=False, error="")
@@ -65,10 +69,11 @@ def main() -> None:
     parser.add_argument("--backend-url", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--max-steps", type=int, default=200)
+    parser.add_argument("--pick-first", action="store_true", help="always pick letter A (code's own first goal)")
     args = parser.parse_args()
     if args.game_id in SPLIT["sealed_test"]:
         raise SystemExit(f"refused: {args.game_id} is a sealed test game")
-    run_module.create_session = lambda harness: FakeSession()
+    run_module.create_session = lambda harness: FakeSession(args.pick_first)
     env = ArcadeEnv(game_id=args.game_id, backend_url=args.backend_url)
     result = run_module.play(env, args.out, model="fake", effort="xhigh", provider="", max_steps=args.max_steps,
                              max_wall_seconds=1800)

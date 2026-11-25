@@ -34,7 +34,7 @@ STUCK_LIMIT = 30          # loop turns in a row without a move before the run en
 GOAL_CALLS = 2            # goal questions at most per level (each when the list holds candidates Qwen has not seen)
 GOAL_AFTER = 20           # moves before the first goal question in the run's first level
 RETRY_BOARDS = 8          # boards on which an action with no known direction is tried again
-PLAN_GOALS = 6            # goals planned for at most in one turn (a goal with no plan on the same model is skipped)
+PLAN_GOALS = 6            # goal searches at most in one turn (a goal with no plan on the same model is passed over)
 PLAN_TURN_STATES = 150_000  # states searched for goals in one turn before the controller explores instead
 REPLAN_EVERY = 10         # moves before a goal with no plan is searched again (and only on a changed model)
 SAME_CALLS = 3            # same-object questions at most in a run (one per level)
@@ -449,23 +449,25 @@ class Controller:
             self.follow(plan, shape, "explore", None)
 
     def plan_goals(self, state: tuple, shape: Shape) -> bool:
-        """Plan for this level's goals in order (at most PLAN_GOALS, PLAN_TURN_STATES states a turn). True if a
-        move was played."""
+        """Plan for this level's goals in order: at most PLAN_GOALS searches and PLAN_TURN_STATES states a
+        turn; a goal with no plan on the same model is passed over without a search, so every goal in the
+        order is reached over the turns. True if a move was played."""
         self.update_goals(state)
-        searched = 0
-        for goal in self.goal_order(state)[:PLAN_GOALS]:
+        searches, searched = 0, 0
+        for goal in self.goal_order(state):
             plan = self.plan_for(goal, state, shape)
-            if plan.limit != SAME_MODEL:
-                self.note("plan", goal=goal.text(), found=plan.found, length=len(plan.actions), how=plan.note,
-                          explored=plan.explored, limit=plan.limit or None)
+            if plan.limit == SAME_MODEL:
+                continue
+            self.note("plan", goal=goal.text(), found=plan.found, length=len(plan.actions), how=plan.note,
+                      explored=plan.explored, limit=plan.limit or None)
             if plan.found and plan.actions:
                 self.follow(plan, shape, "plan", goal)
                 return True
             if plan.found:  # true already, but the level goes on
                 goal.status, goal.why = "refuted", "it holds here and the level went on"
                 continue
-            searched += plan.explored
-            if searched > PLAN_TURN_STATES:
+            searches, searched = searches + 1, searched + plan.explored
+            if searches >= PLAN_GOALS or searched > PLAN_TURN_STATES:
                 break
         return False
 
