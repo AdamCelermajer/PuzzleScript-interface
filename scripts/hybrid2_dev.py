@@ -62,7 +62,7 @@ def main() -> None:
     (args.out / "summary.json").write_text(json.dumps(rows, indent=1), encoding="utf-8")
     total = sum(r["levels"] or 0 for r in rows)
     for r in rows:
-        print(f"{r['game']:<40} {r['levels']}/{r['of']}  moves {r['moves']:>4}  {r['reason']:<18} {r['seconds']:>6}s  "
+        print(f"{r['game']:<40} {r['levels']}/{r['of']}  moves {r['moves']}  {r['reason']}  {r['seconds']}s  "
               f"unexpl {r['unexplained']}  {r['kinds']}" + (f"  ERROR {r['error']}" if r["error"] else ""))
     print(f"total levels {total} over {len(rows)} games")
 

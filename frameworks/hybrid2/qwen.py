@@ -59,8 +59,6 @@ def legend_lines(model: Model, board: list[list[int]]) -> list[str]:
         lines.append(f"- Tiles not walked on or moved yet (unknown; not necessarily walls): {', '.join(map(str, other))}")
     for group in model.animated:
         lines.append(f"- Tiles {', '.join(map(str, group))} are one tile that changes picture by itself")
-    if model.repeat:
-        lines.append("- A move slides on until something blocks it")
     return lines
 
 
@@ -86,8 +84,7 @@ def goal_text(goal: goal_language.Goal) -> str:
     things = " or ".join(map(str, goal.things))
     places = " or ".join(map(str, goal.places))
     return {"all_on": f"every {things} stands on a {places}", "all_covered": f"every {places} has a {things} on it",
-            "some_on": f"a {things} stands on a {places}", "none_left": f"no {things} is left on the board",
-            "exact": f"every {things} stands on a {places} and every {places} has a {things} on it"}[goal.kind]
+            "some_on": f"a {things} stands on a {places}", "none_left": f"no {things} is left on the board"}[goal.kind]
 
 
 def parse_pick(text: str, n: int) -> tuple[list[int], str]:

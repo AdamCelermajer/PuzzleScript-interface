@@ -12,20 +12,19 @@ needs it (``Model.fit``); a fit is deterministic. Its built-in assumptions are t
    alone, or one mover on one floor (the appearance table). What lies under a mover is remembered
    from when the cell was last seen uncovered, and an earlier board seen again on the level brings
    back what was remembered then (undo, reset).
-4. A move changes only the cells on the line from the agent in the move's direction. Its effect: some
-   movers on that line advance or vanish, and some floors change.
-5. Which effect happens depends only on the window: the floor under the agent and the mover and floor
-   of the next three cells (or the board's edge). The four directions share their rules unless the
-   recorded moves say otherwise (the action is a feature the learner uses last).
-6. If a recorded move carried the agent more than one cell, moves repeat until blocked (sliding),
-   and each recorded move is explained as a chain of one-cell steps.
-7. Tiles that change in place away from the agent's line are one tile with several pictures
+4. A move changes only the cells on the line from the agent in the move's direction and the BACK cells
+   behind it. Its effect: movers there advance, vanish or appear, and floors change. Changes elsewhere
+   are recorded and masked.
+5. Which effect happens depends only on the window: the floor under the agent, the mover and floor of
+   the next three cells and of the two behind (or the board's edge), and the action, used last.
+6. Tiles that change in place away from the agent's line are one tile with several pictures
    (animation): the model compares boards with such tiles merged.
-8. An action that brings back the board before the last change is an undo; RESET brings back the
+7. An action that brings back the board before the last change is an undo; RESET brings back the
    level's first board. Other actions that change nothing are no-ops.
 
-Effects and rules are data: an effect is ``(moves, floors)``, ``moves`` a tuple of ``(from, to)``
-offsets along the line (``to`` None: the mover vanished) and ``floors`` a tuple of ``(offset, new floor)``.
+Effects and rules are data: an effect is ``(moves, floors, spawns)``, ``moves`` a tuple of ``(from, to)``
+offsets along the line (``to`` None: the mover vanished), ``floors`` a tuple of ``(offset, new floor)``
+and ``spawns`` a tuple of ``(offset, mover)``.
 Which effect happens in which window is learned as a decision tree over the window's features; its
 leaves are the readable rules (``rules()``).
 """
@@ -48,7 +47,6 @@ GROUND_FEATURES = {0, 2, 4, 6, 8, 10}   # indices of floor features
 ACT = 11
 WINDOW = 3                        # cells ahead of the agent that the features look at
 BACK = 2                          # cells behind the agent an effect may change (pull, repel)
-MAX_REPEAT = 64                   # one-cell steps at most in one repeated move
 
 
 # ---------------------------------------------------------------------------------------------
@@ -173,8 +171,8 @@ def entropy(counts: Counter) -> float:
 # (ALWAYS) and then on the first feature in this order that separates the effects; the general one splits
 # by information gain. A prediction is the specific tree's rule when its leaf's examples had the query's
 # value of every feature the specific tree splits on somewhere; otherwise it is a guess, and the general
-# tree's effect is used (25 Nov: the specific tree alone said a crate behind the agent stays put when the agent stands
-# on a target, from three examples, and hid okosban's plans).
+# tree's effect is used (the specific tree alone can generalise from a handful of examples under one
+# agent floor to values it never saw there).
 ORDER = (1, 0, 2, 3, 4, 7, 8, 9, 10, 5, 6, ACT)
 ALWAYS = (1, 0, 2)   # m1, g0, g1
 
@@ -250,7 +248,6 @@ class Model:
         self.show: dict[tuple[str, int], int] = {}   # (mover, floor) -> tile (the most common picture)
         self.show_sets: dict[tuple[str, int], set] = defaultdict(set)   # (mover, floor) -> every picture seen
         self.show_n: Counter = Counter()
-        self.repeat = False
         self.undo_actions: set[str] = set()
         self.noop_actions: set[str] = set()
         self.reset_ok = 0
@@ -265,8 +262,6 @@ class Model:
         self.shapes: dict[int, Shape] = {}
         self.current: tuple | None = None            # abstract state after the last move
         self.current_shape: Shape | None = None
-        self.level_start: tuple | None = None        # abstract state at the start of the current level
-        self.level_start_board: Board | None = None
         self.seen_states: dict[tuple, tuple] = {}    # board -> abstract state, on the current level
         self._cache: dict[tuple, tuple[tuple, str]] = {}
         self.fit_seconds = 0.0
@@ -487,7 +482,6 @@ class Model:
         movers = UnionFind()
         floors: set[int] = set()
         seen: Counter = Counter()          # (who, floor under, picture) -> times
-        repeat = False
         for move in self._effective():
             d = self.directions.get(move.action)
             before, after = self.vboard(move.before), self.vboard(move.after)
@@ -500,8 +494,6 @@ class Model:
                 continue
             diff = set(changed(before, after))
             kq = line.index(q)
-            if kq > 1:
-                repeat = True
             at = lambda board, cell: board[cell[0]][cell[1]]  # noqa: E731
             # Read from the shape of the change alone: cells ahead of where the agent stopped that changed
             # are where pushed things ended; cells it passed that changed are where they started (and the
@@ -538,7 +530,6 @@ class Model:
                 movers.union(tile_from, tile_to)
                 floors.add(under)
                 seen[(tile_to, under, tile_to)] += 1         # the mover's type is set below
-        self.repeat = repeat
         groups = movers.groups()
         self.mover_of = {tile: AGENT for tile in agent}
         for rep, members in groups.items():
@@ -713,52 +704,6 @@ class Model:
             return None
         return effect
 
-    def _generic(self, state: tuple, shape: Shape, p: int, d: tuple[int, int], target: tuple) -> list[tuple]:
-        """One-cell effects a repeated move is explained with (sliding): step, push one, push two,
-        push into something that swallows the pushed thing (its floor changes to what the board shows)."""
-        r, c = divmod(p, shape.w)
-        out = [((0, 1),), ((0, 1), (1, 2)), ((0, 1), (1, 2), (2, 3))]
-        effects = [(m, (), ()) for m in out]
-        rr, cc = r + 2 * d[0], c + 2 * d[1]
-        if shape.inside(rr, cc):
-            index = shape.index(rr, cc)
-            floor = target[index][1]
-            if floor != state[index][1] and floor != UNKNOWN:
-                effects.append((((0, 1), (1, None)), ((2, floor),), ()))
-        effects.append((((0, 1), (1, None)), (), ()))
-        return effects
-
-    def _decompose(self, state: tuple, shape: Shape, p: int, d: tuple[int, int], target: tuple,
-                   line: list[int], action: str) -> list[tuple[tuple, tuple]] | None:
-        """A repeated move as one-cell steps: [(features, effect)], ending with a blocked step. Cells off
-        the line are not looked at (the caller records them)."""
-        line_set = set(line)
-
-        def search(current: tuple, at: int, depth: int) -> list | None:
-            feats = self.features(current, shape, at, d, action)
-            if all(current[i] == target[i] for i in line):
-                return [(feats, BLOCKED)]
-            if depth >= MAX_REPEAT:
-                return None
-            for effect in self._generic(current, shape, at, d, target):
-                nxt = self.apply(current, shape, at, d, effect)
-                if nxt is None:
-                    continue
-                to = at + d[0] * shape.w + d[1]
-                if nxt[to][0] != AGENT:
-                    continue
-                k_to = line.index(to) if to in line_set else None
-                if k_to is None:
-                    continue
-                if any(nxt[i] != target[i] for i in line[:k_to]):  # cells passed must be final
-                    continue
-                rest = search(nxt, to, depth + 1)
-                if rest is not None:
-                    return [(feats, effect)] + rest
-            return None
-
-        return search(state, p, 0)
-
     def _replay(self) -> None:
         state: tuple | None = None
         shape: Shape | None = None
@@ -833,8 +778,6 @@ class Model:
         self.undo_actions = {a for a, n in undo_ok.items() if n and not undo_bad[a]}
         self.noop_actions = {a for a, n in noop_seen.items() if n and not noop_bad[a] and a not in self.undo_actions}
         self.current, self.current_shape = state, shape
-        self.level_start = start_state
-        self.level_start_board = start_board
         self.seen_states = seen
 
     def _explain_move(self, move: Move, state: tuple, shape: Shape, after: Board) -> dict:
@@ -851,14 +794,6 @@ class Model:
         # status says which cells the language left out ("partial").
         off = [i for i in range(len(state)) if state[i] != target[i] and i not in near]
         extra = {"off": [list(divmod(i, shape.w)) for i in off[:6]], "kind": "partial"} if off else {}
-        if self.repeat:
-            steps = self._decompose(state, shape, p, d, target, line, move.action)
-            if steps is None:
-                return {"kind": "unexplained", "why": "no chain of one-cell steps explains this move"}
-            for feats, effect in steps:
-                self.examples.append((feats, effect, move.i))
-                self.tried.add(self.novelty(feats))
-            return {"kind": "move", "steps": len(steps), "effect": effect_text(steps[0][1]), **extra}
         cells = [(-k, index) for k, index in enumerate(back, start=1)][::-1] + list(enumerate(line))
         effect = self._explain_single(state, shape, p, d, target, cells)
         feats = self.features(state, shape, p, d, move.action)
@@ -921,23 +856,9 @@ class Model:
         p = agent_index(state)
         if p is None:
             return None, "no agent"
-        how = "rule"
-        for _ in range(MAX_REPEAT if self.repeat else 1):
-            feats = self.features(state, shape, p, d, action)
-            effect, why = self.predict_effect(feats)
-            if why != "rule":
-                how = why
-            if effect == BLOCKED:
-                break
-            nxt = self.apply(state, shape, p, d, effect)
-            if nxt is None:
-                break
-            moved = agent_index(nxt)
-            state = nxt
-            if moved is None or moved == p:
-                break
-            p = moved
-        return state, how
+        effect, how = self.predict_effect(self.features(state, shape, p, d, action))
+        nxt = self.apply(state, shape, p, d, effect)
+        return (state if nxt is None else nxt), how
 
     def render(self, state: tuple, shape: Shape) -> list[list[int | None]]:
         """The tiles a state shows; None where the appearance table does not know the picture."""
@@ -1010,7 +931,7 @@ class Model:
                 "floors": sorted(self.floors),
                 "pictures": {f"{m} on {g}": t for (m, g), t in sorted(self.show.items(), key=lambda kv: str(kv[0]))},
                 "animated": self.animated, "directions": {a: list(d) for a, d in sorted(self.directions.items())},
-                "repeat": self.repeat, "undo": sorted(self.undo_actions), "nothing": sorted(self.noop_actions),
+                "undo": sorted(self.undo_actions), "nothing": sorted(self.noop_actions),
                 "untested": sorted(self.ambiguous)}
 
 

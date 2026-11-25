@@ -7,8 +7,6 @@ A goal names tile numbers, as the board shows them; the world model maps them to
 - ``all_covered``: every place has a thing on it; there is at least one place.
 - ``some_on``: at least one thing stands on a place.
 - ``none_left``: no thing remains (a thing that never moved counts by its tile number).
-- ``exact``: ``all_on`` and ``all_covered`` at once (as many things on places as places; PuzzleScript
-  games often state both).
 
 A goal is refuted when it holds on a board where the level went on (every recorded board after a move
 that did not end the level, and every level's first board). Nothing here knows any game.
@@ -18,7 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-KINDS = ("all_on", "all_covered", "some_on", "none_left", "exact")
+KINDS = ("all_on", "all_covered", "some_on", "none_left")
 
 
 @dataclass
@@ -37,8 +35,7 @@ class Goal:
         things = "/".join(map(str, self.things))
         places = "/".join(map(str, self.places))
         return {"all_on": f"every {things} on {places}", "all_covered": f"every {places} covered by {things}",
-                "some_on": f"some {things} on {places}", "none_left": f"no {things} left",
-                "exact": f"every {things} on {places} and every {places} covered"}[self.kind]
+                "some_on": f"some {things} on {places}", "none_left": f"no {things} left"}[self.kind]
 
     def as_json(self) -> dict:
         return {"type": self.kind, "things": list(self.things), "places": list(self.places), "source": self.source,
@@ -107,11 +104,6 @@ class Checker:
             return bool(spots) and all(cell[0] is not None and cell[0] in movers for cell in spots)
         if goal.kind == "some_on":
             return any(is_thing(cell) and cell[1] in places for cell in state)
-        if goal.kind == "exact":
-            things = [cell for cell in state if is_thing(cell)]
-            spots = [cell for cell in state if cell[1] in places]
-            return (bool(things) and all(cell[1] in places for cell in things)
-                    and all(cell[0] is not None and cell[0] in movers for cell in spots))
         return False
 
     def distance(self, goal: Goal, state: tuple, width: int) -> int:
@@ -131,9 +123,6 @@ class Checker:
         def nearest(cell, others) -> int:
             return min((abs(cell[0] - o[0]) + abs(cell[1] - o[1]) for o in others), default=0)
 
-        if goal.kind == "exact":
-            return (sum(nearest(cell, [c for c, _ in spots]) for cell, on in things if not on)
-                    + sum(nearest(cell, [c for c, _ in things]) for cell, covered in spots if not covered))
         if goal.kind == "all_on":
             return sum(nearest(cell, [c for c, _ in spots]) for cell, on in things if not on)
         if goal.kind == "all_covered":
@@ -173,7 +162,7 @@ class Checker:
 def candidates(model, state: tuple, known: set[str], limit: int = 24) -> list[Goal]:
     """Code's goals for this board, in code's order, without the ``known`` ones and the ones the recorded
     boards rule out. A *rare* tile is a floor tile on the board at most 4 times (rarest first). In order:
-    for each kind of thing on the board and each rare tile, every thing on it / it covered / both; the
+    for each kind of thing on the board and each rare tile, every thing on it / it covered; the
     player on a rare tile; no thing of a kind left; no rare tile left. At most ``limit``."""
     from collections import Counter
 
@@ -186,7 +175,7 @@ def candidates(model, state: tuple, known: set[str], limit: int = 24) -> list[Go
         kinds.setdefault(mover, []).append(tile)
     present = sorted({m for m, _ in state if m is not None} - {AGENT})
     goals = [Goal(kind, tuple(sorted(kinds[m])), (g,), source="code")
-             for m in present for g in rare for kind in ("all_on", "all_covered", "exact")]
+             for m in present for g in rare for kind in ("all_on", "all_covered")]
     if AGENT in kinds and any(m == AGENT for m, _ in state):
         goals += [Goal("some_on", tuple(sorted(kinds[AGENT])), (g,), source="code") for g in rare]
     goals += [Goal("none_left", tuple(sorted(kinds[m])), (), source="code") for m in present]

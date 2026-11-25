@@ -7,7 +7,7 @@ Each turn the controller refits the world model on every recorded move (model.py
 3. plans for the level's goals in order (goals.candidates; Qwen's picks first when Qwen is on): best-first
    on the model, rule-backed steps first, then guesses at a higher cost (planner.py); plays the plan
    and stops at the first board the model did not predict; a plan that ends without the level ending
-   refutes the goal. A goal with a plan only from the level's first board makes it RESET;
+   refutes the goal;
 4. walks to the nearest window of the model never tried (exploration);
 5. else wanders the game's own board graph (least-tried action, RESET out of dead ends).
 
@@ -71,7 +71,6 @@ class Controller:
         self.goal_calls: dict[int, int] = {}
         self.surprised: dict[tuple, int] = {}        # (state, action) -> surprises
         self.avoid: set = set()
-        self.reset_tried: set = set()                # (level, board) where a RESET was played for lack of a plan
         self.counts = {"try": 0, "retry": 0, "test": 0, "plan": 0, "explore": 0, "wander": 0, "reset": 0, "surprises": 0}
         self.tests: dict[str, int] = {}              # action -> undo-or-move tests played
         self.level_moves: dict[int, int] = {}
@@ -140,16 +139,6 @@ class Controller:
                 and len(model.current) == shape.h * shape.w):
             return model.current, shape
         return model.initial(board), shape
-
-    def level_start(self) -> tuple[tuple, Shape] | None:
-        model = self.model
-        if model.level_start is None or model.level_start_board is None:
-            return None
-        board = model.level_start_board
-        last = self.moves[-1] if self.moves else None
-        if last is None or last.level_up or last.level != self.level:
-            return None
-        return model.level_start, Shape(len(board), len(board[0]))
 
     # -- goals ------------------------------------------------------------------------------
     def goal_order(self, state: tuple) -> list[goal_language.Goal]:
@@ -365,10 +354,10 @@ class Controller:
             self.dead |= plan.reached
         return plan
 
-    def plan_for(self, goal: goal_language.Goal, state: tuple, shape: Shape, tag: str = "") -> planner.Plan:
+    def plan_for(self, goal: goal_language.Goal, state: tuple, shape: Shape) -> planner.Plan:
         """A plan to the goal; a goal with no plan is not searched again on this level until the model
         has learned something (its signature changed) and REPLAN_EVERY moves have passed."""
-        failed = (goal.text(), self.level, tag)
+        failed = (goal.text(), self.level)
         sig = self.signature()
         before = self.failed_plans.get(failed)
         if before is not None and (before[0] == sig or len(self.server.actions) - before[1] < REPLAN_EVERY):
@@ -458,13 +447,10 @@ class Controller:
             self.follow(plan, shape, "explore", None)
 
     def plan_goals(self, state: tuple, shape: Shape) -> bool:
-        """Plan for this level's goals in order (at most PLAN_GOALS, PLAN_TURN_STATES states a turn). A goal
-        with no plan from here but one from the level's first board makes the controller RESET. True if a
+        """Plan for this level's goals in order (at most PLAN_GOALS, PLAN_TURN_STATES states a turn). True if a
         move was played."""
         self.update_goals(state)
         searched = 0
-        start = self.level_start()
-        here = (self.level, key(self.board))
         for goal in self.goal_order(state)[:PLAN_GOALS]:
             plan = self.plan_for(goal, state, shape)
             if plan.limit != SAME_MODEL:
@@ -476,13 +462,6 @@ class Controller:
             if plan.found:  # true already, but the level goes on
                 goal.status, goal.why = "refuted", "it holds here and the level went on"
                 continue
-            if start is not None and start[0] != state and here not in self.reset_tried:
-                again = self.plan_for(goal, start[0], start[1], tag="start")
-                if again.found and again.actions:
-                    self.reset_tried.add(here)
-                    self.note("reset", why=f"a plan for {goal.text()} from the level's first board, none from here")
-                    self.play("RESET", "reset")
-                    return True
             searched += plan.explored
             if searched > PLAN_TURN_STATES:
                 break

@@ -31,7 +31,7 @@ def world_model_text(controller: Controller) -> str:
     lines = ["# What the hybrid system learned", "", "## Objects", "",
              f"- Agent tiles: {legend['agent']}", f"- Movers: {legend['movers']}", f"- Floors: {legend['floors']}",
              f"- Pictures (mover on floor -> tile): {legend['pictures']}", f"- Animated (one tile): {legend['animated']}",
-             f"- Directions: {legend['directions']}", f"- Moves repeat until blocked: {legend['repeat']}",
+             f"- Directions: {legend['directions']}",
              f"- Undo actions: {legend['undo']}; actions that change nothing: {legend['nothing']}", "",
              "## Rules (window: g0 = agent's floor; mK/gK = mover/floor K cells ahead; moves are offsets)", ""]
     lines += [f"- when {rule['when']} then {rule['then']}" + (" (CONFLICT)" if rule.get("conflict") else "")
