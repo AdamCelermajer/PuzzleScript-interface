@@ -9,8 +9,9 @@ from frameworks.hybrid.framework import HYBRID
 from frameworks.hybrid2.framework import HYBRID2
 from frameworks.lean.framework import LEAN
 from frameworks.lean_oc.framework import LEAN_OC
+from frameworks.oc_planner.framework import OC_PLANNER
 
-FRAMEWORKS: dict[str, Framework] = {framework.id: framework for framework in (BASELINE, AVO, HARNESS2, LEAN, LEAN_OC, HYBRID, HYBRID2)}
+FRAMEWORKS: dict[str, Framework] = {framework.id: framework for framework in (BASELINE, AVO, HARNESS2, LEAN, LEAN_OC, OC_PLANNER, HYBRID, HYBRID2)}
 FRAMEWORK_IDS = tuple(FRAMEWORKS)
 
 
