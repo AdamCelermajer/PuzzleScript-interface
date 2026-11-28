@@ -1,0 +1,89 @@
+# call 328 | move 306 | level 4 | 3345 thinking tokens | 88 lines
+L0001| Interesting results:
+L0002| - Initial state + strict: no solution.
+L0003| - Initial state + loose: a 12-move solution exists!
+L0004| - Current state + strict: no solution (dead end!).
+L0005| - Current state + loose: 16 moves.
+L0006| 
+L0007| In other words, if the push rule is strict (class must match the crate tile), this level is unsolvable. The game just blocked a cross-class push… wait, did it really block it? Let me re-check the grid before and after action #306.
+L0008| 
+L0009| Before #306 (after #305):
+L0010| ```
+L0011| Row 3: 2 1 2 1 1 1 1 5 2 1 1   -> (3,7)=5
+L0012| Row 4: 1 1 4 1 1 2 2 3 1 1 1   -> (4,7)=3
+L0013| ```
+L0014| After #306:
+L0015| ```
+L0016| Row 3: 2 1 2 1 1 1 1 5 2 1 1   -> (3,7)=5
+L0017| Row 4: 1 1 4 1 1 2 2 3 1 1 1   -> (4,7)=3
+L0018| ```
+L0019| Identical. So the downward push from (3,7) onto the crate (4,7) did nothing.
+L0020| 
+L0021| Hmm, wait — is it really a cross-class issue? Player (3,7) is dark. Crate (4,7) is on a bright tile. Under strict rules, blocked. Under loose rules, allowed. Observed: blocked. So the game uses the strict rule for pushes!
+L0022| 
+L0023| But then this level is unsolvable (strict BFS from the initial state: None)… unless the strict BFS has a bug, or my model of the crate classes is wrong!
+L0024| 
+L0025| Wait. Maybe I've got the crate class assignments wrong. When the crate sits on a tile, the displayed crate number (3/8/10) = f(the tile below). But what if the crate's "class" isn't the class of the tile below, but something else? For example, maybe the crate always belongs to a fixed class (say, always "bright")? Let me re-derive from observations:
+L0026| 
+L0027| Level 1: crate 3 at (1,0), on top of a bright tile. Player (bright) pushes up: works. The crate moves to (0,0), bright. The player ends on (1,0) bright.
+L0028| Level 2: crate 8 at (1,2), on top of a dark tile. Player (dark) pushes left: works. The crate → (1,1) dark, player (1,2) dark. Player (dark, (1,2)) pushes left again: crate (1,1)→(1,0) bright, player (1,1) dark. So the crate moved from a dark tile to a bright tile, pushed by a dark player. The crate's class is… the crate's destination was bright.
+L0029| Level 2: crate 3 (bright) at (1,0). Player (bright, (0,0)) pushes down: crate → (2,0) bright, player (1,0).
+L0030| Level 3: crate 8 (dark, (4,2)): dark player pushes right: crate (4,2)→(4,3) dark, player (4,2) dark. Dark player pushes right: crate (4,3)→(4,4) bright, player (4,3) dark. So the crate crossed from dark → bright, pushed by a dark player.
+L0031| Level 3: crate 3 (bright, (4,4)): bright player (5,4) pushes up: crate → (3,4) bright, player (4,4) bright.
+L0032| Level 3: crate 3 (bright, (3,4)): bright player (3,5) pushes left: crate → (3,3) dark, player (3,4) bright. Crossed from bright → dark, bright player.
+L0033| Level 3: crate 8 (dark, (3,3)): dark player (4,3) pushes up: crate → (2,3) bright, player (3,3) dark.
+L0034| Level 3: crate 3 (bright, (2,3)): bright player (2,4) pushes left: crate → (2,2) bright, player (2,3).
+L0035| Level 3: crate 3 (bright, (2,2)): bright player (2,3) pushes left: crate → (2,1) bright, player (2,2).
+L0036| Level 3: crate 3 (bright, (2,1)): bright player (1,1) pushes down: crate → (3,1) dark, player (2,1) bright. Crossed from bright → dark.
+L0037| Level 3: crate 8 (dark, (3,1)): dark player (3,0) pushes right: crate → (3,2) bright marker, player (3,1) dark. Crossed from dark → bright, dark player. WIN.
+L0038| Level 4: crate 3 (bright, (4,1)): bright player (4,0) pushes right: crate → (4,2) goal (10), player (4,1).
+L0039| Level 4: crate 10 (goal): bright player (4,1) pushes right: crate → (4,3) bright, player (4,2) goal.
+L0040| Level 4: player on goal (neutral) pushes right: crate (4,3)→(4,4) bright, player (4,3).
+L0041| Level 4: crate 3 (bright, (4,4)): bright player (4,3) pushes right: crate → (4,5) dark, player (4,4).
+L0042| Level 4: crate 8 (dark, (4,5)): dark player (5,5) pushes up: crate → (3,5) bright, player (4,5) dark.
+L0043| Level 4: crate 3 (bright, (3,5)): bright player (3,4) pushes right: crate → (3,6) bright, player (3,5).
+L0044| Level 4: crate 3 (bright, (3,6)): bright player (3,5) pushes right: crate → (3,7) dark, player (3,6).
+L0045| Level 4: crate 8 (dark, (3,7)): dark player (3,8) pushes left: crate → (3,6) bright, player (3,7) dark.
+L0046| Level 4 (just now): crate 3 (bright, (4,7))…
+L0047| 
+L0048| Wait, in Level 4 the crate is at (4,7). How did the crate get to (4,7)? #305: player (2,7) dark pushes down onto the crate (3,7) dark: crate (3,7)→(4,7), player (2,7)→(3,7). (4,7) is a bright tile (1). So the crate crossed from dark → bright, pushed by a dark player. ✓ Consistent.
+L0049| 
+L0050| So the pattern for all successful pushes: the player's class == the class of the crate's current tile (the tile the player moves onto). This is exactly rule (a). And just now: player (dark, (3,7)) onto crate (bright, (4,7)): blocked. 100% consistent with rule (a)!
+L0051| 
+L0052| But under rule (a), Level 4 is unsolvable per BFS… contradiction! Unless the BFS has a bug. Let me scrutinize the BFS for rule (a) more carefully.
+L0053| 
+L0054| In my BFS, for a push: `if strict and pcls is not None and tclass(nr,nc)!=pcls: continue`. tclass(nr,nc) = the crate tile's class. pcls = the player's current class. For a player on a goal: pcls = None → skip the check (allow the push from the goal regardless of the crate's class).
+L0055| 
+L0056| Hmm wait — that's a bug for rule (a)! When the player is on a goal (pcls=None), the strict check is skipped, allowing a push onto a crate of any class. Is that correct for the game? When a player on a goal pushes a crate: the player moves from the goal onto the crate's tile. If the crate's tile is a different class… in the game, the player on a goal is "neutral" and can step onto any tile (that's how goal-crossing works). So a push from a goal onto a crate of any class should be allowed. That's what my BFS does. OK, not a bug.
+L0057| 
+L0058| But wait — there's another subtlety: after the push, the player stands on the crate tile (nr,nc) — the next state has the player at (nr,nc), and pcls = tclass(nr,nc) — the new class. No problem.
+L0059| 
+L0060| Hmm, so what could be wrong? Let me think… Ah, wait. I think I've got it. The crate's destination tile: my BFS allows the crate to move to any tile in '1209384' — including a crate's… no, there's only one crate. Including the marker (0/9) — no problem (win). Including the goal (4) — allowed (observed at #217: crate on goal = 10 ✓).
+L0061| 
+L0062| Hmm, let me look at the movement part: `if ncls is not None and pcls is not None and ncls!=pcls: continue`. Player on goal (pcls None) → can move to any tile ✓.
+L0063| 
+L0064| Hmm, everything looks correct. Let me double-check the BFS's tile classification: grid0 row 4 = "73411221111": (4,0)='7' — wait! In grid0, (4,0) is the player (7). In tclass, '7' is… not in ('1','0','3'), and not in ('2','9','8'), and not '4' → returns None!! So tclass(4,0) = None — the player's starting tile is treated as neutral (like a goal)! That's a bug — the player's starting tile (4,0) is actually a bright tile (the player was displayed as 7 = bright). Because I put the '7' character into the grid string, tclass returns None for (4,0), and the BFS treats (4,0) as neutral — the player can move from (4,0) to any class!
+L0065| 
+L0066| Similarly in grid1 (the current-state grid), I replaced the player's position with '1' (row 4 = "11411223111": (4,0)='1' ✓). But wait, grid1 row 4: the original row 4 was "73411221111" (player 7 at (4,0), crate 3 at (4,1), goal 4 at (4,2)). In grid1 I wrote "11411223111": (4,0)='1', (4,1)='1', (4,2)='4', (4,7)='3'. ✓ That's correct for the current state (the crate has moved from (4,1) to (4,7)).
+L0067| 
+L0068| But grid0 (the initial state) has '7' at (4,0) and '3' at (4,1) — tclass('7')=None (bug — should be 'B'), and tclass('3')='B' ✓ (crate on bright, correct).
+L0069| 
+L0070| So the "no solution" result from the initial state under rule (a) is suspect, because (4,0) was being treated as neutral. But — does that actually matter? From (4,0) the player's moves: to (4,1) crate (push), to (3,0) dark, to (5,0) dark. If (4,0) is neutral, the BFS allows (4,0)→(3,0) dark and (4,0)→(5,0) dark — moves that would be blocked in the actual game (the player is bright at start). Those extra moves only expand the search space — they can't hide a solution that exists in reality; they can only create phantom solutions. So "no solution" under (a) from the initial state with the neutral (4,0) means: even with the extra phantom moves, no solution → certainly no solution under true (a). Hmm, so the no-solution conclusion holds.
+L0071| 
+L0072| Wait, but actually — hmm, that reasoning: the phantom moves expand the reachable state space. If no solution exists in the expanded space, then none exists in the actual (smaller) space. ✓. So Level 4 is truly unsolvable under strict rule (a) from the initial state.
+L0073| 
+L0074| But the game blocked the cross-class push just now… so what rule is the game using?? Let me reconsider.
+L0075| 
+L0076| Hmm, wait. Maybe the block just now wasn't about push class. Let me re-verify: player (3,7) dark, crate (4,7) bright (on bright tile (4,7)… wait, is (4,7) bright? grid row 4 = "73411221111" original: (4,0)=7, (4,1)=3, (4,2)=4, (4,3)=1, (4,4)=1, (4,5)=2, (4,6)=2, (4,7)=1, (4,8)=1, (4,9)=1, (4,10)=1. Yes, (4,7)=1 bright.
+L0077| 
+L0078| The player (3,7) dark pushes down: the player must step onto (4,7) bright. Blocked.
+L0079| 
+L0080| Versus Level 3 #132: player (4,3) dark pushes up onto the crate (3,3) dark: the player steps onto (3,3) dark ✓ same class.
+L0081| Versus Level 4 #305: player (2,7) dark pushes down onto the crate (3,7) dark: the player steps onto (3,7) dark ✓.
+L0082| 
+L0083| Is there any observation of a push where the player steps onto a tile of a different class? Searching… Level 2 #70: player (dark, (1,2)) pushes left onto the crate (1,1) dark → player (1,1) dark. Same. Hmm, all pushes: player's destination class == player's class. So the "player can't cross classes even when pushing" rule = rule (a) is consistent with all data.
+L0084| 
+L0085| So: under rule (a), Level 4 is unsolvable. But the game is a designed 4-level game… so either the game intends for Level 4 to be solvable and my model is subtly wrong somewhere, or… hmm.
+L0086| 
+L0087| Let me look at the no-class 12-move solution from the initial state (loose): 12 moves! Let me get it and trace it. If that solution avoids cross-class player movement… no wait, "loose" only relaxes the push rule; movement stays class-restricted. Let me get that 12-move path.
+L0088| 

@@ -1,0 +1,61 @@
+<section class="view" id="v-issues">
+    <div class="head"><h2>Issues and fixes</h2></div>
+
+    <div class="issue">
+      <h3>1. The planner was never used</h3>
+      <p>360 turns, no rules.py, no <code>check</code>, no <code>plan</code>. Last mention at turn 71: "let me write rules.py in the meantime".</p>
+      <p class="why">Why: our 5 lines sit under 9,500 characters of OpenCode's coding persona; the tool needs rules.py before it pays off; nothing reminds it later.</p>
+      <div class="fix"><b>Fix</b> Lean prompt (ours only) + one line at each new level: "update rules.py, then call plan".</div>
+      <details class="more"><summary>More detail</summary><div class="more-body">
+        <p>It mentioned the planner at turns 16, 32, 40 and 71, then never in turns 72–360, and hand-planned levels 3 and 4.</p>
+        <ul class="plain">
+          <li><strong>Buried instruction.</strong> 9,500 of the 10,700 system-prompt characters are OpenCode's persona ("answer in fewer than 4 lines", "proactive only when the user asks"); our planner lines come last. Qwen follows the persona: "guideline is under 4 lines".</li>
+          <li><strong>Cost before payoff.</strong> <code>check</code> and <code>plan</code> do nothing until a full rules.py exists; <code>do</code> pays off at once. Early on, deferring is sensible.</li>
+          <li><strong>No trigger later.</strong> Nothing after the system prompt mentions the planner, so a running hand plan continues.</li>
+          <li><strong>Long context.</strong> By level 4 the conversation is about 200k tokens and the instruction is 300 turns back.</li>
+        </ul>
+        <blockquote class="log"><p>"Honestly: I skipped them because the game's rules were opaque at the start, so rules.py would have been pure guesswork — check would flag false violations and plan would emit garbage." … "Before Level 4 (action 198): this is where it matters most… A BFS plan would have found the push sequence directly."</p><cite>Qwen, asked after move 348 (same conversation, one extra question, $0.04)</cite></blockquote>
+        <blockquote class="log"><p>"I was mid-level on a hand-tracked 100+ move sequence and kept treating observations as ground truth, so I deferred codifying the rules."</p><cite>Qwen, second sample of the same question</cite></blockquote>
+        <p><strong>The fix in full:</strong> (1) our game prompt replaces OpenCode's persona (OpenCode's existing lean setting); (2) at each new level, one line in the observation: "New level: update rules.py, then call plan"; (3) optional: once rules.py exists, <code>plan</code> runs by itself and its result is added to the observation. Compared fairly: two lean runs, same model and provider, one plain and one with the planner; the test is thinking on levels 3–4.</p>
+      </div></details>
+    </div>
+
+    <div class="issue">
+      <h3>2. Compaction became hand search</h3>
+      <p>OpenCode's summary call (no tools) thought 28,179 tokens, 87% hand planning, and that thinking is re-sent in every later call.</p>
+      <div class="fix"><b>Fix</b> Our own short summary prompt, no planning, low effort; board + plan reminder right after.</div>
+      <details class="more"><summary>More detail</summary><div class="more-body">
+        <p>When the conversation fills up (about 170k tokens here), OpenCode asks the model to summarise it: no tools, the whole game as one 400,000-character text, and a template with a "Next Move" section. Qwen found a bug in its plan and solved level 4 inside the summary call. The summary (3,327 characters) kept the rules but did not mention the planner.</p>
+        <blockquote class="log"><p>"So H2 as planned is illegal. Need reevaluate. The agent's plan has bug… Let's deeply solve level4 current state…" … "Is level4 solvable? Maybe goal is not frame onto blue…"</p><cite>Turn 361: 3,448 board coordinates in its thinking, the word "summary" 18 times</cite></blockquote>
+        <p>After compaction, every request holds: "What did we do so far?", the summary with the compaction's full thinking attached, the recent turns with their thinking, and "Continue if you have next steps…". The 5 November run compacted once (turn 329, 5,243 tokens, mostly re-tracing moves).</p>
+        <p><strong>The fix in full:</strong> our own compaction prompt (what is known: rules, goal, current board, what was being tried, the tools available; no planning), low effort for that call, the summary's thinking not kept, and the board plus the plan reminder right after. To check first: whether OpenCode lets us replace its compaction prompt, as we already switch off its title agent. If not, this is where our own loop is needed.</p>
+      </div></details>
+    </div>
+
+    <div class="issue">
+      <h3>3. The board picture is too small</h3>
+      <p>225×135 pixels, about 40 image tokens. Qwen saw "a blue 'h' character"; Claude Haiku read the same picture correctly.</p>
+      <div class="pics">
+        <figure><img src="img/issue-grid.png" alt="The picture as sent, with the token grid"><figcaption>Now</figcaption></figure>
+        <figure><img src="img/issue-avg.png" alt="The picture as sent, one colour per token"><figcaption>Now, per token</figcaption></figure>
+        <figure><img src="img/issue-scale28.png" alt="Render scale 28, one colour per token"><figcaption>Scale 28, per token</figcaption></figure>
+      </div>
+      <div class="fix"><b>Fix</b> Render scale 28 (375 tokens for level 1), for both arms.</div>
+      <details class="more"><summary>More detail</summary><div class="more-body">
+        <p>PuzzleScript sprites are 5×5 pixels; our renderer scales them 9× (<code>PUZZLESCRIPT_RENDER_SCALE</code>), so 45 pixels per tile. OpenCode passes the file unchanged. Vision models cut a picture into squares, about one token each (28 pixels for Claude, about 32 for Qwen3-VL), so a 45-pixel tile gets about 1.5×1.5 squares. Gemini gives any picture up to 384 pixels a flat 258 tokens. A possible cause, not tested.</p>
+        <blockquote class="log"><p>"The image is hard to make out… a blue "h" character on a dark background. This is strange."</p><cite>Qwen 3.8-27B, Wafer run, turn 2; later the target was a "window" and the crate a wall</cite></blockquote>
+        <blockquote class="log"><p>"Frame shows a small blue figure (orange hair, white bar) on a dark background, a checkered tile, and an orange-bordered square and a blue-bordered square." … "The figure is the player."</p><cite>Claude Haiku 5.5, the same picture, 15 Oct</cite></blockquote>
+        <blockquote class="log"><p>"Image shows blue outlined small object at upper left, orange outlined object left middle, checker at center, and humanoid right middle."</p><cite>GPT-6 Astra, Modality, 8 Sep</cite></blockquote>
+        <div class="tbl"><table>
+          <thead><tr><th>Render scale</th><th>Tile</th><th>Tokens per tile</th><th>Level 1</th><th>Level 4</th></tr></thead>
+          <tbody>
+            <tr><td>9 (now)</td><td>45 px</td><td>about 2–3</td><td>225×135: 40–45</td><td>495×405: 210–270</td></tr>
+            <tr><td>18</td><td>90 px</td><td>8–10</td><td>450×270: 135–170</td><td>990×810: 810–1,040</td></tr>
+            <tr><td>28</td><td>140 px</td><td>19–25</td><td>700×420: 310–375</td><td>1,540×1,260: 1,960–2,475</td></tr>
+          </tbody>
+        </table></div>
+        <p>Computed for 32- and 28-pixel squares, not measured. Each picture opened stays in the conversation. <strong>The fix in full:</strong> render scale 28 (or 32), the long side capped near 1,500 pixels for big boards, set on the game service so both arms get it; first a few single calls to check that Qwen describes the board correctly.</p>
+      </div></details>
+    </div>
+  </section>
+

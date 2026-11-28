@@ -1,0 +1,28 @@
+{
+ "qwen": {
+  "check": "rules.py predicts 1 of the 13 moves it has a rule for wrong. Earliest:\n  move 13 ACTION4: predicted vs real: (0,0) 1->0\nNo rule (step returned None) for 4 moves: 10 12 14 16\nwon() is True on 1 board where the level went on: after moves 12",
+  "plan": "No plan: your rules reach 13 boards from here and none satisfies won(). The search has no depth limit (it stops only at 100,000 boards or 10 s). This is about your rules, not the level.\nIn the search step returned None for ACTION1 (7 times), ACTION2 (5 times), ACTION3 (5 times), ACTION4 (7 times); the planner cannot pass a None."
+ },
+ "good": {
+  "check": "rules.py predicts all 17 moves it has a rule for correctly. That does not prove it right.",
+  "plan": "Plan found (6 actions, 15 boards searched):\nACTION2 ACTION3 ACTION2 ACTION3 ACTION3 ACTION1\nIt follows your rules, which may be wrong. Play it with the do tool."
+ },
+ "base_prompt": "You are playing an unknown puzzle game. Complete as many levels as you can within your action budget.\n\nEach observation gives the game status, the available actions and the grid (one number per tile type). The current picture is frame.png in your working folder. Actions are opaque: learn what they do by trying them. Every action costs one from your budget.\n\nYour folder persists for the whole run: keep notes and scripts there as you find useful. Learn about the game only by playing it: do not search this machine or the network for its files.\n\nPlay with the do tool.",
+ "note": "\n\nYou also have two tools that work from a rule file. Write rules.py in your folder with:\n    def step(board, action): the board after that action, as a new list of rows, or None if you have no rule for it yet\n    def won(board): True if this board completes the level (your guess of the goal)\nboard[r][c] is an int, the numbers of the grid; action is a name such as ACTION1. Optional: ACTIONS = [...] (the actions the planner may try; default: every available action except RESET). Helpers you can use without import: copy(board), find(board, *ids) -> [(r, c), ...], count(board, *ids), inside(board, r, c).\ncheck tests rules.py on every move so far and lists the moves it predicts wrong.\nplan searches with rules.py from the current board for the actions that reach a board won() accepts, and returns them, or says why there is none. Play the plan with the do tool.\nDo not search for moves in your head: use the planner. If it finds no plan, fix or extend rules.py and plan again.",
+ "tools": [
+  {
+   "name": "do",
+   "description": "Take one action now. Returns the new observation. Costs one action.",
+   "argument": "action",
+   "argument_description": "one of the available actions"
+  },
+  {
+   "name": "check",
+   "description": "Test rules.py on every move so far: which moves it predicts wrong, which it has no rule for, and whether won() holds where it should. Costs no action."
+  },
+  {
+   "name": "plan",
+   "description": "Search with rules.py from the current board for the actions that reach a board won() accepts. Returns the plan, or why there is none. Costs no action."
+  }
+ ]
+}

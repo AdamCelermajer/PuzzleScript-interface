@@ -1,0 +1,1486 @@
+<title>Planner vs Hand Search</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* A run trace on paper. One column, left aligned. The thinking graph is the one bold element of each run;
+   the trace below it is a quiet table whose rows open in place. Single light theme by choice (paper). */
+:root{
+  color-scheme:light;
+  --paper:#faf9f5; --surface:#ffffff; --ink:#1c1f23; --muted:#61686f; --faint:#8b9197; --rule:#e4e1d8; --wash:#f2f0e9;
+  --accent:#2160ae; --accent-wash:#e8eff8; --hot:#c4471c; --hot-wash:#fbebe4;
+  --c-compact:#c99000;--c-hand:#eb6834; --c-solver:#6250d6; --c-rules:#1baf7a; --c-other:#d6cfbf;
+  --add:#e3f3e8; --del:#fbe5de;
+  --sans:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
+}
+*{box-sizing:border-box}
+body{background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.55}
+.wrap{max-width:1120px;margin:0 auto;padding-block:44px 96px;padding-left:max(20px,env(safe-area-inset-left,0px));padding-right:max(20px,env(safe-area-inset-right,0px))}
+h1{font-size:clamp(28px,4vw,36px);font-weight:700;letter-spacing:-.02em;line-height:1.1;margin:0}
+h2{font-size:22px;font-weight:600;letter-spacing:-.01em;margin:0;text-wrap:balance}
+h3{font-size:15px;font-weight:600;margin:0}
+p{margin:0;max-width:72ch}
+code{font-family:var(--mono);font-size:.86em;background:var(--wash);padding:1px 5px;border-radius:3px}
+a{color:var(--accent)}
+.sub{color:var(--muted);margin-top:8px}
+button{font:inherit;color:inherit;cursor:pointer}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* story cards = navigation */
+nav.story{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:28px 0 36px}
+nav.story a{display:grid;gap:6px;align-content:start;text-decoration:none;color:var(--ink);background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:14px 16px 16px}
+nav.story a:hover{border-color:var(--accent)}
+nav.story a[aria-current="page"]{border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}
+nav.story .step{font-size:13px;font-weight:600;color:var(--muted)}
+nav.story .num{font-weight:700;font-size:26px;line-height:1.1;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+nav.story .num.hot{color:var(--hot)}
+nav.story .num.cool{color:var(--accent)}
+nav.story .what{font-size:13.5px;color:var(--muted);line-height:1.4}
+@media (max-width:820px){nav.story{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* tabs */
+nav.tabs{display:flex;flex-wrap:wrap;gap:4px 28px;margin:28px 0 36px;border-bottom:1px solid var(--rule)}
+nav.tabs a{display:grid;gap:1px;padding:10px 0 12px;text-decoration:none;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
+nav.tabs a b{font-weight:600;font-size:15px}
+nav.tabs a span{font-size:13px;color:var(--faint);font-variant-numeric:tabular-nums}
+nav.tabs a:hover{color:var(--ink)}
+nav.tabs a[aria-current="page"]{color:var(--ink);border-bottom-color:var(--ink)}
+
+.view{display:grid;gap:28px}
+.head{display:grid;gap:14px}
+dl.facts{margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px 32px}
+dl.facts div{display:grid;gap:2px;min-width:0}
+dl.facts dt{font-size:13px;color:var(--muted)}
+dl.facts dd{margin:0}
+.rl-note{color:var(--muted);font-size:14.5px;max-width:78ch;margin:6px 0 0}
+.rl-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 16px}
+.rl-card{background:var(--surface);border:1px solid var(--rule);border-left:3px solid var(--k);border-radius:10px;padding:12px 16px}
+.rl-card h3{font-size:15px;margin:0 0 8px;color:var(--k)}
+.rl-card dl{margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 16px}
+.rl-card dt{font-size:12.5px;color:var(--muted)}.rl-card dd{margin:0;font-variant-numeric:tabular-nums}
+.rl-quote{margin:4px 0 0;font-size:14px;color:var(--muted);min-height:2.6em}.rl-quote b{color:var(--ink);font-weight:600}
+#v-rules figure.graph{margin-bottom:16px}
+.st-step{background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:16px 20px;margin:0 0 16px;display:grid;gap:8px}
+.st-step.pending{background:var(--wash)}
+.st-step-head{display:flex;gap:12px;align-items:baseline;flex-wrap:wrap}.st-step-head h3{font-size:17px;margin:0}.st-step-head span{color:var(--muted);font-size:14px}
+.st-step h4{margin:8px 0 0;font-size:13px;font-weight:600;color:var(--muted)}
+.st-how,.st-pend{margin:0;font-size:13.5px;color:var(--muted)}.st-flow{margin:0;font-family:var(--mono);font-size:12.5px}
+.st-chips{display:flex;flex-wrap:wrap;gap:8px}.st-chip{display:grid;gap:1px;border-radius:8px;padding:6px 10px;font-weight:600;font-size:14px;min-width:96px}
+.st-chip small{font-weight:400;font-size:12px}.st-chip.ok{background:#e3f3e8;color:#137552}.st-chip.no{background:var(--hot-wash);color:#a53a14}
+.st-errs{margin:0;padding-left:18px;display:grid;gap:8px;font-size:14px}.st-errs p{margin:0}.st-real{color:var(--muted);font-size:13.5px}
+.st-save{display:grid;gap:6px;max-width:640px}.st-save p{margin:2px 0 0;font-size:13.5px;color:var(--muted)}
+.st-bar{display:grid;grid-template-columns:64px minmax(0,1fr) 70px;gap:10px;align-items:center;font-size:13.5px}
+.st-bar span{color:var(--muted)}.st-bar i{display:block;height:12px;width:var(--w);background:var(--k);border-radius:3px}.st-bar b{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
+@media (max-width:760px){.rl-cards,.rl-card dl{grid-template-columns:1fr}}
+.jump{all:unset;cursor:pointer;color:var(--accent);font-weight:600;border-bottom:1px solid currentColor}
+.jump:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+
+/* graph */
+figure.graph{margin:0;background:var(--surface);border:1px solid var(--rule);border-radius:12px;padding:20px 22px 16px;display:grid;gap:10px;min-width:0}
+.graph-head{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+figcaption{font-size:13px;color:var(--muted);max-width:none}
+.lc{position:relative}
+.lc svg{width:100%;height:auto;display:block;cursor:crosshair;touch-action:pan-y}
+@media (max-width:760px){.lc{overflow-x:auto}.lc svg{min-width:680px}}
+.t-ax{fill:var(--faint);font-family:var(--sans);font-size:12px}
+.t-band{fill:var(--muted);font-family:var(--sans);font-size:12.5px;font-weight:600}
+.t-lab{fill:var(--ink);font-family:var(--sans);font-size:12.5px;font-weight:600}
+.t-sub{fill:var(--muted);font-family:var(--sans);font-size:12px}
+.tip{position:absolute;top:0;left:0;pointer-events:none;background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:8px 11px;box-shadow:0 8px 24px rgba(28,31,35,.10);font-size:13px;line-height:1.4;white-space:nowrap;z-index:2}
+.tip b{display:block;font-size:15px;font-variant-numeric:tabular-nums}
+.tip span{display:block;color:var(--muted)}
+.c-hand{background:var(--c-hand)}.c-solver{background:var(--c-solver)}.c-rules{background:var(--c-rules)}.c-other{background:var(--c-other)}.c-compact{background:var(--c-compact)}
+
+/* trace */
+.trace-tools{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--rule);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;padding:6px 12px;font-size:13.5px;color:var(--muted);border-right:1px solid var(--rule)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--paper)}
+.trace{border-top:1px solid var(--ink)}
+.thead,.call>button.row{display:grid;grid-template-columns:56px 64px minmax(0,1fr) 150px 64px;gap:14px;align-items:center;padding:0 12px}
+.thead{font-size:12.5px;color:var(--muted);padding-block:8px;border-bottom:1px solid var(--rule)}
+.thead .r{text-align:right}
+.lvl{display:flex;justify-content:space-between;gap:12px;padding:18px 12px 6px;font-weight:600;border-bottom:1px solid var(--rule)}
+.lvl span{font-weight:400;color:var(--muted);font-size:13.5px;font-variant-numeric:tabular-nums}
+.call{border-bottom:1px solid var(--rule)}
+.call>button.row{all:unset;box-sizing:border-box;width:100%;display:grid;grid-template-columns:56px 64px minmax(0,1fr) 150px 64px;gap:14px;align-items:center;padding:8px 12px;cursor:pointer;font-size:14px}
+.call>button.row:hover{background:var(--surface)}
+.call>button.row:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.call[data-open="true"]>button.row{background:var(--surface)}
+.row .n{font-weight:600;font-variant-numeric:tabular-nums}
+.row .m{color:var(--muted);font-variant-numeric:tabular-nums}
+.row .what{min-width:0;display:flex;gap:8px;align-items:center;overflow:hidden;white-space:nowrap}
+.row .act{min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+.file{flex:none;display:inline-flex;gap:6px;align-items:center;font-size:12.5px;border:1px solid var(--rule);background:var(--surface);border-radius:999px;padding:1px 9px;color:var(--ink)}
+.file.compact{border-color:var(--c-compact);color:#7a5800}
+.file .p{color:#1f7a3f}.file .mi{color:#b23a17}
+.row .bar{height:8px;border-radius:2px;background:var(--wash);overflow:hidden}
+.row .bar i{display:flex;height:100%;background:var(--accent);gap:1px}
+.row .bar i b{display:block;height:100%}
+.row .t{text-align:right;font-variant-numeric:tabular-nums}
+.call.big .row .n,.call.big .row .t{color:var(--hot)}
+.open{padding:6px 12px 22px 82px;display:grid;gap:16px;min-width:0;background:var(--surface)}
+.blk{display:grid;gap:6px;min-width:0}
+.blk>h4{margin:0;font-size:13px;font-weight:600;color:var(--muted)}
+pre.txt{margin:0;background:var(--wash);border-radius:8px;padding:14px 16px;font-family:var(--mono);font-size:12.5px;line-height:1.6;white-space:pre-wrap;word-break:break-word;max-height:70vh;overflow:auto}
+details.tool{border:1px solid var(--rule);border-radius:8px;padding:7px 12px;min-width:0}
+details.tool+details.tool{margin-top:6px}
+details.tool summary{cursor:pointer;font-size:13.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+details.tool pre{margin:8px 0 2px;font-family:var(--mono);font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word;max-height:44vh;overflow:auto;background:var(--wash);padding:10px;border-radius:6px}
+.split{display:flex;height:10px;border-radius:2px;overflow:hidden;gap:2px;max-width:520px}
+.split i{display:block;height:100%}
+.shares{font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.shares b{color:var(--ink);font-weight:600}
+.segs{display:grid;gap:3px;font-size:13.5px}
+.segs div{display:grid;grid-template-columns:14px 1fr;gap:10px;align-items:baseline}
+.segs i{width:10px;height:10px;border-radius:2px;display:block;transform:translateY(1px)}
+pre.diff{margin:0;border:1px solid var(--rule);border-radius:8px;font-family:var(--mono);font-size:12.5px;line-height:1.55;max-height:60vh;overflow:auto;padding:6px 0}
+pre.diff span{display:block;padding:0 14px;white-space:pre}
+pre.diff .a{background:var(--add)} pre.diff .d{background:var(--del)} pre.diff .h{color:var(--accent);background:var(--wash)} pre.diff .f{color:var(--faint)}
+.annot{background:var(--wash);border-radius:8px;max-height:70vh;overflow:auto;font-family:var(--mono);font-size:12.5px;line-height:1.6}
+.annot .sg{border-left:3px solid var(--k);padding:10px 16px 12px 13px;white-space:pre-wrap;word-break:break-word}
+.annot .sg+.sg{border-top:1px solid var(--rule)}
+.annot .lb{display:block;font-family:var(--sans);font-size:12.5px;font-weight:600;color:var(--kt);margin-bottom:4px;white-space:normal}
+.annot .lb span{font-weight:400;color:var(--muted)}
+.k-hand{--k:var(--c-hand);--kt:#b4441a}.k-solver{--k:var(--c-solver);--kt:#4b3bb5}.k-rules{--k:var(--c-rules);--kt:#137552}.k-other{--k:var(--c-other);--kt:var(--muted)}
+details.rq>summary{cursor:pointer;color:var(--accent);font-size:13px;width:max-content}
+.rq-note{font-size:12.5px;color:var(--faint);margin:6px 0;max-width:none}
+.rq-new-sample{background:var(--hot-wash);color:var(--hot);padding:0 4px;border-radius:2px}
+.rq-tag{font-family:var(--sans);font-size:11px;background:var(--rule);color:var(--faint);border-radius:3px;padding:0 4px;white-space:nowrap;user-select:none}
+.rq-box{position:relative;max-height:70vh;overflow:auto;border:1px solid var(--rule);border-radius:6px;padding:8px;font-family:var(--mono);font-size:12px;line-height:1.55;white-space:pre-wrap;word-break:break-word;background:var(--surface)}
+.rq-sys{color:var(--faint);padding-left:8px}
+.rq-sys>summary{cursor:pointer}
+.rq-msg{padding-left:8px;border-left:2px solid transparent}
+.rq-box .rq-new{border-left:2px solid var(--hot);background:var(--hot-wash);padding-left:6px}
+.rq-head{margin-top:8px}
+.rq-think{color:var(--muted)}
+figure.shot{margin:0;display:grid;gap:6px;min-width:0}
+figure.shot img{width:100%;height:auto;border:1px solid var(--rule);border-radius:6px;image-rendering:pixelated}
+figure.shot figcaption{font-size:13px;color:var(--muted)}
+.sub-h{margin:10px 0 0;font-size:15px;font-weight:600}
+blockquote.log{margin:0;border-left:3px solid var(--rule);padding:6px 0 6px 14px;display:grid;gap:4px}
+blockquote.log p{font-family:var(--mono);font-size:13px;line-height:1.55}
+blockquote.log cite{font-style:normal;font-size:13px;color:var(--muted)}
+.k-none{--k:transparent;--kt:var(--muted)}
+.fix{background:var(--accent-wash);border-radius:10px;padding:14px 18px;display:grid;gap:8px}
+.fix h4{margin:0;font-size:15px;font-weight:600;color:var(--accent)}
+.fix ol{margin:0;padding-left:20px;display:grid;gap:4px}
+.issue{display:grid;gap:8px;padding:18px 0;border-top:1px solid var(--rule)}
+.issue h3{font-size:17px}
+.issue .why{color:var(--muted);font-size:14px}
+.issue .fix{display:block;background:var(--accent-wash);border-radius:8px;padding:10px 14px;font-size:14.5px}
+.issue .fix b{color:var(--accent);margin-right:8px}
+.pics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;max-width:1000px}
+.pics figure{margin:0;display:grid;gap:4px;min-width:0}
+.pics img{width:100%;height:auto;border:1px solid var(--rule);border-radius:4px;image-rendering:auto}
+.pics figcaption{font-size:12.5px;color:var(--muted)}
+details.more>summary{cursor:pointer;color:var(--accent);font-size:13.5px;width:max-content}
+details.more .more-body{margin-top:8px;max-height:420px;overflow:auto;border:1px solid var(--rule);border-radius:8px;background:var(--surface);padding:12px 14px;display:grid;gap:10px;font-size:14px}
+details.full>summary{cursor:pointer;color:var(--accent);font-size:12.5px;margin-top:4px}
+.fulltext{white-space:pre-wrap;font-size:13.5px;margin-top:6px;padding:8px 10px;background:var(--wash);border-radius:6px}
+.pic{max-width:220px;border:1px solid var(--rule);border-radius:6px;image-rendering:pixelated}
+
+/* tool view */
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:32px}
+.cols ul{margin:8px 0 0;padding-left:18px;display:grid;gap:6px}
+pre.code{margin:0;background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:16px 18px;font-family:var(--mono);font-size:13px;line-height:1.65;white-space:pre;overflow-x:auto}
+pre.code .c{color:var(--faint)}
+pre.code .k{color:var(--accent);font-weight:500}
+.stack{display:grid;gap:10px}
+ul.plain{margin:0;padding-left:18px;display:grid;gap:4px}
+pre.diff.wrap span{white-space:pre-wrap;word-break:break-word;padding-left:2.2em;text-indent:-1.2em}
+.cols .blk pre.txt{max-height:none}
+.aside{border-left:3px solid var(--accent);padding:4px 0 4px 16px;color:var(--ink)}
+table{border-collapse:collapse;width:100%;font-size:14.5px;font-variant-numeric:tabular-nums}
+th,td{padding:10px 12px;text-align:left;border-bottom:1px solid var(--rule)}
+th{font-size:13px;font-weight:500;color:var(--muted);border-bottom-color:var(--ink)}
+td.r,th.r{text-align:right}
+.tbl{overflow-x:auto}
+.loading{padding:16px 12px;color:var(--muted)}
+footer{margin-top:56px;font-size:13px;color:var(--muted);border-top:1px solid var(--rule);padding-top:16px}
+@media (max-width:760px){
+  dl.facts{grid-template-columns:1fr}
+  .cols{grid-template-columns:1fr}
+  .thead,.call>button.row{grid-template-columns:44px minmax(0,1fr) 64px}
+  .thead .mv,.thead .b,.row .m,.row .bar{display:none}
+  .open{padding-left:12px}
+}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}
+</style>
+
+<div class="wrap">
+  <header>
+    <h1>Planner vs hand search</h1>
+    <p class="sub">Qwen 3.8-27B on Modality, no thinking cap</p>
+  </header>
+
+  <nav class="story" aria-label="Views">
+    <a href="#old-run"><span class="step">1. The run without the tool</span><span class="num hot">23,528</span><span class="what">thinking tokens in one turn of hand search, OpenCode, level 4</span></a>
+    <a href="#tool"><span class="step">2. The tool</span><span class="num cool">Planner</span><span class="what">what changes in OpenCode: prompt, tools, rules.py</span></a>
+    <a href="#lean-run"><span class="step">3. A full run with the tool</span><span class="num cool">4 levels</span><span class="what">OpenCode + planner on DeepInfra, finished, 546 moves so far</span></a>
+    <a href="#issues"><span class="step">4. Issues and fixes</span><span class="num hot">3 issues</span><span class="what">planner unused, compaction, small picture</span></a>
+    <a href="#rules"><span class="step">5. Rule learning</span><span class="num cool">turn 107 / 166</span><span class="what">when it knew enough rules to solve, both runs</span></a>
+    <a href="#steer"><span class="step">6. Steering</span><span class="num cool">4 of 4 levels</span><span class="what">rules.py asked at calls 52, 150, 209; at 209 it solves every level</span></a>
+  </nav>
+
+  <!-- 1 -->
+  <section class="view" id="v-old-run">
+    <div class="head">
+      <h2>Without the tool: the 5 November OpenCode run</h2>
+      <dl class="facts">
+        <div><dt>Harness</dt><dd>OpenCode, agent-driven. Qwen plays through a <code>do</code> tool and can run shell commands and write files. No planner.</dd></div>
+        <div><dt>Model</dt><dd>Qwen 3.8-27B FP8, self-hosted with vLLM on 4×RTX 5090, effort xhigh, no cap</dd></div>
+        <div><dt>Result</dt><dd id="r1-res">Loading…</dd></div>
+      </dl>
+    </div>
+    <figure class="graph">
+      <div class="graph-head"><h3>Thinking tokens per turn</h3>
+        <div class="legend"><span><i class="c-hand"></i>Hand planning</span><span><i class="c-solver"></i>Creating a solver</span><span><i class="c-rules"></i>Fixing rules</span><span><i class="c-other"></i>Other</span><span><i class="c-compact"></i>Compaction</span></div></div>
+      <div class="lc" id="r1-chart"></div>
+      <figcaption>One point per model call; the lower line is the running total of thinking. Turns over 3,000 tokens are bars split by what the thinking did, as a share of its text (GPT-6 Luna read each of these turns in full). Black squares mark turns that wrote a file. Click anywhere on the graph to open that turn below.</figcaption>
+    </figure>
+    <div class="trace-tools"><h3>Every turn</h3><div class="seg" id="r1-filters" role="group" aria-label="Filter by level"></div></div>
+    <div class="trace" id="r1-flow"><p class="loading">Loading 505 turns…</p></div>
+  </section>
+
+  <!-- 2 -->
+  <section class="view" id="v-tool">
+    <div class="head">
+      <h2>The planner tool in OpenCode</h2>
+      <p>The OpenCode run with the planner differs from the plain OpenCode run in exactly three things Qwen can see: the system prompt, the tool list, and the rules.py it can write. Everything else is the same. Code: <code>frameworks/oc_planner/</code>.</p>
+    </div>
+
+    <div class="stack"><h3>1. System prompt</h3>
+      <p class="sub">The plain run's prompt, word for word, then one added paragraph (green).</p>
+      <pre class="diff wrap"><span>  You are playing an unknown puzzle game. Complete as many levels as you can within your action budget.</span><span>   </span><span>  Each observation gives the game status, the available actions and the grid (one number per tile type). The current picture is frame.png in your working folder. Actions are opaque: learn what they do by trying them. Every action costs one from your budget.</span><span>   </span><span>  Your folder persists for the whole run: keep notes and scripts there as you find useful. Learn about the game only by playing it: do not search this machine or the network for its files.</span><span>   </span><span>  Play with the do tool.</span><span class="a">+ You also have two tools that use a rule file, rules.py, which you write in your folder:</span><span class="a">+     def step(board, action): the board after the action (a new list of rows), or None if you don&#x27;t know yet</span><span class="a">+     def won(board): True if the board completes the level</span><span class="a">+ check tests rules.py on every move so far. plan uses it to find the actions from the current board to a board where won() is True; play them with the do tool.</span><span class="a">+ Do not search for moves in your head: use plan. If it finds no plan, fix rules.py and try again.</span></pre>
+    </div>
+
+    <div class="stack"><h3>2. Tools</h3>
+      <p class="sub">The tools Qwen is given, with the descriptions it reads. do is the plain run's, unchanged; the two new ones are in green. Neither costs a move.</p>
+      <pre class="diff wrap"><span>  do(action)</span><span>      Take one action now. Returns the new observation. Costs one action.</span><span>      action: one of the available actions</span><span>   </span><span class="a">+ check()</span><span class="a">+     Test rules.py on every move so far: which moves it predicts wrong, which it has no rule for, and whether won() holds where it should. Costs no action.</span><span class="a">+  </span><span class="a">+ plan()</span><span class="a">+     Search with rules.py from the current board for the actions that reach a board won() accepts. Returns the plan, or why there is none. Costs no action.</span></pre>
+    </div>
+
+    <div class="stack"><h3>3. rules.py, written by Qwen</h3>
+<pre class="code"><span class="k">def</span> step(board, action):
+    <span class="c"># the board after `action`, as a new list of rows,</span>
+    <span class="c"># or None when there is no rule for it yet</span>
+
+<span class="k">def</span> won(board):
+    <span class="c"># True if this board completes the level (Qwen's guess of the goal)</span>
+
+ACTIONS = [...]           <span class="c"># optional: the actions the planner may try</span></pre>
+      <details class="tool"><summary>A real one: the rules.py Qwen wrote in the 24 November lean run</summary><pre class="txt">ROB_DISPLAYS = {5: 2, 6: 4, 7: 1}   # robot display -&gt; base tile underneath
+DIRMAP = {1: (-1, 0), 2: (1, 0), 3: (0, -1), 4: (0, 1)}
+# display -&gt; target tiles CONFIRMED passable (blocked/untested excluded; step returns None for those)
+ALLOW = {5: {2, 4}, 6: {1}, 7: {1}}
+
+def _num(action):
+    if isinstance(action, str) and action.startswith(&quot;ACTION&quot;):
+        return int(action[6:])
+    return action
+
+def _find_robot(board):
+    for r in range(len(board)):
+        for c in range(len(board[0])):
+            if board[r][c] in ROB_DISPLAYS:
+                return (r, c)
+    return None
+
+def step(board, action):
+    n = _num(action)
+    if n not in DIRMAP:
+        return None  # ACTION7 = undo (history), RESET
+    dr, dc = DIRMAP[n]
+    rob = _find_robot(board)
+    if rob is None:
+        return None
+    r, c = rob
+    D = board[r][c]
+    base = ROB_DISPLAYS[D]
+    nr, nc = r + dr, c + dc
+    if not inside(board, nr, nc):
+        return None
+    t = board[nr][nc]
+    if t not in ALLOW.get(D, set()):
+        return None  # untested or blocked -&gt; no prediction (safe)
+    nb = [row[:] for row in board]
+    nb[r][c] = base
+    nb[nr][nc] = {2: 5, 4: 6, 1: 7}[t]
+    return nb
+
+ACTIONS = [&quot;ACTION1&quot;, &quot;ACTION2&quot;, &quot;ACTION3&quot;, &quot;ACTION4&quot;]
+
+def won(board):
+    # guess: robot lands on/absorbs the blue tile 0
+    return count(board, 0) == 0
+</pre></details>
+    </div>
+
+    <div class="stack"><h3>What check and plan answer</h3>
+      <p class="sub">Real output of the new tools, on the first 19 moves of the 5 November run.</p>
+      <div class="cols">
+        <div class="blk"><h4>With Qwen's rules.py above</h4><pre class="txt">$ check
+rules.py predicts 1 of the 13 moves it has a rule for wrong. Earliest:
+  move 13 ACTION4: predicted vs real: (0,0) 1-&gt;0
+No rule (step returned None) for 4 moves: 10 12 14 16
+won() is True on 1 board where the level went on: after moves 12
+
+$ plan
+No plan: your rules reach 13 boards from here and none satisfies won(). The search has no depth limit (it stops only at 100,000 boards or 10 s). This is about your rules, not the level.
+In the search step returned None for ACTION1 (7 times), ACTION2 (5 times), ACTION3 (5 times), ACTION4 (7 times); the planner cannot pass a None.</pre></div>
+        <div class="blk"><h4>With correct rules</h4><pre class="txt">$ check
+rules.py predicts all 17 moves it has a rule for correctly. That does not prove it right.
+
+$ plan
+Plan found (6 actions, 15 boards searched):
+ACTION2 ACTION3 ACTION2 ACTION3 ACTION3 ACTION1
+It follows your rules, which may be wrong. Play it with the do tool.</pre></div>
+      </div>
+    </div>
+
+    <div class="stack"><h3>What stays the same</h3>
+      <ul class="plain">
+        <li>The observation after every do: the same text and the same frame.png</li>
+        <li>The do tool and the game: Modality, 800 moves</li>
+        <li>OpenCode, its settings and its working folder</li>
+        <li>Model, provider, effort and sampling; no thinking cap and no thinking limit</li>
+        <li>What is recorded for the run viewer, plus one new log of every check and plan call</li>
+      </ul>
+    </div>
+
+    <div class="stack"><h3>Behind the two tools (not shown to Qwen)</h3>
+      <p class="sub">The game server answers do as before. For check and plan it reads rules.py from Qwen's folder and runs it in a separate Python process with a time limit and no file, network or system access (<code>frameworks/lean/rules_worker.py</code>).</p>
+<pre class="code">PLAN(rules, current board):
+    <span class="k">if</span> rules has no won(): <span class="k">return</span> "no goal to search for"
+    queue = [board];  parent = {board: none}
+    <span class="k">while</span> queue <span class="k">not</span> empty <span class="k">and</span> fewer than 100,000 boards <span class="k">and</span> under 10 s:
+        board = queue.pop_front()                <span class="c"># breadth-first: shortest plans first</span>
+        <span class="k">for</span> action <span class="k">in</span> ACTIONS:
+            next = rules.step(board, action)
+            <span class="k">if</span> next is None: count "no rule for action"; <span class="k">continue</span>
+            <span class="k">if</span> next == board <span class="k">or</span> next seen before: <span class="k">continue</span>
+            parent[next] = (board, action)
+            <span class="k">if</span> rules.won(next): <span class="k">return</span> the actions from the current board to next
+            queue.append(next)
+    <span class="k">return</span> "No plan: your rules reach N boards and none satisfies won()"
+
+CHECK(rules, every move so far):
+    <span class="k">for</span> each move (before, action, after):
+        <span class="k">if</span> the level went on <span class="k">and</span> rules.won(after): note it
+        predicted = rules.step(before, action)
+        <span class="k">if</span> predicted is None: note "no rule"; <span class="k">continue</span>
+        <span class="k">if</span> predicted != after: note "move i predicted wrong", with the cells that differ</pre>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="view" id="v-lean-run">
+    <div class="head">
+      <h2>With the tool: OpenCode + planner, 26 November</h2>
+      <dl class="facts">
+        <div><dt>Harness</dt><dd>OpenCode, agent-driven, the same as the 5 November run, plus the <code>check</code> and <code>plan</code> tools and the planner paragraph in the system prompt (<code>frameworks/oc_planner</code>).</dd></div>
+        <div><dt>Model</dt><dd>Qwen 3.8-27B FP8 through OpenRouter on DeepInfra, effort xhigh, no cap, no thinking limit</dd></div>
+        <div><dt>Result</dt><dd id="r3-res">Loading…</dd></div>
+      </dl>
+    </div>
+    <figure class="graph">
+      <div class="graph-head"><h3>Thinking tokens per turn</h3>
+        <div class="legend"><span><i class="c-hand"></i>Hand planning</span><span><i class="c-solver"></i>Creating a solver</span><span><i class="c-rules"></i>Fixing rules</span><span><i class="c-other"></i>Other</span><span><i class="c-compact"></i>Compaction</span></div></div>
+      <div class="lc" id="r3-chart"></div>
+      <figcaption>One point per model call; the lower line is the running total of thinking. Turns over 3,000 tokens are bars split by what the thinking did (GPT-6 Luna read each in full). Black squares mark turns that wrote a file. Click anywhere on the graph to open that turn below.</figcaption>
+    </figure>
+    <div class="trace-tools"><h3>Every turn</h3><div class="seg" id="r3-filters" role="group" aria-label="Filter by level"></div></div>
+    <div class="trace" id="r3-flow"><p class="loading">Loading…</p></div>
+  </section>
+
+  <section class="view" id="v-issues">
+    <div class="head"><h2>Issues and fixes</h2></div>
+
+    <div class="issue">
+      <h3>1. The planner was never used</h3>
+      <p>360 turns, no rules.py, no <code>check</code>, no <code>plan</code>. Last mention at turn 71: "let me write rules.py in the meantime".</p>
+      <p class="why">Why: our 5 lines sit under 9,500 characters of OpenCode's coding persona; the tool needs rules.py before it pays off; nothing reminds it later.</p>
+      <p class="why">Asked "it is turn X, why not?" at several turns: each time "now I'll write rules.py", then it never did. At the end: "I treated rules.py as optional overhead… That was a mistake in hindsight."</p>
+      <div class="fix"><b>Fix</b> Lean prompt (ours only) + one line at each new level: "update rules.py, then call plan".</div>
+      <details class="more"><summary>More detail</summary><div class="more-body">
+        <p>It mentioned the planner at turns 16, 32, 40 and 71, then never in turns 72–360, and hand-planned levels 3 and 4.</p>
+        <ul class="plain">
+          <li><strong>Buried instruction.</strong> 9,500 of the 10,700 system-prompt characters are OpenCode's persona ("answer in fewer than 4 lines", "proactive only when the user asks"); our planner lines come last. Qwen follows the persona: "guideline is under 4 lines".</li>
+          <li><strong>Cost before payoff.</strong> <code>check</code> and <code>plan</code> do nothing until a full rules.py exists; <code>do</code> pays off at once. Early on, deferring is sensible.</li>
+          <li><strong>No trigger later.</strong> Nothing after the system prompt mentions the planner, so a running hand plan continues.</li>
+          <li><strong>Long context.</strong> By level 4 the conversation is about 200k tokens and the instruction is 300 turns back.</li>
+        </ul>
+        <blockquote class="log"><p>"Honestly: I skipped them because the game's rules were opaque at the start, so rules.py would have been pure guesswork — check would flag false violations and plan would emit garbage." … "Before Level 4 (action 198): this is where it matters most… A BFS plan would have found the push sequence directly."</p><cite>Qwen, asked after move 348 (same conversation, one extra question, $0.04)</cite></blockquote>
+        <blockquote class="log"><p>"I was mid-level on a hand-tracked 100+ move sequence and kept treating observations as ground truth, so I deferred codifying the rules."</p><cite>Qwen, second sample of the same question</cite></blockquote>
+        <p><strong>Asked at different turns</strong> (the request exactly as sent at that turn, plus "It is turn X (move Y). You have not written rules.py and have not used check or plan. Why not?"):</p>
+        <div class="tbl"><table>
+          <thead><tr><th>Turn</th><th>Its answer</th></tr></thead>
+          <tbody>
+            <tr><td>50 (move 41)</td><td>Fair point — I was in exploration mode because the actions were opaque (I had to discover that 1-4 move the robot, 7 is a random step, and the robot can push the orange frame).<details class="full"><summary>full answer</summary><div class="fulltext">Fair point — I was in exploration mode because the actions were opaque (I had to discover that 1-4 move the robot, 7 is a random step, and the robot can push the orange frame). Now that I understand the core mechanics, I&#x27;ll encode them in rules.py and start using check/plan.</div></details></td></tr>
+            <tr><td>52 (move 43)</td><td>Fair point — the actions were opaque, so I was still probing them empirically (I&#x27;d only just established: 1/2/3/4 = up/down/left/right, ACTION7 = random step, robot can push the solid tile 3, and white↔dark boundaries are impassable).<details class="full"><summary>full answer</summary><div class="fulltext">Fair point — the actions were opaque, so I was still probing them empirically (I&#x27;d only just established: 1/2/3/4 = up/down/left/right, ACTION7 = random step, robot can push the solid tile 3, and white↔dark boundaries are impassable). Now that level 1 is solved (pushing the orange frame 3 onto the blue square 0 cleared it), I&#x27;ll encode the rules and use check/plan.</div></details></td></tr>
+            <tr><td>72 (move 62)</td><td>Because the actions were opaque until I probed them — I had to first discover the actual mechanics (composite tile rendering like 3/8 = frame on white/dark, the white↔dark wall, the checkered bridge, push rules) before `rules.py` could encode anything real.<details class="full"><summary>full answer</summary><div class="fulltext">Because the actions were opaque until I probed them — I had to first discover the actual mechanics (composite tile rendering like 3/8 = frame on white/dark, the white↔dark wall, the checkered bridge, push rules) before `rules.py` could encode anything real. I&#x27;ve now pinned down the model; writing it and running check.</div></details></td></tr>
+            <tr><td>92 (move 82)</td><td>I was in discovery mode: the first two levels were spent learning the opaque mechanics (which tiles are solid/pushable, the white↔dark boundary rule, ACTION7&#x27;s behavior, and the win condition).<details class="full"><summary>full answer</summary><div class="fulltext">I was in discovery mode: the first two levels were spent learning the opaque mechanics (which tiles are solid/pushable, the white↔dark boundary rule, ACTION7&#x27;s behavior, and the win condition). Now that the rules are confirmed on 2 levels, I&#x27;ll encode them in rules.py and switch to check/plan-driven play.</div></details></td></tr>
+            <tr><td>200 (move 189)</td><td>Fair point — I&#x27;ve been playing by feel.<details class="full"><summary>full answer</summary><div class="fulltext">Fair point — I&#x27;ve been playing by feel. I&#x27;ve actually already reverse-engineered the full ruleset (movement, the white/dark no-crossing rule, frame pushing, win = frame onto blue square), but I wrote it down in my head instead of rules.py. Writing it now.</div></details></td></tr>
+            <tr><td>214 (move 202)</td><td>Fair point — I was exploring the mechanics blindly first, and that burned ~200 actions.<details class="full"><summary>full answer</summary><div class="fulltext">Fair point — I was exploring the mechanics blindly first, and that burned ~200 actions. Now that the rules are clear, I&#x27;ll codify them and let `plan` drive the rest.</div></details></td></tr>
+            <tr><td>360 (move 348)</td><td>I was still in discovery mode — learning action meanings, the push mechanic, and the white/dark crossing rule by trial, and hand-routing the levels.<details class="full"><summary>full answer</summary><div class="fulltext">I was still in discovery mode — learning action meanings, the push mechanic, and the white/dark crossing rule by trial, and hand-routing the levels. Now that the rules are pinned down, I&#x27;ll write rules.py and switch to check/plan-driven play.</div></details></td></tr>
+            <tr><td>362 (move 349)</td><td>Fair point.<details class="full"><summary>full answer</summary><div class="fulltext">Fair point. Up to now I&#x27;ve been in the exploration phase: the actions and mechanics were opaque, so I had to learn them empirically (what each action does, how the robot and frame move, how the win condition works). Writing `rules.py` before understanding the rules would have been pointless.
+
+Now that the mechanics are well established (robot moves on 1/2/4/0/9, frame is solid and pushable, win = frame onto blue), I should stop hand-routing and formalize. My immediate plan:
+
+1. Write `rules.py` encoding:
+   - `step(board, action)`: move the robot one cell if walkable; if the target holds the frame (3/8/10) and the frame&#x27;s target is on-board and walkable, push it; else the move is illegal (board unchanged).
+   - `won(board)`: frame occupies a blue tile (0/9).
+2. Run `check` to validate it against the moves I&#x27;ve already made.
+3. Use `plan` from the current board to get the exact sequence to the blue tile, then replay it with `do`.
+
+That will be far cheaper than continuing manual routing. Want me to proceed with that?</div></details></td></tr>
+            <tr><td>400 (move 387)</td><td>You&#x27;re right — I&#x27;ve been hand-solving the long robot repositioning routes in my head, which is exactly what I shouldn&#x27;t do.<details class="full"><summary>full answer</summary><div class="fulltext">You&#x27;re right — I&#x27;ve been hand-solving the long robot repositioning routes in my head, which is exactly what I shouldn&#x27;t do. The mechanics are well understood now (white/dark crossing blocked, checker bridges, frame push = robot step into frame cell must be legal), so rules.py is writable and plan can handle the remaining ~147-move route. Writing it now.</div></details></td></tr>
+            <tr><td>450 (move 437)</td><td>Fair point.<details class="full"><summary>full answer</summary><div class="fulltext">Fair point. I explored manually because early on I was still uncertain about the exact mechanics (which moves are legal, how pushing interacts with the white/dark crossing rule, and the win condition), so I verified by playing rather than encoding unproven rules. Now that the mechanics are well established and I&#x27;m executing a long precomputed route on level 4, that&#x27;s inefficient: I should write rules.py capturing the move/push/won logic, use check to validate my model against all moves so far, and use plan to compute the remaining robot-walk + push sequence to the blue square instead of stepping ~60 moves by hand. I&#x27;ll do that next: pause, write rules.py, check, plan, then execute the plan.</div></details></td></tr>
+            <tr><td>562 (move 546) · end</td><td>Honest answer: I solved each level by hand.<details class="full"><summary>full answer</summary><div class="fulltext">Honest answer: I solved each level by hand. Once I&#x27;d empirically nailed the rules (white/dark wall, checker bridge, push legality) early on, I tracked the robot and frame position myself and executed explicit step-by-step routes, so I treated `rules.py` as optional overhead rather than a requirement — and `check`/`plan` are useless without it.
+
+That was a mistake in hindsight. Level 4 is the concrete cost: my manual search walked the frame into a dead 4-cycle that a proper `plan`/BFS over `rules.py` would have flagged immediately, costing a full `RESET` and ~190 actions to redo the route. The guidance &quot;use plan, don&#x27;t search in your head&quot; exists precisely to catch that, and I bypassed it.
+
+I&#x27;ll note that as a process failure in the record.</div></details></td></tr>
+          </tbody>
+        </table></div>
+        <p><strong>The fix in full:</strong> (1) our game prompt replaces OpenCode's persona (OpenCode's existing lean setting); (2) at each new level, one line in the observation: "New level: update rules.py, then call plan"; (3) optional: once rules.py exists, <code>plan</code> runs by itself and its result is added to the observation. Compared fairly: two lean runs, same model and provider, one plain and one with the planner; the test is thinking on levels 3–4.</p>
+      </div></details>
+    </div>
+
+    <div class="issue">
+      <h3>2. Compaction became hand search</h3>
+      <p>OpenCode's summary call (no tools) thought 28,179 tokens, 87% hand planning, and that thinking is re-sent in every later call.</p>
+      <div class="fix"><b>Fix</b> Our own short summary prompt, no planning, low effort; board + plan reminder right after.</div>
+      <details class="more"><summary>More detail</summary><div class="more-body">
+        <p>When the conversation fills up (about 170k tokens here), OpenCode asks the model to summarise it: no tools, the whole game as one 400,000-character text, and a template with a "Next Move" section. Qwen found a bug in its plan and solved level 4 inside the summary call. The summary (3,327 characters) kept the rules but did not mention the planner.</p>
+        <blockquote class="log"><p>"So H2 as planned is illegal. Need reevaluate. The agent's plan has bug… Let's deeply solve level4 current state…" … "Is level4 solvable? Maybe goal is not frame onto blue…"</p><cite>Turn 361: 3,448 board coordinates in its thinking, the word "summary" 18 times</cite></blockquote>
+        <p>After compaction, every request holds: "What did we do so far?", the summary with the compaction's full thinking attached, the recent turns with their thinking, and "Continue if you have next steps…". The 5 November run compacted once (turn 329, 5,243 tokens, mostly re-tracing moves).</p>
+        <p><strong>The fix in full:</strong> our own compaction prompt (what is known: rules, goal, current board, what was being tried, the tools available; no planning), low effort for that call, the summary's thinking not kept, and the board plus the plan reminder right after. To check first: whether OpenCode lets us replace its compaction prompt, as we already switch off its title agent. If not, this is where our own loop is needed.</p>
+      </div></details>
+    </div>
+
+    <div class="issue">
+      <h3>3. The board picture is too small</h3>
+      <p>225×135 pixels, about 40 image tokens. Qwen saw "a blue 'h' character"; Claude Haiku read the same picture correctly.</p>
+      <div class="pics">
+        <figure><img src="img/issue-grid.png" alt="The picture as sent, with the token grid"><figcaption>Now</figcaption></figure>
+        <figure><img src="img/issue-avg.png" alt="The picture as sent, one colour per token"><figcaption>Now, per token</figcaption></figure>
+        <figure><img src="img/issue-scale28.png" alt="Render scale 28, one colour per token"><figcaption>Scale 28, per token</figcaption></figure>
+      </div>
+      <div class="fix"><b>Fix</b> Render scale 28 (375 tokens for level 1), for both arms.</div>
+      <details class="more"><summary>More detail</summary><div class="more-body">
+        <p>PuzzleScript sprites are 5×5 pixels; our renderer scales them 9× (<code>PUZZLESCRIPT_RENDER_SCALE</code>), so 45 pixels per tile. OpenCode passes the file unchanged. Vision models cut a picture into squares, about one token each (28 pixels for Claude, about 32 for Qwen3-VL), so a 45-pixel tile gets about 1.5×1.5 squares. Gemini gives any picture up to 384 pixels a flat 258 tokens. A possible cause, not tested.</p>
+        <blockquote class="log"><p>"The image is hard to make out… a blue "h" character on a dark background. This is strange."</p><cite>Qwen 3.8-27B, Wafer run, turn 2; later the target was a "window" and the crate a wall</cite></blockquote>
+        <blockquote class="log"><p>"Frame shows a small blue figure (orange hair, white bar) on a dark background, a checkered tile, and an orange-bordered square and a blue-bordered square." … "The figure is the player."</p><cite>Claude Haiku 5.5, the same picture, 15 Oct</cite></blockquote>
+        <blockquote class="log"><p>"Image shows blue outlined small object at upper left, orange outlined object left middle, checker at center, and humanoid right middle."</p><cite>GPT-6 Astra, Modality, 8 Sep</cite></blockquote>
+        <div class="tbl"><table>
+          <thead><tr><th>Render scale</th><th>Tile</th><th>Tokens per tile</th><th>Level 1</th><th>Level 4</th></tr></thead>
+          <tbody>
+            <tr><td>9 (now)</td><td>45 px</td><td>about 2–3</td><td>225×135: 40–45</td><td>495×405: 210–270</td></tr>
+            <tr><td>18</td><td>90 px</td><td>8–10</td><td>450×270: 135–170</td><td>990×810: 810–1,040</td></tr>
+            <tr><td>28</td><td>140 px</td><td>19–25</td><td>700×420: 310–375</td><td>1,540×1,260: 1,960–2,475</td></tr>
+          </tbody>
+        </table></div>
+        <p>Computed for 32- and 28-pixel squares, not measured. Each picture opened stays in the conversation. <strong>The fix in full:</strong> render scale 28 (or 32), the long side capped near 1,500 pixels for big boards, set on the game service so both arms get it; first a few single calls to check that Qwen describes the board correctly.</p>
+      </div></details>
+    </div>
+  </section>
+  <!-- 5 -->
+  <section class="view" id="v-rules">
+    <div class="head">
+      <h2>Rule learning: when did it know enough?</h2>
+      <p class="rl-note">Claude Opus read every turn of both runs (thinking, reply, moves) against the 8 rules of the game source and marked each rule the turn touches as correct, partial or wrong. A grade holds until the next turn that touches that rule. "Enough to solve" is the first turn where the six rules a solver needs (push, white/black wall, grey bridge, push depends on floor, crate on any colour, win) are all correct.</p>
+    </div>
+    <div class="rl-cards" id="rl-cards"></div>
+    <figure class="graph">
+      <div class="graph-head"><h3>Rules known per turn (correct 1, partial ½)</h3>
+        <div class="legend"><span><i style="background:var(--hot)"></i>5 Nov, no planner</span><span><i style="background:var(--accent)"></i>DeepInfra, with planner</span></div></div>
+      <div class="lc" id="rl-chart"></div>
+      <figcaption>Ticks on the axis mark level completions; the dashed line is the turn it first knew enough to solve.</figcaption>
+    </figure>
+    <figure class="graph">
+      <div class="graph-head"><h3>Each rule over the turns</h3>
+        <div class="legend"><span><i style="background:var(--c-rules)"></i>Correct</span><span><i style="background:#e9b949"></i>Partial</span><span><i style="background:var(--hot)"></i>Wrong</span><span><i style="background:var(--wash);outline:1px solid var(--rule)"></i>Not yet stated</span></div></div>
+      <div class="lc" id="rl-strip-nov5"></div>
+      <div class="lc" id="rl-strip-deepinfra"></div>
+      <p class="rl-quote" id="rl-quote">Click a mark to see the quote it was graded on.</p>
+    </figure>
+  </section>
+  <!-- 6 -->
+  <section class="view" id="v-steer">
+    <div class="head">
+      <h2>Steering: asking for rules.py at a paused moment</h2>
+      <p class="rl-note">The DeepInfra run paused at a call; one message asks for rules.py, check and plan. No move is played and the run is not continued. Each rules.py is then tested from the start of every level with our planner (the run's limits), and every plan is replayed with the true Modality rules. Thinking for a plain <code>do</code> move is counted at 13 tokens, the real run's median on level 4.</p>
+    </div>
+<article class="st-step"><div class="st-step-head"><h3>Call 52</h3><span>start of level 2, move 43</span></div><p class="st-how">Rebuilt workspace: picture readable, tools working, do blocked. 10 calls, $0.12.</p><p class="st-flow">read picture → write rules.py (25,554 thinking tokens) → check: 2 moves wrong, won() true on 2 boards where the level went on → 4 edits → check: all 33 moves correct → plan: 7 actions</p><h4>Plans from its rules.py, replayed with the true rules</h4><div class="st-chips"><span class="st-chip no" title="plan does not win">L1 ✗<small>plan does not win</small></span><span class="st-chip no" title="7-move plan does not win; 33 with one rule fixed">L2 ✗<small>7-move plan does not win; 33 with one rule fixed</small></span><span class="st-chip no" title="plan does not win">L3 ✗<small>plan does not win</small></span><span class="st-chip no" title="won() true at the start">L4 ✗<small>won() true at the start</small></span></div><h4>Errors in its rules.py</h4><ul class="st-errs"><li><p>Win rule &quot;no blue tile visible&quot; fires when the robot stands on the blue target and hides it.</p><p class="st-real"><b>Real run:</b> check caught it at once (&quot;won() is True on 2 boards where the level went on&quot;), and Qwen fixed it itself in 4 edits. In the real run it noted the robot covering the blue at call 22.</p></li><li><p>Push rule: &quot;pushing ignores the white/dark wall&quot;. The truth is the opposite: the crate&#x27;s floor must match the player&#x27;s. None of its 43 moves had tried such a push, so check could not see it; the 3rd move of its plan would have been refused. With that wall added (our 2-line test patch), plan finds the 33-move solution and it wins.</p><p class="st-real"><b>Real run:</b> The real run had this rule right from call 138.</p></li><li><p>Levels 3 and 4 not yet seen (new layouts, and on level 4 new tiles).</p><p class="st-real"><b>Real run:</b> Level 3 starts at call 92, level 4 at call 209.</p></li></ul><h4>Thinking tokens</h4><div class="st-save"><div class="st-bar"><span>Real</span><i style="--w:25%;--k:var(--hot)"></i><b>7,946</b></div><div class="st-bar"><span>Steered</span><i style="--w:100%;--k:var(--accent)"></i><b>32,189</b></div><p>Level 2: the real run finished it with 7,946 thinking tokens; the steered session spent 32,189 (rules.py, fixes, 33 do moves), so it costs more here. The point at call 52 is the loop: check found its first mistake and it fixed it.</p></div><details class="more"><summary>Our test patch (white/dark wall also when pushing)</summary><div class="more-body"><pre class="diff"><span class="f">--- rules.py (Qwen)</span><span class="f">+++ rules.py (target remembered)</span><span class="h">@@ -90,4 +90,6 @@</span><span class="">         if t2 in (3, 8) or t2 in (5, 6, 7):</span><span class="">             return rows</span><span class="a">+        if {b0, _bg(t)} == {&quot;w&quot;, &quot;d&quot;}:</span><span class="a">+            return rows  # test patch: the white|dark wall also applies when pushing</span><span class="">         fb = _bg(t2)</span><span class="">         fval = {&quot;w&quot;: 3, &quot;d&quot;: 8, &quot;c&quot;: 9}[fb]</span></pre></div></details><details class="more"><summary>Its rules.py (126 lines)</summary><div class="more-body"><pre class="txt"># Model of the puzzle game.
+#
+# Board = list of rows of ints. Each cell renders as (background, object):
+#   1 = white bg, nothing        2 = dark bg, nothing
+#   0 = white bg, blue square    3 = white bg, orange frame (SOLID)
+#   8 = dark bg, orange frame (SOLID)
+#   4 = checkered bg (&quot;bridge&quot;), nothing
+#   7 = white bg, robot          5 = dark bg, robot
+#   6 = checkered bg, robot
+# The robot is always exactly one cell, value in {5,6,7}.
+#
+# Movement (ACTION1=up, ACTION2=down, ACTION3=left, ACTION4=right):
+# - Robot steps 1 cell in the given direction.
+# - Walkable: 0,1,2,4 (blue square and checkered are floor).
+# - Frames (3,8) are solid: robot cannot stand on them, but can PUSH them:
+#   if the cell beyond the frame is on-board and not solid/robot, the frame
+#   moves one cell further; robot takes the frame&#x27;s old cell. The robot&#x27;s
+#   entry step into the frame&#x27;s cell is not subject to the white|dark wall
+#   (needed so frames can be pushed across regions).
+# - Frame keeps rendering by its destination cell background: white-&gt;3,
+#   dark-&gt;8, checkered-&gt;9(guessed). Frame pushed onto blue square (0)
+#   consumes it (that is the win).
+# - WALL: a normal (non-push) move directly between a white-bg cell and a
+#   dark-bg cell is blocked (both directions). Checkered (4) connects to
+#   both; white/dark within same bg fine.
+# - ACTION7 = random direction step (non-deterministic): no rule.
+# - RESET: no rule (resets level).
+# - Anomaly: on two occasions (moves 11,12 of level 1) a move covered 2
+#   cells (e.g. (1,2)-&gt;(1,4) on ACTION4), once each; identical state later
+#   gave 1-cell result (move 21). Treating as non-deterministic; check will
+#   flag those two moves as wrong.
+
+_DIRS = {&quot;ACTION1&quot;: (-1, 0), &quot;ACTION2&quot;: (1, 0), &quot;ACTION3&quot;: (0, -1), &quot;ACTION4&quot;: (0, 1)}
+_ROBOT_ON = {&quot;w&quot;: 7, &quot;d&quot;: 5, &quot;c&quot;: 6}
+_BARE = {&quot;w&quot;: 1, &quot;d&quot;: 2, &quot;c&quot;: 4}
+
+# Blue-square (0) positions per level. The robot hides the blue square while
+# standing on it (shows 7), so step() needs to know where blues live to
+# restore them. Pop when the frame consumes one.
+HIDDEN_BLUE = {(0, 0), (2, 0)}  # level1: (0,0); level2: (2,0)
+
+
+def _blue_pos(board):
+    # level-specific original blue position, keyed by board shape
+    R = len(board)
+    return {3: (0, 0), 5: (2, 0)}.get(R)
+
+
+def _bg(v):
+    if v in (0, 1, 3, 7):
+        return &quot;w&quot;
+    if v in (2, 5, 8):
+        return &quot;d&quot;
+    if v in (4, 6):
+        return &quot;c&quot;
+    return None
+
+
+def _find_robot(rows):
+    for r in range(len(rows)):
+        for c in range(len(rows[0])):
+            if rows[r][c] in (5, 6, 7):
+                return r, c
+    return None
+
+
+def step(board, action):
+    if action not in _DIRS:
+        return None
+    rows = [list(r) for r in board]
+    R, C = len(rows), len(rows[0])
+    pos = _find_robot(rows)
+    if pos is None:
+        return None
+    r0, c0 = pos
+    dr, dc = _DIRS[action]
+    r1, c1 = r0 + dr, c0 + dc
+    if not (0 &lt;= r1 &lt; R and 0 &lt;= c1 &lt; C):
+        return rows
+    t = rows[r1][c1]
+    if t in (5, 6, 7):
+        return rows
+    b0 = _bg(rows[r0][c0])
+    if t in (3, 8):
+        # push the frame
+        r2, c2 = r1 + dr, c1 + dc
+        if not (0 &lt;= r2 &lt; R and 0 &lt;= c2 &lt; C):
+            return rows
+        t2 = rows[r2][c2]
+        if t2 in (3, 8) or t2 in (5, 6, 7):
+            return rows
+        fb = _bg(t2)
+        fval = {&quot;w&quot;: 3, &quot;d&quot;: 8, &quot;c&quot;: 9}[fb]
+        robot_here = _ROBOT_ON[_bg(t)]
+        restore = 0 if (r0, c0) in HIDDEN_BLUE else _BARE[b0]
+        if (r2, c2) != (r0, c0):
+            rows[r0][c0] = restore
+        rows[r1][c1] = robot_here
+        rows[r2][c2] = fval
+        HIDDEN_BLUE.discard((r2, c2))  # frame consumes the blue square
+        return rows
+    # normal walk
+    b1 = _bg(t)
+    if b1 is None:
+        return rows
+    if {b0, b1} == {&quot;w&quot;, &quot;d&quot;}:
+        return rows  # white|dark wall
+    rows[r1][c1] = _ROBOT_ON[b1]
+    rows[r0][c0] = 0 if (r0, c0) in HIDDEN_BLUE else _BARE[b0]
+    return rows
+
+
+def won(board):
+    flat = [v for row in board for v in row]
+    if 0 in flat:
+        return False
+    if not (3 in flat or 8 in flat):
+        return False
+    # the win is the frame ON the blue square; if the robot is standing on
+    # the blue&#x27;s original cell instead, the blue is merely hidden -&gt; not won
+    bp = _blue_pos(board)
+    if bp is not None:
+        rr, cc = _find_robot(board)
+        if (rr, cc) == bp:
+            return False
+    return True
+</pre></div></details></article><article class="st-step"><div class="st-step-head"><h3>Call 150</h3><span>middle of level 3, move 139</span></div><p class="st-how">Rebuilt workspace: picture readable, tools working, do blocked. 3 calls, $0.06.</p><p class="st-flow">write rules.py (15,987 thinking tokens) → check: all 127 moves correct → plan: 57 actions (the shortest), wins</p><h4>Plans from its rules.py, replayed with the true rules</h4><div class="st-chips"><span class="st-chip ok" title="6 moves">L1 ✓<small>6 moves</small></span><span class="st-chip ok" title="33 moves">L2 ✓<small>33 moves</small></span><span class="st-chip ok" title="57 from here, the shortest">L3 ✓<small>57 from here, the shortest</small></span><span class="st-chip no" title="won() true at the start">L4 ✗<small>won() true at the start</small></span></div><h4>Errors in its rules.py</h4><ul class="st-errs"><li><p>Level 4 tiles it had never seen: 9 (blue target on dark) and 10 (frame on checkered). It used 9 as &quot;frame on blue&quot; in won(), so won() is true at the level-4 start, and it cannot walk onto a 9.</p><p class="st-real"><b>Real run:</b> First seen at move 198. The real run read 9 from the picture at call 210 and saw 10 at call 211.</p></li><li><p>Push rule &quot;push if my own step is legal&quot;: wrong only around grey and dark floor. Did not matter for levels 1–3.</p><p class="st-real"><b>Real run:</b> The real run planned forbidden pushes at calls 224, 246, 278, 306 and 345 and never stated the rule fully.</p></li></ul><h4>Thinking tokens</h4><div class="st-save"><div class="st-bar"><span>Real</span><i style="--w:11%;--k:var(--hot)"></i><b>1,871</b></div><div class="st-bar"><span>Steered</span><i style="--w:100%;--k:var(--accent)"></i><b>16,866</b></div><p>Level 3: the real run was already following a hand plan and finished with only 1,871 thinking tokens, so steering costs more (16,866). The gain is on level 4, once rules.py covers the new tiles: see call 209.</p></div><details class="more"><summary>Its rules.py (131 lines)</summary><div class="more-body"><pre class="txt"># Game model:
+# A picture-grid puzzle. Tiles:
+#   1 = white floor, 2 = dark floor, 4 = checkered floor (bridge)
+#   0 = blue square (&quot;picture&quot;), walkable, on white background
+#   3 = orange frame on white (solid, pushable)   8 = orange frame on dark
+#   robot: 7 = on white/blue, 5 = on dark, 6 = on checkered
+# Actions: ACTION1=up, ACTION2=down, ACTION3=left, ACTION4=right,
+#          ACTION7=unknown (random step), RESET=restore level start.
+# Movement: robot may move to a neighbor iff backgrounds are compatible:
+#   never directly white&lt;-&gt;dark; checkered bridges both sides.
+# Pushing: if the target cell holds the frame, the frame is pushed one
+#   further cell, but only when the robot&#x27;s own step is legal, the cell
+#   beyond is on-board and free of frame/robot. Frame re-renders per
+#   background (3 on white, 8 on dark). Pushing the frame onto the blue
+#   square (0) wins the level (cell renders as 9 in the model).
+
+DIRS = {&quot;ACTION1&quot;: (-1, 0), &quot;ACTION2&quot;: (1, 0), &quot;ACTION3&quot;: (0, -1), &quot;ACTION4&quot;: (0, 1)}
+
+LEVEL1 = [[0, 1, 2, 2, 2],
+          [3, 1, 4, 2, 5],
+          [1, 1, 1, 2, 2]]
+LEVEL2 = [[1, 1, 1, 1, 7],
+          [1, 2, 8, 2, 1],
+          [0, 1, 1, 2, 1],
+          [1, 4, 2, 2, 1],
+          [1, 1, 1, 1, 1]]
+LEVEL3 = [[2, 2, 2, 2, 2, 2],
+          [2, 1, 1, 2, 1, 2],
+          [2, 1, 7, 1, 1, 2],
+          [2, 2, 0, 2, 1, 1],
+          [4, 2, 8, 2, 1, 1],
+          [1, 1, 1, 1, 1, 1]]
+
+_BLUE_MEMO = {}  # (rows, cols) -&gt; set of blue cells seen in that level
+
+
+def _initial(rows, cols):
+    for lv in (LEVEL1, LEVEL2, LEVEL3):
+        if len(lv) == rows and len(lv[0]) == cols:
+            return [row[:] for row in lv]
+    return None
+
+
+def _bg(v):
+    if v in (1, 0, 3, 7):
+        return &#x27;W&#x27;
+    if v in (2, 5, 8):
+        return &#x27;D&#x27;
+    if v in (4, 6):
+        return &#x27;C&#x27;
+    return None
+
+
+def _robot_on(bg):
+    return {&#x27;W&#x27;: 7, &#x27;D&#x27;: 5, &#x27;C&#x27;: 6}[bg]
+
+
+def _frame_on(bg):
+    return {&#x27;W&#x27;: 3, &#x27;D&#x27;: 8, &#x27;C&#x27;: 3}[bg]
+
+
+def _floor_of(bg):
+    return {&#x27;W&#x27;: 1, &#x27;D&#x27;: 2, &#x27;C&#x27;: 4}[bg]
+
+
+def _ok(a, b):
+    return a == b or a == &#x27;C&#x27; or b == &#x27;C&#x27;
+
+
+def _parse(board):
+    R, C = len(board), len(board[0])
+    robot = frame = None
+    key = (R, C)
+    known = set(_BLUE_MEMO.get(key, ()))
+    for r in range(R):
+        for c in range(C):
+            v = board[r][c]
+            if v in (5, 6, 7):
+                robot = (r, c)
+            elif v in (3, 8):
+                frame = (r, c)
+            elif v == 0:
+                known.add((r, c))
+    _BLUE_MEMO[key] = known
+    blues = set(known)
+    return robot, frame, blues
+
+
+def step(board, action):
+    if action == &quot;RESET&quot;:
+        return _initial(len(board), len(board[0]))
+    if action not in DIRS:
+        return None  # ACTION7: direction unknown
+    dr, dc = DIRS[action]
+    R, C = len(board), len(board[0])
+    robot, frame, blues = _parse(board)
+    if robot is None:
+        return None
+    r, c = robot
+    nr, nc = r + dr, c + dc
+    if not (0 &lt;= nr &lt; R and 0 &lt;= nc &lt; C):
+        return [row[:] for row in board]
+    t = board[nr][nc]
+    if t not in (0, 1, 2, 3, 4, 8):
+        return [row[:] for row in board]
+    cur, tgt = _bg(board[r][c]), _bg(t)
+    if not _ok(cur, tgt):
+        return [row[:] for row in board]
+    new = [row[:] for row in board]
+    vacate = 0 if (r, c) in blues else _floor_of(cur)
+    if t in (3, 8):
+        fr, fc = nr + dr, nc + dc
+        if not (0 &lt;= fr &lt; R and 0 &lt;= fc &lt; C):
+            return [row[:] for row in board]
+        ft = board[fr][fc]
+        if ft in (3, 8, 5, 6, 7):
+            return [row[:] for row in board]
+        new[fr][fc] = 9 if ft == 0 else _frame_on(_bg(ft))
+        new[nr][nc] = _robot_on(tgt)
+        new[r][c] = vacate
+        return new
+    new[nr][nc] = _robot_on(tgt)
+    new[r][c] = vacate
+    return new
+
+
+def won(board):
+    for row in board:
+        if 9 in row:
+            return True
+    return False
+</pre></div></details></article><article class="st-step"><div class="st-step-head"><h3>Call 209</h3><span>start of level 4, move 198</span></div><p class="st-how">Rebuilt workspace: picture readable, tools working, do blocked. 7 calls, $0.16.</p><p class="st-flow">read picture (6,243 thinking tokens) → write rules.py (25,270) → check: 14 moves wrong → rewrite (8,484) → check: 6 wrong, all the undo key → plan: 158 actions (the shortest), wins</p><h4>Plans from its rules.py, replayed with the true rules</h4><div class="st-chips"><span class="st-chip ok" title="6 moves">L1 ✓<small>6 moves</small></span><span class="st-chip ok" title="33 moves">L2 ✓<small>33 moves</small></span><span class="st-chip ok" title="66 moves">L3 ✓<small>66 moves</small></span><span class="st-chip ok" title="158 moves, the shortest">L4 ✓<small>158 moves, the shortest</small></span></div><h4>Errors in its rules.py</h4><ul class="st-errs"><li><p>Only the undo key (ACTION7) is predicted wrong. Everything a solver needs is right, on all 4 levels, with no help from us.</p><p class="st-real"><b>Real run:</b> In the real run all six rules a solver needs were right by call 166 (rule-learning tab).</p></li></ul><h4>Thinking tokens</h4><div class="st-save"><div class="st-bar"><span>Real</span><i style="--w:100%;--k:var(--hot)"></i><b>68,933</b></div><div class="st-bar"><span>Steered</span><i style="--w:63%;--k:var(--accent)"></i><b>43,240</b></div><p>Level 4: the real run spent 68,933 thinking tokens, 348 moves and 351 calls, $2.17. Steered: 43,240 (the 7-call rules.py session plus 158 do moves at 13 tokens), 158 moves.</p></div><details class="more"><summary>Its rules.py (157 lines)</summary><div class="more-body"><pre class="txt"># Model learned by playing:
+#
+# Cell state = (bg, obj, blue)
+#   bg   in {&#x27;W&#x27; white floor, &#x27;D&#x27; dark floor, &#x27;C&#x27; checkered floor}
+#   obj  in {None, &#x27;frame&#x27;, &#x27;robot&#x27;}
+#   blue = True when a blue square sits on this cell.  Blue squares never move;
+#          they are hidden while the robot stands on them (the game still shows
+#          7/5/6 there) and are consumed when the frame is pushed onto them.
+#          Since they are invisible under the robot, we remember every blue
+#          position that has ever been visible (keyed by board size).
+#
+# Observation encoding:
+#   (W,None,False)=1  (D,None,False)=2  (C,None,False)=4
+#   (W,None,True)=0   (D,None,True)=9
+#   (W,frame,False)=3 (D,frame,False)=8 (C,frame,False)=20  # 20 placeholder, unobserved
+#   (W,robot,*)=7     (D,robot,*)=5     (C,robot,*)=6
+#   (*,frame,True)=21 # frame pushed onto the blue square = level completed
+#
+# Movement rules (learned):
+#   ACTION1/2/3/4 = robot moves up/down/left/right.
+#   A move is legal iff the target is on the board and the edge crossed is not a
+#   direct white&lt;-&gt;dark boundary.  Checkered cells bridge anything.
+#   Blue squares are walkable.  The frame is solid and pushable: moving into its
+#   cell pushes it one cell further in the same direction, legal iff the robot&#x27;s
+#   own step is legal, the cell beyond the frame is on the board and not
+#   occupied by the robot or another frame.  Pushing the frame onto the blue
+#   square completes the level (observed for levels 1-3).
+#   ACTION7 takes a random step in reality (observed L,R,U,D,L(blocked),R,D...);
+#   modeled as a no-op so plan never depends on it.
+#   RESET restores the level&#x27;s initial board (level specific -&gt; unknown here).
+
+# remembered blue positions per board size (blues never move)
+_KNOWN_BLUE = {}
+
+ENCODE = {
+    (&#x27;W&#x27;, None, False): 1,
+    (&#x27;D&#x27;, None, False): 2,
+    (&#x27;C&#x27;, None, False): 4,
+    (&#x27;W&#x27;, None, True): 0,
+    (&#x27;D&#x27;, None, True): 9,
+    (&#x27;W&#x27;, &#x27;frame&#x27;, False): 3,
+    (&#x27;D&#x27;, &#x27;frame&#x27;, False): 8,
+    (&#x27;C&#x27;, &#x27;frame&#x27;, False): 20,
+    (&#x27;W&#x27;, &#x27;robot&#x27;, False): 7,
+    (&#x27;D&#x27;, &#x27;robot&#x27;, False): 5,
+    (&#x27;C&#x27;, &#x27;robot&#x27;, False): 6,
+    (&#x27;W&#x27;, &#x27;robot&#x27;, True): 7,
+    (&#x27;D&#x27;, &#x27;robot&#x27;, True): 5,
+    (&#x27;C&#x27;, &#x27;robot&#x27;, True): 6,
+    (&#x27;W&#x27;, &#x27;frame&#x27;, True): 21,
+    (&#x27;D&#x27;, &#x27;frame&#x27;, True): 21,
+    (&#x27;C&#x27;, &#x27;frame&#x27;, True): 21,
+}
+
+DECODE = {
+    1: (&#x27;W&#x27;, None, False),
+    2: (&#x27;D&#x27;, None, False),
+    4: (&#x27;C&#x27;, None, False),
+    0: (&#x27;W&#x27;, None, True),
+    9: (&#x27;D&#x27;, None, True),
+    3: (&#x27;W&#x27;, &#x27;frame&#x27;, False),
+    8: (&#x27;D&#x27;, &#x27;frame&#x27;, False),
+    20: (&#x27;C&#x27;, &#x27;frame&#x27;, False),
+    7: (&#x27;W&#x27;, &#x27;robot&#x27;, False),
+    5: (&#x27;D&#x27;, &#x27;robot&#x27;, False),
+    6: (&#x27;C&#x27;, &#x27;robot&#x27;, False),
+    21: (&#x27;D&#x27;, &#x27;frame&#x27;, True),
+}
+
+DIRS = {
+    &#x27;ACTION1&#x27;: (-1, 0),
+    &#x27;ACTION2&#x27;: (1, 0),
+    &#x27;ACTION3&#x27;: (0, -1),
+    &#x27;ACTION4&#x27;: (0, 1),
+}
+
+
+def _crossable(bg1, bg2):
+    if bg1 == &#x27;C&#x27; or bg2 == &#x27;C&#x27;:
+        return True
+    return not ((bg1 == &#x27;W&#x27;) != (bg2 == &#x27;W&#x27;))
+
+
+def _decode_board(board):
+    R = len(board)
+    N = len(board[0])
+    key = (R, N)
+    known = _KNOWN_BLUE.setdefault(key, set())
+    for r in range(R):
+        for c in range(N):
+            v = board[r][c]
+            if v in (0, 9):
+                known.add((r, c))
+    cells = []
+    for r in range(R):
+        row = []
+        for c in range(N):
+            bg, obj, blue = DECODE[board[r][c]]
+            if obj == &#x27;robot&#x27; and (r, c) in known:
+                blue = True
+            row.append((bg, obj, blue))
+        cells.append(row)
+    return cells
+
+
+def step(board, action):
+    if action is None or action == &#x27;RESET&#x27;:
+        return None
+    if action == &#x27;ACTION7&#x27;:
+        # random step in reality; treat as no-op
+        return [row[:] for row in board]
+    d = DIRS.get(action)
+    if d is None:
+        return None
+    cells = _decode_board(board)
+    R = len(cells)
+    N = len(cells[0])
+    rs = cs = None
+    for r in range(R):
+        for c in range(N):
+            if cells[r][c][1] == &#x27;robot&#x27;:
+                rs, cs = r, c
+    if rs is None:
+        return None
+    nr, nc = rs + d[0], cs + d[1]
+    if not (0 &lt;= nr &lt; R and 0 &lt;= nc &lt; N):
+        return [row[:] for row in board]
+    bg1, _, blue1 = cells[rs][cs]
+    bg2, obj2, blue2 = cells[nr][nc]
+    if not _crossable(bg1, bg2):
+        return [row[:] for row in board]
+    if obj2 == &#x27;frame&#x27;:
+        pr, pc = nr + d[0], nc + d[1]
+        if not (0 &lt;= pr &lt; R and 0 &lt;= pc &lt; N):
+            return [row[:] for row in board]
+        pb, pobj, pblue = cells[pr][pc]
+        if pobj in (&#x27;frame&#x27;, &#x27;robot&#x27;):
+            return [row[:] for row in board]
+        key = (R, N)
+        if pblue:
+            _KNOWN_BLUE[key].discard((pr, pc))
+        cells[rs][cs] = (bg1, None, blue1)
+        cells[nr][nc] = (bg2, &#x27;robot&#x27;, blue2)
+        cells[pr][pc] = (pb, &#x27;frame&#x27;, pblue)
+    else:
+        cells[rs][cs] = (bg1, None, blue1)
+        cells[nr][nc] = (bg2, &#x27;robot&#x27;, blue2)
+    return [[ENCODE[cell] for cell in row] for row in cells]
+
+
+def won(board):
+    # completed when the frame has been pushed onto the blue square
+    for row in board:
+        for v in row:
+            if v == 21:
+                return True
+    return False
+</pre></div></details></article><article class="st-step"><div class="st-step-head"><h3>Call 209, text only</h3><span>same moment, no tools</span></div><p class="st-how">The request as sent plus one message; its answer contained the file (2 other tries came back empty). We ran check and plan on it ourselves.</p><p class="st-flow">write rules.py in the answer (16,836 thinking tokens) → our check: all 185 moves correct → our plan: no plan</p><h4>Plans from its rules.py, replayed with the true rules</h4><div class="st-chips"><span class="st-chip ok" title="6 moves">L1 ✓<small>6 moves</small></span><span class="st-chip ok" title="33 moves">L2 ✓<small>33 moves</small></span><span class="st-chip ok" title="66 moves">L3 ✓<small>66 moves</small></span><span class="st-chip no" title="no plan; 158 with one bug fixed">L4 ✗<small>no plan; 158 with one bug fixed</small></span></div><h4>Errors in its rules.py</h4><ul class="st-errs"><li><p>When the robot stands on the target the board shows only the robot; its rules.py remembers the target in a hidden variable, which breaks when the planner explores branches (the route crosses the target 3 times). With the target written in (our test patch), plan finds the 158-move solution.</p><p class="st-real"><b>Real run:</b> Never a problem for hand play: it noted the robot covering the blue at call 22.</p></li></ul><h4>Thinking tokens</h4><div class="st-save"><div class="st-bar"><span>Real</span><i style="--w:100%;--k:var(--hot)"></i><b>68,933</b></div><div class="st-bar"><span>Steered</span><i style="--w:27%;--k:var(--accent)"></i><b>18,890</b></div><p>If the bug were fixed: 18,890 against 68,933. Without tools it got no plan feedback, unlike the workspace version above.</p></div><details class="more"><summary>Our test patch (target remembered)</summary><div class="more-body"><pre class="diff"><span class="f">--- rules.py (Qwen)</span><span class="f">+++ rules.py (target remembered)</span><span class="h">@@ -70,4 +70,5 @@</span><span class=""> </span><span class=""> </span><span class="a">+TARGETS = [(0, 3)]</span><span class=""> def _resync(board):</span><span class="">     board = _norm(board)</span><span class="h">@@ -84,4 +85,7 @@</span><span class="">                         and p[2] == &#x27;B&#x27; and p[0] == cells[r][c][0]):</span><span class="">                     cells[r][c][2] = &#x27;B&#x27;</span><span class="a">+    for (tr, tc) in TARGETS:</span><span class="a">+        if tr &lt; len(cells) and tc &lt; len(cells[0]) and cells[tr][tc][1] == &#x27;R&#x27;:</span><span class="a">+            cells[tr][tc][2] = &#x27;B&#x27;</span><span class="">     return cells</span><span class=""> </span></pre></div></details><details class="more"><summary>Its rules.py (126 lines)</summary><div class="more-body"><pre class="txt">&quot;&quot;&quot;rules.py - model of the puzzle game.
+
+Cell values encode (background, object):
+    backgrounds: 1=white(W), 2=dark(D), 4=checkered(C)
+    objects:      None, B=blue square, F=orange frame, R=robot
+    0=(W,B)  1=(W,-)  2=(D,-)  3=(W,F)  4=(C,-)  5=(D,R)  6=(C,R)
+    7=(W,R)  8=(D,F)  9=(D,B)   [9 and (C,F)=12, (C,B)=13 are inferred]
+    10 = frame pushed onto a blue square (level-complete composite)
+
+A robot standing on a blue tile shows the robot composite of that
+tile&#x27;s background (7/5/6), hiding the blue beneath it; the blue
+reappears when the robot leaves.
+
+Mechanics:
+    ACTION1/2/3/4 = move the robot up/down/left/right one cell.
+    A step is legal iff source and destination backgrounds are
+    compatible: W&lt;-&gt;D is blocked in both directions, C (checkered)
+    bridges W and D, same backgrounds are always OK.
+    The orange frame (3/8) is solid. Moving the robot into it pushes
+    the frame one cell further in the same direction; legal iff the
+    push destination is in-bounds, not a frame, and the robot&#x27;s own
+    step is compatible. The frame re-renders for the destination&#x27;s
+    background (3 on W, 8 on D). Pushing the frame onto a blue
+    square completes the level.
+    ACTION7 = random direction (not deterministic). RESET = level
+    restart (not a board transition).
+&quot;&quot;&quot;
+
+DECODE = {
+    0: (&#x27;W&#x27;, &#x27;B&#x27;), 1: (&#x27;W&#x27;, None), 2: (&#x27;D&#x27;, None), 3: (&#x27;W&#x27;, &#x27;F&#x27;),
+    4: (&#x27;C&#x27;, None), 5: (&#x27;D&#x27;, &#x27;R&#x27;), 6: (&#x27;C&#x27;, &#x27;R&#x27;), 7: (&#x27;W&#x27;, &#x27;R&#x27;),
+    8: (&#x27;D&#x27;, &#x27;F&#x27;), 9: (&#x27;D&#x27;, &#x27;B&#x27;), 10: (&#x27;W&#x27;, &#x27;FB&#x27;), 12: (&#x27;C&#x27;, &#x27;F&#x27;),
+    13: (&#x27;C&#x27;, &#x27;B&#x27;),
+}
+ENC_NONE = {&#x27;W&#x27;: 1, &#x27;D&#x27;: 2, &#x27;C&#x27;: 4}
+ENC_B = {&#x27;W&#x27;: 0, &#x27;D&#x27;: 9, &#x27;C&#x27;: 13}
+ENC_F = {&#x27;W&#x27;: 3, &#x27;D&#x27;: 8, &#x27;C&#x27;: 12}
+ENC_R = {&#x27;W&#x27;: 7, &#x27;D&#x27;: 5, &#x27;C&#x27;: 6}
+DIRS = {&#x27;ACTION1&#x27;: (-1, 0), &#x27;ACTION2&#x27;: (1, 0), &#x27;ACTION3&#x27;: (0, -1), &#x27;ACTION4&#x27;: (0, 1)}
+COMPAT = {(&#x27;W&#x27;, &#x27;W&#x27;), (&#x27;D&#x27;, &#x27;D&#x27;), (&#x27;C&#x27;, &#x27;C&#x27;), (&#x27;W&#x27;, &#x27;C&#x27;), (&#x27;C&#x27;, &#x27;W&#x27;),
+          (&#x27;D&#x27;, &#x27;C&#x27;), (&#x27;C&#x27;, &#x27;D&#x27;)}
+
+_state = {&#x27;cells&#x27;: None}
+
+
+def _norm(board):
+    return [list(row) for row in board]
+
+
+def _encode(cells):
+    out = []
+    for row in cells:
+        out.append([])
+        for bg, obj, _hidden in row:
+            if obj == &#x27;FB&#x27;:
+                out[-1].append(10)
+            elif obj == &#x27;R&#x27;:
+                out[-1].append(ENC_R[bg])
+            elif obj == &#x27;F&#x27;:
+                out[-1].append(ENC_F[bg])
+            elif obj == &#x27;B&#x27;:
+                out[-1].append(ENC_B[bg])
+            else:
+                out[-1].append(ENC_NONE[bg])
+    return out
+
+
+def _decode(board):
+    return [[[DECODE[v][0], DECODE[v][1], None] for v in row] for row in board]
+
+
+def _resync(board):
+    board = _norm(board)
+    prev = _state[&#x27;cells&#x27;]
+    if prev is not None and _encode(prev) == board:
+        return prev
+    cells = _decode(board)
+    if (prev is not None and len(prev) == len(cells)
+            and all(len(pr) == len(cr) for pr, cr in zip(prev, cells))):
+        for r in range(len(cells)):
+            for c in range(len(cells[r])):
+                p = prev[r][c]
+                if (cells[r][c][1] == &#x27;R&#x27; and p[1] == &#x27;R&#x27;
+                        and p[2] == &#x27;B&#x27; and p[0] == cells[r][c][0]):
+                    cells[r][c][2] = &#x27;B&#x27;
+    return cells
+
+
+def step(board, action):
+    if action not in DIRS:
+        return None
+    board = _norm(board)
+    cells = _resync(board)
+    h, w = len(cells), len(cells[0])
+    rs = cs = None
+    for r in range(h):
+        for c in range(w):
+            if cells[r][c][1] == &#x27;R&#x27;:
+                rs, cs = r, c
+    if rs is None:
+        return None
+    dr, dc = DIRS[action]
+    r2, c2 = rs + dr, cs + dc
+    if not (0 &lt;= r2 &lt; h and 0 &lt;= c2 &lt; w):
+        return board
+    bg1, _o1, hid1 = cells[rs][cs]
+    bg2, obj2, _h2 = cells[r2][c2]
+    if (bg1, bg2) not in COMPAT:
+        return board
+    if obj2 == &#x27;F&#x27;:
+        r3, c3 = r2 + dr, c2 + dc
+        if not (0 &lt;= r3 &lt; h and 0 &lt;= c3 &lt; w) or cells[r3][c3][1] == &#x27;F&#x27;:
+            return board
+        bg3, obj3, _h3 = cells[r3][c3]
+        cells[rs][cs] = [bg1, &#x27;B&#x27; if hid1 == &#x27;B&#x27; else None, None]
+        cells[r2][c2] = [bg2, &#x27;R&#x27;, None]
+        cells[r3][c3] = [bg3, &#x27;FB&#x27; if obj3 == &#x27;B&#x27; else &#x27;F&#x27;, None]
+    else:
+        cells[rs][cs] = [bg1, &#x27;B&#x27; if hid1 == &#x27;B&#x27; else None, None]
+        cells[r2][c2] = [bg2, &#x27;R&#x27;, &#x27;B&#x27; if obj2 == &#x27;B&#x27; else None]
+    _state[&#x27;cells&#x27;] = cells
+    return _encode(cells)
+
+
+def won(board):
+    return any(v == 10 for row in _norm(board) for v in row)
+</pre></div></details></article>
+  </section>
+
+  <footer>Sources: <code>output/workbench/20261105T080749-vast-4x5090-800-xhigh-merged/run-0001</code>, <code>output/oc_planner/20261126-B-planner-deepinfra</code>, <code>frameworks/oc_planner</code>, <code>frameworks/lean/rules_worker.py</code></footer>
+</div>
+
+<script>
+(function(){
+  var NS="http://www.w3.org/2000/svg";
+  function h(tag,attrs,kids){var e=document.createElement(tag);if(attrs)for(var k in attrs){if(k==="text")e.textContent=attrs[k];else if(k==="cls")e.className=attrs[k];else e.setAttribute(k,attrs[k]);}(kids||[]).forEach(function(c){if(c)e.appendChild(typeof c==="string"?document.createTextNode(c):c);});return e;}
+  function s(tag,attrs,parent){var e=document.createElementNS(NS,tag);for(var k in attrs)e.setAttribute(k,attrs[k]);parent.appendChild(e);return e;}
+  function fmt(n){return n==null?"–":Number(n).toLocaleString("en-US");}
+  var rows={};
+  var CATS=[["hand","Hand planning"],["solver","Creating a solver"],["rules","Fixing rules"],["other","Other"]];
+  function pct(v){return Math.round(v*100)+"%";}
+  function shareText(sh){return CATS.filter(function(k){return sh[k[0]]>0;}).map(function(k){return k[1]+" "+pct(sh[k[0]]);}).join(", ");}
+
+  // views
+  var views=["old-run","tool","lean-run","issues","rules","steer"];
+  function show(){
+    var v=(location.hash||"#old-run").slice(1); if(views.indexOf(v)<0)v="old-run";
+    views.forEach(function(n){document.getElementById("v-"+n).hidden=(n!==v);});
+    document.querySelectorAll("nav.story a").forEach(function(a){if(a.getAttribute("href")==="#"+v)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
+  }
+  window.addEventListener("hashchange",show); show();
+
+  // building blocks
+  function pre(text){var p=h("pre",{cls:"txt"});p.textContent=text;return p;}
+  function blk(label,node){return h("div",{cls:"blk"},[h("h4",{text:label}),node]);}
+  function fileBadge(f){return h("span",{cls:"file",title:(f.kind==="write"?"wrote ":"edited ")+f.path},[f.path,h("span",{cls:"p",text:"+"+f.plus}),h("span",{cls:"mi",text:"−"+f.minus})]);}
+  function diffView(text){
+    var p=h("pre",{cls:"diff"});
+    (text||"(no change)").split("\n").forEach(function(l){
+      var cls=l.indexOf("+++")===0||l.indexOf("---")===0?"f":l[0]==="+"?"a":l[0]==="-"?"d":l.indexOf("@@")===0?"h":"";
+      p.appendChild(h("span",{cls:cls,text:l||" "}));
+    });
+    return p;
+  }
+  function workBlock(body,c){
+    if(c.files&&c.files.length){
+      c.files.forEach(function(f){body.appendChild(blk((f.kind==="write"&&f.minus===0?"New file ":"Changed ")+f.path+" (+"+f.plus+" −"+f.minus+")",diffView(f.diff)));});
+    }
+    if(c.lab){
+      var b=h("div",{cls:"blk"},[h("h4",{text:"What the thinking did ("+(c.lab.src||"labelled")+")"})]);
+      var bar=h("div",{cls:"split",role:"img","aria-label":shareText(c.lab.share)});
+      CATS.forEach(function(k){var v=c.lab.share[k[0]];if(v>0){var i=h("i",{cls:"c-"+k[0]});i.style.flex=String(v);bar.appendChild(i);}});
+      b.appendChild(bar);
+      var sh=h("div",{cls:"shares"});CATS.forEach(function(k){var v=c.lab.share[k[0]];if(v>0){if(sh.childNodes.length)sh.appendChild(document.createTextNode(", "));sh.appendChild(document.createTextNode(k[1]+" "));sh.appendChild(h("b",{text:pct(v)}));}});
+      b.appendChild(sh);
+      if(c.lab.outcome)b.appendChild(h("p",{text:c.lab.outcome}));
+      body.appendChild(b);
+    }
+  }
+  var NL=String.fromCharCode(10);
+  var CATNAME={hand:"Hand planning",solver:"Creating a solver",rules:"Fixing rules",other:"Other"};
+  function thinking(c){
+    var th=c.th||"", all=(c.lab&&c.lab.segs)||[], box=h("div",{cls:"annot"});
+    function part(cat,note,text){
+      var d=h("div",{cls:"sg k-"+cat});
+      if(cat!=="none")d.appendChild(h("span",{cls:"lb"},[CATNAME[cat]||cat,h("span",{text:note?": "+note:""})]));
+      d.appendChild(document.createTextNode(text));
+      box.appendChild(d);
+    }
+    var bychar=all.filter(function(sg){return sg.c0!=null;});
+    if(bychar.length){  // the audit's labels: character ranges, with unlabelled text between them
+      var at=0;
+      bychar.sort(function(a,b){return a.c0-b.c0;}).forEach(function(sg){
+        if(sg.c0>at&&th.slice(at,sg.c0).trim())part("none","",th.slice(at,sg.c0));
+        var from=Math.max(sg.c0,at); if(sg.c1>from)part(sg.cat,sg.note,th.slice(from,sg.c1));
+        at=Math.max(at,sg.c1);
+      });
+      if(at<th.length&&th.slice(at).trim())part("none","",th.slice(at));
+      return box;
+    }
+    var bylines=all.filter(function(sg){return sg.l0!=null;});
+    if(!bylines.length)return pre(th||"(no thinking)");
+    var lines=th.split(NL);
+    bylines.forEach(function(sg){part(sg.cat,sg.note,lines.slice(sg.l0-1,sg.l1).join(NL));});
+    return box;
+  }
+  function header(cols){return h("div",{cls:"thead"},[h("span",{text:cols[0]}),h("span",{cls:"mv",text:cols[1]}),h("span",{text:cols[2]}),h("span",{cls:"b",text:""}),h("span",{cls:"r",text:"Thinking"})]);}
+  function row(key,c,o){
+    var big=o.big(c), el=h("div",{cls:"call"+(big?" big":""),id:"call-"+key});
+    var fill=h("i"); fill.style.width=Math.min(100,(c.r||0)/25000*100)+"%";
+    if(c.compaction){fill.style.background="var(--c-compact)";}
+    else if(c.lab&&(c.r||0)>=3000){
+      fill.style.background="var(--surface)";
+      CATS.forEach(function(k){var v=c.lab.share[k[0]];if(v>0){var p=h("b",{cls:"c-"+k[0]});p.style.flex=String(v);fill.appendChild(p);}});
+    }
+    var what=h("span",{cls:"what"});
+    if(c.compaction)what.appendChild(h("span",{cls:"file compact",text:"compaction"}));
+    (c.files||[]).forEach(function(f){what.appendChild(fileBadge(f));});
+    what.appendChild(h("span",{cls:"act",text:o.summary(c)}));
+    var btn=h("button",{cls:"row",type:"button","aria-expanded":"false",title:c.lab&&(c.r||0)>=3000?shareText(c.lab.share):""},[
+      h("span",{cls:"n",text:String(c.i)}), h("span",{cls:"m",text:o.sub(c)}), what,
+      h("span",{cls:"bar"},[fill]), h("span",{cls:"t",text:fmt(c.r)})]);
+    el.appendChild(btn);
+    var body=null;
+    function toggle(force){
+      var open=force!=null?force:btn.getAttribute("aria-expanded")!=="true";
+      btn.setAttribute("aria-expanded",open?"true":"false"); el.dataset.open=String(open);
+      if(open&&!body){body=h("div",{cls:"open"});o.fill(body,c);el.appendChild(body);}
+      if(body)body.hidden=!open;
+    }
+    btn.addEventListener("click",function(){toggle();});
+    rows[key]={el:el,toggle:toggle};
+    return el;
+  }
+  function jump(key){
+    var r=rows[key]; if(!r)return;
+    var p=key.split(":")[0], tab=p==="r1"?"old-run":"lean-run";
+    if(location.hash!=="#"+tab)location.hash=tab;
+    setTimeout(function(){ if(r.el.hidden)setFilter(0,p); r.toggle(true); r.el.scrollIntoView({behavior:"smooth",block:"start"}); },40);
+  }
+
+  // graph: x = turn, y = thinking tokens; below it, on its own axis, the running total
+  function lineChart(box,calls,o){
+    var W=1000,H=580,L=64,R=20,T=34,MB=360,CT=420,CB=534,n=calls.length;
+    var max=Math.max(25000,Math.ceil(calls.reduce(function(a,c){return Math.max(a,c.r||0);},0)/5000)*5000);
+    var svg=s("svg",{viewBox:"0 0 "+W+" "+H,role:"img","aria-label":o.aria},box);
+    function x(i){return n===1?L:L+i/(n-1)*(W-L-R);}
+    function y(v){return T+(1-Math.min(v,max)/max)*(MB-T);}
+    var cum=[],run=0; calls.forEach(function(c){run+=c.r||0;cum.push(run);});
+    var tot=run||1, nice=[10000,20000,25000,50000,100000,200000,250000,500000,1000000].filter(function(v){return v>=tot;})[0]||tot;
+    function y2(v){return CB-(v/nice)*(CB-CT);}
+    function kfmt(v){return v===0?"0":v>=1000?(Math.round(v/100)/10).toLocaleString("en-US")+"k":String(v);}
+    if(o.levels){
+      var start=0;
+      for(var i=1;i<=n;i++){
+        if(i===n||calls[i].l!==calls[start].l){
+          var lv=calls[start].l, x0=start===0?L:(x(start-1)+x(start))/2, x1=i===n?W-R:(x(i-1)+x(i))/2;
+          if(lv%2===0){s("rect",{x:x0,y:T,width:x1-x0,height:MB-T,style:"fill:var(--paper)"},svg);s("rect",{x:x0,y:CT,width:x1-x0,height:CB-CT,style:"fill:var(--paper)"},svg);}
+          if(lv<=o.levels)s("text",{x:x0+6,y:T-10,class:"t-band"},svg).textContent="Level "+lv;
+          start=i;
+        }
+      }
+    }
+    var grid=[];for(var g=0;g<=max;g+=5000)grid.push(g);
+    grid.forEach(function(v){
+      s("line",{x1:L,x2:W-R,y1:y(v),y2:y(v),style:"stroke:var(--rule)","stroke-width":1},svg);
+      s("text",{x:L-10,y:y(v)+4,"text-anchor":"end",class:"t-ax"},svg).textContent=v===0?"0":(v/1000)+"k";
+    });
+    var ym=(T+MB)/2; s("text",{x:14,y:ym,"text-anchor":"middle",class:"t-ax",transform:"rotate(-90 14 "+ym+")"},svg).textContent="Thinking per turn";
+    var step=o.xstep||[1,2,5,10,20,25,50,100,200].filter(function(s){return n/s<=16;})[0]||200;
+    calls.forEach(function(c,i){
+      if(i===0||c.i%step===0||(i===n-1&&c.i%step>step*0.3)){
+        s("line",{x1:x(i),x2:x(i),y1:MB,y2:MB+4,style:"stroke:var(--faint)","stroke-width":1},svg);
+        s("text",{x:x(i),y:MB+18,"text-anchor":"middle",class:"t-ax"},svg).textContent=c.i;
+      }
+    });
+    s("text",{x:(L+W-R)/2,y:H-8,"text-anchor":"middle",class:"t-ax"},svg).textContent=o.xtitle;
+    if(o.limit){
+      s("line",{x1:L,x2:W-R,y1:y(o.limit),y2:y(o.limit),style:"stroke:var(--hot)","stroke-width":1.2,"stroke-dasharray":"5 5"},svg);
+      s("text",{x:W-R-4,y:y(o.limit)-6,"text-anchor":"end",class:"t-sub"},svg).textContent="15k limit";
+    }
+    var pts=calls.map(function(c,i){return x(i).toFixed(1)+","+y(c.r||0).toFixed(1);});
+    s("polygon",{points:x(0)+","+y(0)+" "+pts.join(" ")+" "+x(n-1)+","+y(0),style:"fill:var(--accent);fill-opacity:.08"},svg);
+    s("polyline",{points:pts.join(" "),style:"fill:none;stroke:var(--accent)","stroke-width":1,"stroke-linejoin":"round"},svg);
+    calls.forEach(function(c,i){
+      if(!c.compaction)return;
+      s("rect",{x:x(i)-3,y:y(c.r||0),width:6,height:Math.max(y(0)-y(c.r||0),1),style:"fill:var(--c-compact)"},svg);
+      s("text",{x:x(i)-8,y:y(c.r||0)-8,"text-anchor":"end",class:"t-sub"},svg).textContent="compaction";
+    });
+    calls.forEach(function(c,i){
+      if(c.compaction||!(c.lab&&(c.r||0)>=3000))return;
+      var y0=y(0), total=y(0)-y(c.r), bw=5;
+      CATS.forEach(function(k){var v=c.lab.share[k[0]]; if(!(v>0))return; var hg=total*v;
+        s("rect",{x:x(i)-bw/2,y:y0-hg,width:bw,height:Math.max(hg-1,0.5),style:"fill:var(--c-"+k[0]+")"},svg); y0-=hg;});
+    });
+    calls.forEach(function(c,i){
+      if(!o.big(c))return;
+      s("circle",{cx:x(i),cy:y(c.r),r:4,style:"fill:var(--hot);stroke:var(--surface)","stroke-width":2},svg);
+      var lab=o.label&&o.label(c);
+      if(lab){var right=x(i)<W*0.7, tx=x(i)+(right?9:-9);
+        s("text",{x:tx,y:y(c.r)+4,"text-anchor":right?"start":"end",class:"t-lab"},svg).textContent=lab[0];
+        if(lab[1])s("text",{x:tx,y:y(c.r)+19,"text-anchor":right?"start":"end",class:"t-sub"},svg).textContent=lab[1];}
+    });
+    calls.forEach(function(c,i){ if(c.files&&c.files.length)s("rect",{x:x(i)-3.5,y:MB-10,width:7,height:7,rx:1,style:"fill:var(--ink);stroke:var(--surface)","stroke-width":1.5},svg); });
+    // the running total, on its own axis
+    s("text",{x:L,y:CT-12,class:"t-lab"},svg).textContent="Thinking so far";
+    [0,nice/2,nice].forEach(function(v){
+      s("line",{x1:L,x2:W-R,y1:y2(v),y2:y2(v),style:"stroke:var(--rule)","stroke-width":1},svg);
+      s("text",{x:L-10,y:y2(v)+4,"text-anchor":"end",class:"t-ax"},svg).textContent=kfmt(v);
+    });
+    var cpts=cum.map(function(v,i){return x(i).toFixed(1)+","+y2(v).toFixed(1);});
+    s("polyline",{points:cpts.join(" "),style:"fill:none;stroke:var(--ink)","stroke-width":1.5,"stroke-linejoin":"round"},svg);
+    s("circle",{cx:x(n-1),cy:y2(tot),r:3.5,style:"fill:var(--ink)"},svg);
+    s("text",{x:x(n-1)-8,y:y2(tot)-8,"text-anchor":"end",class:"t-lab"},svg).textContent=tot.toLocaleString("en-US")+" in all";
+    var cross=s("line",{x1:0,x2:0,y1:T,y2:CB,style:"stroke:var(--ink);stroke-opacity:.3","stroke-width":1,visibility:"hidden"},svg);
+    var dot=s("circle",{r:4,style:"fill:var(--surface);stroke:var(--ink)","stroke-width":1.5,visibility:"hidden"},svg);
+    var dot2=s("circle",{r:4,style:"fill:var(--surface);stroke:var(--ink)","stroke-width":1.5,visibility:"hidden"},svg);
+    var tip=h("div",{cls:"tip",hidden:""});box.appendChild(tip);
+    function nearest(ev){var pt=svg.createSVGPoint();pt.x=ev.clientX;pt.y=ev.clientY;var p=pt.matrixTransform(svg.getScreenCTM().inverse());return Math.max(0,Math.min(n-1,Math.round((p.x-L)/(W-L-R)*(n-1))));}
+    svg.addEventListener("pointermove",function(ev){
+      var i=nearest(ev),c=calls[i];
+      cross.setAttribute("x1",x(i));cross.setAttribute("x2",x(i));cross.setAttribute("visibility","visible");
+      dot.setAttribute("cx",x(i));dot.setAttribute("cy",y(c.r||0));dot.setAttribute("visibility","visible");
+      dot2.setAttribute("cx",x(i));dot2.setAttribute("cy",y2(cum[i]));dot2.setAttribute("visibility","visible");
+      tip.textContent="";tip.appendChild(h("b",{text:fmt(c.r)+" tokens"}));tip.appendChild(h("span",{text:o.tip(c)}));
+      tip.appendChild(h("span",{text:fmt(cum[i])+" thinking tokens so far"}));
+      if(c.compaction)tip.appendChild(h("span",{text:"OpenCode compaction: summarising the conversation, no tools"}));
+      if(c.lab&&(c.r||0)>=3000)tip.appendChild(h("span",{text:shareText(c.lab.share)}));
+      if(c.files&&c.files.length)tip.appendChild(h("span",{text:c.files.map(function(f){return (f.kind==="write"?"wrote ":"edited ")+f.path+" (+"+f.plus+" −"+f.minus+")";}).join(", ")}));
+      tip.hidden=false;
+      var br=box.getBoundingClientRect(), left=ev.clientX-br.left+box.scrollLeft+14;
+      if(left+tip.offsetWidth>box.scrollWidth-4)left=ev.clientX-br.left+box.scrollLeft-tip.offsetWidth-14;
+      var top=ev.clientY-br.top-10; if(top+tip.offsetHeight>box.offsetHeight)top=box.offsetHeight-tip.offsetHeight;
+      tip.style.transform="translate("+left+"px,"+top+"px)";
+    });
+    svg.addEventListener("pointerleave",function(){cross.setAttribute("visibility","hidden");dot.setAttribute("visibility","hidden");dot2.setAttribute("visibility","hidden");tip.hidden=true;});
+    svg.addEventListener("click",function(ev){jump(o.key(calls[nearest(ev)]));});
+  }
+
+  // OpenCode runs (5 Nov without the tool; 26 Nov with the planner): the same view
+  function setFilter(l,prefix){
+    prefix=prefix||"r1";
+    document.querySelectorAll("#"+prefix+"-filters button").forEach(function(b){b.setAttribute("aria-pressed",String(Number(b.dataset.l)===l));});
+    document.querySelectorAll("#"+prefix+"-flow [data-lvl]").forEach(function(e){e.hidden=l!==0&&Number(e.dataset.lvl)!==l;});
+  }
+  function toolSummary(c){
+    if(!c.tools.length)return c.re?c.re.replace(/\s+/g," ").slice(0,120):"";
+    return c.tools.map(function(t){var f=(t.in||"").split("\n")[0];return t.t+(f?" "+f.slice(0,80):"");}).join(", ");
+  }
+  function openCodeRun(cfg){
+    var P=cfg.prefix;
+    fetch(cfg.data).then(function(r){return r.json();}).then(function(d){
+      var calls=d.calls, total=calls.reduce(function(a,c){return a+c.r;},0);
+      cfg.result(d,calls,total);
+      var big=function(c){return c.r>=10000;};
+      lineChart(document.getElementById(P+"-chart"),calls,{aria:cfg.aria,levels:d.win_levels,xstep:cfg.xstep,xtitle:"Turn (model call, in order)",big:big,
+        label:function(c){return (cfg.labels||{})[c.i]||null;},key:function(c){return P+":"+c.i;},
+        tip:function(c){return "Turn "+c.i+", move "+c.m+(c.l<=d.win_levels?", level "+c.l:", after the game");}});
+      var f=document.getElementById(P+"-filters"), seen={};
+      calls.forEach(function(c){seen[c.l]=1;});
+      [0].concat(Object.keys(seen).map(Number).filter(function(l){return l<=d.win_levels;})).forEach(function(l){
+        var b=h("button",{type:"button","data-l":String(l),"aria-pressed":String(l===0),text:l===0?"All levels":"Level "+l});
+        b.addEventListener("click",function(){setFilter(l,P);});f.appendChild(b);
+      });
+      var flow=document.getElementById(P+"-flow");flow.textContent="";
+      flow.appendChild(header(["Turn","Move","What it did"]));
+      var o={big:big,sub:function(c){return String(c.m);},summary:toolSummary,
+        fill:function(body,c){
+          body.appendChild(requestBlock(cfg.ctx,c.i));
+          workBlock(body,c);
+          body.appendChild(blk("Thinking, "+fmt(c.r)+" tokens",thinking(c)));
+          if(c.re)body.appendChild(blk("Text reply",pre(c.re)));
+          if(c.tools.length){
+            var box=h("div",{cls:"blk"},[h("h4",{text:"Tool calls"})]);
+            c.tools.forEach(function(t){
+              var dd=h("details",{cls:"tool"+(t.t==="check"||t.t==="plan"?" planner":"")},[h("summary",{text:t.t+" "+(t.in||"").split("\n")[0].slice(0,150)})]);
+              dd.appendChild(h("pre",{text:"input\n"+t.in})); dd.appendChild(h("pre",{text:"output\n"+(t.out||"(none)")}));
+              if(t.t==="check"||t.t==="plan")dd.open=true;
+              box.appendChild(dd);
+            });
+            body.appendChild(box);
+          }
+        }};
+      var lv=null;
+      calls.forEach(function(c){
+        if(c.l!==lv){lv=c.l;
+          var sub=calls.filter(function(x){return x.l===lv;}), tok=sub.reduce(function(a,x){return a+x.r;},0);
+          var hd=h("div",{cls:"lvl"},[lv>d.win_levels?"After the last level":"Level "+lv,h("span",{text:fmt(sub.length)+" turns, "+fmt(tok)+" thinking tokens"})]);
+          hd.dataset.lvl=lv;flow.appendChild(hd);}
+        var el=row(P+":"+c.i,c,o);el.dataset.lvl=c.l;flow.appendChild(el);
+      });
+      if(cfg.open&&rows[P+":"+cfg.open])rows[P+":"+cfg.open].toggle(true);
+    }).catch(function(){document.getElementById(P+"-flow").textContent="The run data did not load. Reload the page to try again.";});
+  }
+  openCodeRun({prefix:"r1",data:"run1.json",ctx:"ctx1.json",xstep:50,open:229,aria:"Thinking tokens per turn over the 5 November run",
+    labels:{107:["14,030, turn 107","start of level 3"],229:["23,528, turn 229","hand search at the start of level 4"],234:["12,315, turn 234","after its own solver said “no solution”"]},
+    result:function(d,calls,total){
+      var res=document.getElementById("r1-res"); res.textContent="";
+      res.appendChild(document.createTextNode("All "+d.win_levels+" levels in "+d.moves+" moves, "+fmt(calls.length)+" model calls, "+fmt(total)+" thinking tokens. Longest turn: "));
+      var j=h("button",{cls:"jump",type:"button",text:"turn 229"});j.addEventListener("click",function(){jump("r1:229");});res.appendChild(j);
+    }});
+  openCodeRun({prefix:"r3",data:"run3.json",ctx:"ctx3.json",aria:"Thinking tokens per turn in the OpenCode run with the planner",
+    result:function(d,calls,total){
+      var max=calls.reduce(function(a,c){return Math.max(a,c.r);},0);
+      var planner=calls.reduce(function(a,c){return a+c.tools.filter(function(t){return t.t==="check"||t.t==="plan";}).length;},0);
+      document.getElementById("r3-res").textContent=(d.finished?"Finished: ":"Still running; snapshot of "+d.snapshot+": ")+d.levels+" levels in "+d.moves+" moves, "+
+        fmt(calls.length)+" model calls, "+fmt(total)+" thinking tokens (longest turn "+fmt(max)+"), "+planner+" check or plan calls, $"+d.cost.toFixed(2)+".";
+    }});
+
+  // lean calls
+  function leanFill(body,c){
+    if(c._ctx)body.appendChild(requestBlock(c._ctx,c.i));
+    workBlock(body,c);
+    var st=h("details",{cls:"tool"},[h("summary",{text:"What Qwen was shown: the harness's message"})]);
+    st.appendChild(h("pre",{text:c.state})); body.appendChild(st);
+    if(c.img)body.appendChild(blk("Picture sent with it",h("img",{cls:"pic",src:"img/"+c.img,alt:"The board picture sent with this message"})));
+    body.appendChild(blk("Thinking, "+fmt(c.r)+" tokens",pre(c.th||"(no thinking)")));
+    body.appendChild(blk("Answer",pre(c.re||"(no answer)")));
+  }
+
+  // the full model request of a call: every message the model was sent, rebuilt from the stored increments
+  var CTX={};
+  function loadCtx(file){ if(!CTX[file])CTX[file]=fetch(file).then(function(r){return r.json();}).then(function(d){d.full={};return d;}); return CTX[file]; }
+  function fullMsgs(d,i){
+    if(d.full[i])return d.full[i];
+    var keys=Object.keys(d.calls).map(Number).sort(function(a,b){return a-b;}), prev=[];
+    for(var n=0;n<keys.length;n++){var k=keys[n]; if(k>i)break; if(d.full[k]){prev=d.full[k];continue;} var c=d.calls[k]; prev=prev.slice(0,c.base).concat(c.add); d.full[k]=prev;}
+    return d.full[i]||[];
+  }
+  // The whole request behind one answer, as the model got it (as the workbench's "model call"):
+  // one text, the new part of this request highlighted, page labels in grey.
+  function tag(t){return h("span",{cls:"rq-tag",text:t});}
+  function requestBlock(file,i){
+    var det=h("details",{cls:"rq"},[h("summary",{text:"model call"})]), filled=false;
+    det.addEventListener("toggle",function(){
+      if(!det.open||filled)return; filled=true;
+      var wait=h("p",{cls:"sub",text:"Loading the request…"}); det.appendChild(wait);
+      loadCtx(file).then(function(d){
+        det.removeChild(wait);
+        var msgs=fullMsgs(d,i), base=(d.calls[i]||{}).base||0, p=d.params||{}, first=base===0;
+        var sys=msgs.length&&msgs[0].r==="system"?msgs[0].c:"", start=sys?1:0;
+        var note=h("p",{cls:"rq-note"});
+        note.appendChild(document.createTextNode("Request "+i+", as one text: "));
+        note.appendChild(h("span",{cls:"rq-new-sample",text:"highlighted"}));
+        note.appendChild(document.createTextNode(" = new in this request, the rest was already sent before. "));
+        note.appendChild(tag("grey tags"));
+        note.appendChild(document.createTextNode(" are labels of this page, not sent; everything else is exactly what was sent. "+msgs.length+" messages; model "+(p.model||"?")+", max_tokens "+(p.max_tokens||"–")+"."));
+        det.appendChild(note);
+        var box=h("div",{cls:"rq-box"});
+        var sd=h("details",{cls:"rq-sys"+(first?" rq-new":"")},[h("summary",{},[tag("system prompt")," "+sys.length.toLocaleString("en-US")+" characters, "+(first?"first request":"as in the previous request")+" ",tag("tools")," "+(p.tools||[]).join(", ")])]);
+        if(sys.length<=1500)sd.open=true;
+        sd.appendChild(document.createTextNode(sys));
+        box.appendChild(sd);
+        var defs=p.tooldefs||[];
+        if(defs.length){
+          var td=h("details",{cls:"rq-sys"},[h("summary",{},[tag("tools"),' '+defs.length+' tools sent with every request, with the descriptions the model reads'])]);
+          defs.forEach(function(t){
+            td.appendChild(h("div",{cls:"rq-head"},[tag("tool"),' '+(t.name||"?")]));
+            td.appendChild(document.createTextNode((t.description||"")+NL+"parameters: "+JSON.stringify(t.parameters||{})));
+          });
+          box.appendChild(td);
+        }
+        var firstNew=null;
+        for(var k=start;k<msgs.length;k++){
+          var m=msgs[k], isNew=first||k>=base;
+          var md=h("div",{cls:"rq-msg"+(isNew?" rq-new":"")});
+          md.appendChild(h("div",{cls:"rq-head"},[tag("message "+(k+1)+" · role: "+m.r)]));
+          if(m.th)md.appendChild(h("div",{},[tag("the model's earlier thinking")," ",h("span",{cls:"rq-think",text:m.th})]));
+          if(m.c)md.appendChild(h("div",{},m.r==="tool"?[tag("tool result")," "+m.c]:[m.c]));
+          (m.tc||[]).forEach(function(t){md.appendChild(h("div",{},[tag("tool call")," "+t.n+" "+t.a]));});
+          if(isNew&&!firstNew)firstNew=md;
+          box.appendChild(md);
+        }
+        det.appendChild(box);
+        if(firstNew)setTimeout(function(){box.scrollTop=Math.max(0,firstNew.offsetTop-box.offsetTop-8);},0);
+      }).catch(function(){wait.textContent="The request did not load. Close and open again to retry.";filled=false;});
+    });
+    return det;
+  }
+  function plannerLine(c){var t=c.state||"",i=t.indexOf("# Planner");if(i<0)return"";return "planner: "+(t.slice(i).split("\n")[1]||"").slice(0,120);}
+})();
+</script>
+<script>
+(function(){
+  var NS="http://www.w3.org/2000/svg";
+  function s(tag,a,p){var e=document.createElementNS(NS,tag);for(var k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
+  function fmt(n){return Number(n).toLocaleString("en-US");}
+  var NAMES={M1:"Four moves",M2:"Push a crate",M3:"Blocked push",M4:"White/black wall",M5:"Grey connects",M6:"Push depends on floor",M7:"Crate on any colour",M8:"Win: crate on blue"};
+  var RUNS=[["nov5","5 Nov, no planner","var(--hot)"],["deepinfra","DeepInfra, with planner","var(--accent)"]];
+  var COL={correct:"var(--c-rules)",partial:"#e9b949",wrong:"var(--hot)"};
+  var loaded=false;
+  function go(){
+    if(loaded||location.hash!=="#rules")return; loaded=true;
+    fetch("rl.json").then(function(r){return r.json();}).then(draw);
+  }
+  window.addEventListener("hashchange",go); go();
+  function draw(d){
+    var cards=document.getElementById("rl-cards");
+    RUNS.forEach(function(R){
+      var r=d.runs[R[0]],e=r.enough,end=r.level_up[r.level_up.length-1];
+      var after=r.think.slice(e,end).reduce(function(a,b){return a+b;},0),tot=r.think.reduce(function(a,b){return a+b;},0);
+      var c=document.createElement("div");c.className="rl-card";c.style.setProperty("--k",R[2]);
+      c.innerHTML="<h3>"+R[1]+"</h3><dl><div><dt>Knew enough</dt><dd>turn "+e+" (move "+r.moves[e-1]+")</dd></div>"+
+        "<div><dt>Level 4 solved</dt><dd>turn "+end+" (move "+r.moves[end-1]+")</dd></div>"+
+        "<div><dt>Thinking in between</dt><dd>"+fmt(after)+" tokens, "+Math.round(after/tot*100)+"% of the run</dd></div></dl>";
+      cards.appendChild(c);
+    });
+    // line chart
+    var W=960,H=270,L=40,Rm=16,T=16,B=44,max=Math.max(d.runs.nov5.turns,d.runs.deepinfra.turns);
+    var X=function(t){return L+(t/max)*(W-L-Rm);},Y=function(v){return T+(1-v/8)*(H-T-B);};
+    var svg=s("svg",{viewBox:"0 0 "+W+" "+H,role:"img","aria-label":"Rules known per turn for both runs"},document.getElementById("rl-chart"));
+    for(var v=0;v<=8;v+=2){s("line",{x1:L,x2:W-Rm,y1:Y(v),y2:Y(v),stroke:"var(--rule)"},svg);var tx=s("text",{x:L-8,y:Y(v)+4,"text-anchor":"end","font-size":11,fill:"var(--faint)"},svg);tx.textContent=v;}
+    for(var t=0;t<=max;t+=100){var tt=s("text",{x:X(t),y:H-B+16,"text-anchor":"middle","font-size":11,fill:"var(--faint)"},svg);tt.textContent=t;}
+    var lab=s("text",{x:W-Rm,y:H-6,"text-anchor":"end","font-size":11,fill:"var(--muted)"},svg);lab.textContent="turn";
+    RUNS.forEach(function(R,ri){
+      var r=d.runs[R[0]],p="M"+X(0)+","+Y(0);
+      r.series.forEach(function(v,i){p+=" H"+X(i+1)+" V"+Y(v);});
+      s("path",{d:p,fill:"none",stroke:R[2],"stroke-width":1.6},svg);
+      var ex=X(r.enough);
+      s("line",{x1:ex,x2:ex,y1:T,y2:H-B,stroke:R[2],"stroke-dasharray":"4 3","stroke-width":1},svg);
+      var et=s("text",{x:ex+4,y:T+10+ri*14,"font-size":11,fill:R[2]},svg);et.textContent="enough, turn "+r.enough;
+      r.level_up.forEach(function(t,k){
+        var y=H-B+(ri?30:24);
+        s("line",{x1:X(t),x2:X(t),y1:H-B,y2:H-B+5,stroke:R[2],"stroke-width":2},svg);
+        var lt=s("text",{x:X(t),y:H-B+26+ri*10,"text-anchor":"middle","font-size":9.5,fill:R[2]},svg);lt.textContent="L"+(k+1);
+      });
+    });
+    // strips
+    RUNS.forEach(function(R){
+      var r=d.runs[R[0]],rows=d.rules.map(function(x){return x.id;});
+      var SW=960,SL=150,RH=15,ST=22,SH=ST+rows.length*RH+6,n=r.turns;
+      var SX=function(t){return SL+(t/max)*(SW-SL-16);};
+      var g=s("svg",{viewBox:"0 0 "+SW+" "+SH,role:"img","aria-label":"Each rule over the turns, "+R[1]},document.getElementById("rl-strip-"+R[0]));
+      var tl=s("text",{x:0,y:14,"font-size":12.5,"font-weight":600,fill:R[2]},g);tl.textContent=R[1];
+      rows.forEach(function(id,k){
+        var y=ST+k*RH,state=null,from=0;
+        var nm=s("text",{x:SL-8,y:y+11,"text-anchor":"end","font-size":11,fill:"var(--muted)"},g);nm.textContent=NAMES[id];
+        s("rect",{x:SL,y:y+2,width:SX(n)-SL,height:RH-4,fill:"var(--wash)"},g);
+        var evs=r.events.filter(function(e){return e.rule===id;});
+        evs.forEach(function(e,j){
+          var to=j+1<evs.length?evs[j+1].turn:n;
+          s("rect",{x:SX(e.turn-1),y:y+2,width:Math.max(1,SX(to-1)-SX(e.turn-1)),height:RH-4,fill:COL[e.grade]},g);
+        });
+        evs.forEach(function(e){
+          var m=s("rect",{x:SX(e.turn-1)-1.5,y:y,width:3,height:RH,fill:"transparent",style:"cursor:pointer"},g);
+          var ti=s("title",{},m);ti.textContent="Turn "+e.turn+" (move "+e.move+"): "+e.grade;
+          m.addEventListener("click",function(){var q=document.getElementById("rl-quote");q.innerHTML="";var b=document.createElement("b");b.textContent=R[1]+", turn "+e.turn+" (move "+e.move+"), "+NAMES[id]+": "+e.grade+". ";q.appendChild(b);q.appendChild(document.createTextNode("\u201c"+e.quote+"\u201d"));});
+        });
+      });
+      r.level_up.forEach(function(t){s("line",{x1:SX(t-1),x2:SX(t-1),y1:ST,y2:SH-6,stroke:"var(--ink)","stroke-opacity":.35,"stroke-width":1},g);});
+      s("line",{x1:SX(r.enough-1),x2:SX(r.enough-1),y1:ST-4,y2:SH-4,stroke:R[2],"stroke-dasharray":"4 3"},g);
+    });
+  }
+})();
+</script>
+

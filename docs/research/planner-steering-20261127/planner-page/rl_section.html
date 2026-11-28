@@ -1,0 +1,21 @@
+  <!-- 5 -->
+  <section class="view" id="v-rules">
+    <div class="head">
+      <h2>Rule learning: when did it know enough?</h2>
+      <p class="rl-note">Claude Opus read every turn of both runs (thinking, reply, moves) against the 8 rules of the game source and marked each rule the turn touches as correct, partial or wrong. A grade holds until the next turn that touches that rule. "Enough to solve" is the first turn where the six rules a solver needs (push, white/black wall, grey bridge, push depends on floor, crate on any colour, win) are all correct.</p>
+    </div>
+    <div class="rl-cards" id="rl-cards"></div>
+    <figure class="graph">
+      <div class="graph-head"><h3>Rules known per turn (correct 1, partial ½)</h3>
+        <div class="legend"><span><i style="background:var(--hot)"></i>5 Nov, no planner</span><span><i style="background:var(--accent)"></i>DeepInfra, with planner</span></div></div>
+      <div class="lc" id="rl-chart"></div>
+      <figcaption>Ticks on the axis mark level completions; the dashed line is the turn it first knew enough to solve.</figcaption>
+    </figure>
+    <figure class="graph">
+      <div class="graph-head"><h3>Each rule over the turns</h3>
+        <div class="legend"><span><i style="background:var(--c-rules)"></i>Correct</span><span><i style="background:#e9b949"></i>Partial</span><span><i style="background:var(--hot)"></i>Wrong</span><span><i style="background:var(--wash);outline:1px solid var(--rule)"></i>Not yet stated</span></div></div>
+      <div class="lc" id="rl-strip-nov5"></div>
+      <div class="lc" id="rl-strip-deepinfra"></div>
+      <p class="rl-quote" id="rl-quote">Click a mark to see the quote it was graded on.</p>
+    </figure>
+  </section>
