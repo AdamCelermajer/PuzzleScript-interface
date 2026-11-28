@@ -19,21 +19,21 @@ def evaluation(fitness, win_levels):
 
 RUNS = [
     # New-format direct play: two attempts in one cell, the better one wins.
-    {"id": "new/a1", "kind": "codex", "harness": "claude-code", "model": "claude-haiku-5-5", "variant": "Baseline+",
+    {"id": "new/a1", "kind": "codex", "agent": "claude-code", "model": "claude-haiku-5-5", "variant": "Baseline+",
      "game_id": "ps_alpha-v1", "spec_source": "run_spec", "has_result": True, "levels": 1, "recorded_win_levels": 4,
      "solved": False, "modified": 10},
-    {"id": "new/a2", "kind": "codex", "harness": "claude-code", "model": "claude-haiku-5-5", "variant": "Baseline+",
+    {"id": "new/a2", "kind": "codex", "agent": "claude-code", "model": "claude-haiku-5-5", "variant": "Baseline+",
      "game_id": "ps_alpha-v1", "spec_source": "run_spec", "has_result": True, "levels": 3, "recorded_win_levels": 4,
      "solved": False, "modified": 5},
     # New-format campaign: levels from fresh fitness, total from the evaluation score.
-    {"id": "new/c/campaign", "kind": "avo", "harness": "opencode", "model": "openrouter/qwen/qwen3.8-27b",
+    {"id": "new/c/campaign", "kind": "avo", "agent": "opencode", "model": "openrouter/qwen/qwen3.8-27b",
      "variant": "AVO", "game_id": "ps_beta-v1", "spec_source": "run_spec", "has_result": True, "best_fitness": 6.0,
      "solved": True, "modified": 20, "result_inputs": {"evaluations": [evaluation(6.0, 6)]}},
     # Legacy run: archive only; falls back to games.json for the total.
-    {"id": "old/x", "kind": "codex", "agent_backend": "codex", "harness": "codex", "model": "gpt-5.5", "variant": "Baseline",
+    {"id": "old/x", "kind": "codex", "agent_backend": "codex", "agent": "codex", "model": "gpt-5.5", "variant": "Baseline",
      "game_id": "ps_alpha-v1", "spec_source": "legacy", "has_result": True, "levels": 2, "solved": False, "modified": 1},
     # Queued child without artifacts: never counted.
-    {"id": "queued", "kind": "codex", "harness": "codex", "model": "gpt-5.5", "game_id": "ps_beta-v1", "status": "queued"},
+    {"id": "queued", "kind": "codex", "agent": "codex", "model": "gpt-5.5", "game_id": "ps_beta-v1", "status": "queued"},
 ]
 
 
@@ -41,7 +41,7 @@ class MatrixTests(unittest.TestCase):
     def test_new_runs_only_by_default(self):
         matrix = build_matrix(RUNS, GAMES)
         self.assertEqual([g["game_id"] for g in matrix["games"]], ["ps_alpha-v1", "ps_beta-v1"])
-        self.assertEqual([(c["harness"], c["label"]) for c in matrix["columns"]],
+        self.assertEqual([(c["agent"], c["label"]) for c in matrix["columns"]],
                          [("claude-code", "claude-haiku-5-5"), ("opencode", "qwen3.8-27b")])
         cell = matrix["cells"]["ps_alpha-v1|claude-code|claude-haiku-5-5"]
         self.assertEqual((cell["best_levels"], cell["win_levels"], cell["runs"], cell["best_run_id"], cell["solved"]),
@@ -51,7 +51,7 @@ class MatrixTests(unittest.TestCase):
         self.assertEqual((campaign["best_levels"], campaign["win_levels"], campaign["solved"]), (6, 6, True))
 
     def test_a_one_level_task_gets_its_own_row(self):
-        level = {"kind": "codex", "harness": "opencode", "model": "q", "game_id": "ps_alpha-v1",
+        level = {"kind": "codex", "agent": "opencode", "model": "q", "game_id": "ps_alpha-v1",
                  "spec_source": "run_spec", "has_result": True, "level": 2, "recorded_win_levels": 4}
         runs = [{**level, "id": "l/a", "variant": "Baseline · agent · level 2", "levels": 1, "solved": False,
                  "level_score": {"solved": False, "moves": 40, "shortest": 33, "ratio": None}, "modified": 2},
@@ -70,7 +70,7 @@ class MatrixTests(unittest.TestCase):
         archive = build_matrix(RUNS, GAMES, archive=True)
         legacy = archive["cells"]["ps_alpha-v1|codex|gpt-5.5"]
         self.assertEqual((legacy["best_levels"], legacy["win_levels"], legacy["runs"]), (2, 4, 1))
-        self.assertEqual(archive["columns"][0]["harness"], "codex")  # harness order, codex first
+        self.assertEqual(archive["columns"][0]["agent"], "codex")  # agent order, codex first
         campaigns = build_matrix(RUNS, GAMES, variant="AVO")
         self.assertEqual(list(campaigns["cells"]), ["ps_beta-v1|opencode|openrouter/qwen/qwen3.8-27b"])
         self.assertEqual([g["game_id"] for g in campaigns["games"]], ["ps_beta-v1"])

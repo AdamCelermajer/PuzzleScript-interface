@@ -62,7 +62,7 @@ def make_fixture(root: Path) -> None:
 RUNS = {"checked_at": 1.0, "warnings": [], "runs": [
     {"id": "a", "kind": "codex", "agent_backend": "codex", "game_id": "ps_alpha-v1", "has_result": True,
      "solved": True, "levels": 12},
-    {"id": "b", "kind": "avo", "harness": "claude-code", "game_id": "ps_alpha-v1", "has_result": False,
+    {"id": "b", "kind": "avo", "agent": "claude-code", "game_id": "ps_alpha-v1", "has_result": False,
      "solved": False, "best_fitness": 3.0},
     {"id": "queued", "game_id": "ps_alpha-v1", "solved": False},
 ]}
@@ -190,7 +190,7 @@ class ApiTests(unittest.TestCase):
     def test_measured_aggregation(self):
         measured = measured_by_game(RUNS["runs"])["ps_alpha-v1"]
         self.assertEqual((measured["runs"], measured["solved_runs"], measured["best_levels"]), (2, 1, 12))
-        self.assertEqual(measured["by_harness"]["claude-code"], {"runs": 1, "solved_runs": 0, "best_levels": 3})
+        self.assertEqual(measured["by_agent"]["claude-code"], {"runs": 1, "solved_runs": 0, "best_levels": 3})
 
     def test_list_filters(self):
         url = "/api/workbench/benchmarks"

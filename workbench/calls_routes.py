@@ -1,4 +1,4 @@
-"""Recorded model calls (harnesses/recorder.py): each call as sent and returned, and the Prompt build
+"""Recorded model calls (agents/recorder.py): each call as sent and returned, and the Prompt build
 page's view of a session as one conversation (workbench/prompt_build.py)."""
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ def add_routes(router: APIRouter, root: Path, catalog_runs) -> None:
 
     @router.get("/record/calls/folders")
     def call_folders(run: str = Query(...)):
-        """Every session of the run that recorded its model calls (harnesses/recorder.py)."""
+        """Every session of the run that recorded its model calls (agents/recorder.py)."""
         try:
             path = run_path(run, root)
         except ValueError as exc:
@@ -51,7 +51,7 @@ def add_routes(router: APIRouter, root: Path, catalog_runs) -> None:
     @router.get("/record/calls")
     def calls(run: str = Query(...), folder: str = "calls"):
         """Every model call of one session, one row each."""
-        from harnesses.recorder import view
+        from agents.recorder import view
         rows = []
         for item in sorted(calls_folder(run, folder).glob("[0-9][0-9][0-9][0-9].json")):
             key = (str(item), item.stat().st_mtime_ns)
@@ -73,7 +73,7 @@ def add_routes(router: APIRouter, root: Path, catalog_runs) -> None:
     def one_call(run: str = Query(...), call: int = Query(..., ge=1, le=9999), folder: str = "calls"):
         """One call as saved, in one shape whatever the API, and how much of its context the previous
         call of the same session already sent unchanged."""
-        from harnesses.recorder import view
+        from agents.recorder import view
         directory = calls_folder(run, folder)
         record = read_call(directory / f"{call:04d}.json")
         if not record:
@@ -91,7 +91,7 @@ def add_routes(router: APIRouter, root: Path, catalog_runs) -> None:
                 "unchanged_messages": same, "system_changed": bool(previous) and previous["system"] != shown["system"]}
 
     build_folders: dict[str, tuple[float, list[Path]]] = {}  # run id -> (modified, its calls/ folders)
-    MODES = {("baseline", "agent"): (0, "Baseline agentic"), ("baseline", "controller"): (1, "Baseline turn-based"),
+    MODES = {("agentic", "agent"): (0, "Baseline agentic"), ("agentic", "controller"): (1, "Baseline turn-based"),
              ("avo", None): (2, "AVO"), ("harness2", None): (3, "Harness²")}
 
     @router.get("/prompt-builds")
@@ -110,14 +110,14 @@ def add_routes(router: APIRouter, root: Path, catalog_runs) -> None:
             if not folders:
                 continue
             path = run_path(run["id"], root)
-            mode = MODES.get((run.get("framework"), (run.get("options") or {}).get("driver", "controller")),
-                             MODES.get((run.get("framework"), None), (9, run.get("framework") or "run")))
-            rows.append({key: run.get(key) for key in ("id", "harness", "model", "game_id", "modified")} | {
+            mode = MODES.get((run.get("harness"), (run.get("options") or {}).get("driver", "controller")),
+                             MODES.get((run.get("harness"), None), (9, run.get("harness") or "run")))
+            rows.append({key: run.get(key) for key in ("id", "agent", "model", "game_id", "modified")} | {
                 "mode": mode[1], "order": mode[0],
                 "sessions": [{"folder": f.relative_to(path).as_posix(),
                               "role": read_session(f.parent / "session.json").get("role"),
                               "calls": len(list(f.glob("[0-9][0-9][0-9][0-9].json")))} for f in folders]})
-        # Framework and mode first (the comparison that matters), newest run first within each.
+        # Harness and mode first (the comparison that matters), newest run first within each.
         return {"runs": sorted(rows, key=lambda r: (r["order"], -(r["modified"] or 0)))}
 
     @router.get("/prompt-builds/one")

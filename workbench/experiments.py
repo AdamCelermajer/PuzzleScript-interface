@@ -22,7 +22,7 @@ from workbench.catalog import ROOT, STOPPED_RUNS, job_run_name, read_json, run_p
 
 
 def resolve_model(model: str) -> tuple[str, str]:
-    """Provider and native ID; mirrors harnesses.model_provider without importing harnesses."""
+    """Provider and native ID; mirrors agents.model_provider without importing harnesses."""
     for provider in ("nanogpt", "openrouter"):
         if model.startswith(provider + "/"):
             native = model.removeprefix(provider + "/")
@@ -136,7 +136,7 @@ CANDIDATE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
 
 
 def validate_candidate_id(candidate_id: str) -> str:
-    """Same rule as frameworks.avo.evolution.candidate, without importing the avo package."""
+    """Same rule as harnesses.avo.evolution.candidate, without importing the avo package."""
     value = str(candidate_id).strip()
     if not CANDIDATE_ID.fullmatch(value):
         raise ValueError("candidate_id must be a safe 1-80 character identifier")
@@ -189,12 +189,12 @@ def plan_runs(config: ExperimentRequest, directory: Path, root: Path = ROOT) -> 
     parent = None
     if config.continue_from:
         parent = run_path(config.continue_from, root)
-        from frameworks.baseline.continuation import load_parent
+        from harnesses.agentic.continuation import load_parent
         load_parent(parent)
         saved = read_json(parent / "run_config.json")
         expected = {"game_id": config.game_ids[0], "model": config.models[0], "reasoning_effort": config.efforts[0], "condition": config.conditions[0]}
         if saved.get("harness", "codex") != config.agent_backend or saved.get("provider", "") != config.provider:
-            raise ValueError("Continuation must retain the parent harness and provider")
+            raise ValueError("Continuation must retain the parent agent and provider")
         if any(saved.get(key) != value for key, value in expected.items()):
             raise ValueError("Continuation must retain the parent game, model, effort and condition")
     conditions = config.conditions if config.kind == "codex" else config.world_model_modes
@@ -217,9 +217,9 @@ def plan_runs(config: ExperimentRequest, directory: Path, root: Path = ROOT) -> 
                         "--max-wall-seconds", str(int(config.max_hours * 3600)), "--output-dir", str(output)]
             artifact = output / "campaign"
         else:
-            command += ["frameworks.baseline.run", "--game-id", game,
+            command += ["harnesses.agentic.run", "--game-id", game,
                         "--backend-url", config.backend_url, "--model", model, "--effort", effort,
-                        "--harness", config.agent_backend, "--provider", config.provider,
+                        "--agent", config.agent_backend, "--provider", config.provider,
                         "--max-steps", str(config.max_steps), "--output-dir", str(output)]
             if condition == "baseline-plus":
                 command.append("--notes")
@@ -322,7 +322,7 @@ def create_router(root: Path = ROOT) -> APIRouter:
     add_record_routes(router, root)
     add_calls_routes(router, root, catalog_runs)
 
-    # ---- unified harness runs (revamp contract §4)
+    # ---- unified agents.launch runs (revamp contract §4)
     from workbench import runs as harness_runs
 
     def run_error(exc: Exception) -> HTTPException:
@@ -334,10 +334,10 @@ def create_router(root: Path = ROOT) -> APIRouter:
         except ValidationError as exc:
             raise RequestValidationError(exc.errors(include_url=False, include_context=False)) from exc
 
-    @router.get("/harnesses")
-    def harnesses(catalogs: bool = True):
-        from workbench.harness_catalog import harness_listing
-        return harness_listing(root, include_public_catalogs=catalogs)
+    @router.get("/agents")
+    def agents(catalogs: bool = True):
+        from workbench.agent_catalog import agent_listing
+        return {"agents": agent_listing(root, include_public_catalogs=catalogs)}
 
     @router.post("/runs/archive")
     def archive_runs(payload: dict = Body(...)):
@@ -384,10 +384,10 @@ def create_router(root: Path = ROOT) -> APIRouter:
             raise HTTPException(404, "No such pin") from exc
         return Response(status_code=204)
 
-    @router.get("/frameworks")
-    def frameworks():
-        from frameworks.registry import list_frameworks
-        return {"frameworks": list_frameworks()}
+    @router.get("/harnesses")
+    def harnesses():
+        from harnesses.registry import list_harnesses
+        return {"harnesses": list_harnesses()}
 
     @router.post("/runs/preview")
     def preview_runs(payload: dict = Body(...)):
@@ -396,7 +396,7 @@ def create_router(root: Path = ROOT) -> APIRouter:
             rows, warnings = harness_runs.plan_matrix(config, root / "output/workbench/preview", root)
         except (ValueError, OSError) as exc:
             raise run_error(exc) from exc
-        public = ("framework", "options", "variant", "harness", "model", "optimizer_model", "effort",
+        public = ("harness", "options", "variant", "agent", "model", "optimizer_model", "effort",
                   "optimizer_effort", "game_id", "repeat", "match_id", "backend_url", "max_wall_seconds", "command")
         return {"runs": [{k: row[k] for k in public} for row in rows], "warnings": warnings, "count": len(rows),
                 "parallel": min(config.parallel, len(rows))}
@@ -526,7 +526,7 @@ def create_router(root: Path = ROOT) -> APIRouter:
         cache.clear()
         return {"dismissed_from_runs": True}
 
-    # Former recovery routes are thin aliases of the unified resume (harnesses.launch
+    # Former recovery routes are thin aliases of the unified resume (agents.launch
     # `--resume` / `--continue-from`). Service tiers no longer exist; the body is ignored.
     @router.post("/experiments/resume", status_code=202)
     def resume(config: ResumeRequest | None = None, job: str = Query(...)):

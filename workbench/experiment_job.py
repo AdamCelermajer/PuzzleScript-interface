@@ -8,18 +8,19 @@ import sys
 import time
 from pathlib import Path
 
+from harnesses.registry import current_command, current_names
 from workbench.catalog import ROOT, job_run_name, read_json, stopped_runs
 from workbench.experiments import write_json
 
 
 REPORT_GRACE_SECONDS = 600
-HARNESS_IDS = {"codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare"}
+AGENT_IDS = {"codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare"}
 LEGACY_BACKENDS = {"codex", "tools", "raw"}
 
 
 def batch_deadline(config: dict, started: float) -> float | None:
     """Legacy batches share one `max_hours` cutoff that includes queued runs.
-    Harness batches have no batch cutoff: each run owns `max_wall_seconds`
+    Batches of agents.launch runs have no batch cutoff: each run owns `max_wall_seconds`
     (0 = unlimited), backstopped per child in `overdue`."""
     if "budget" in config or config.get("launcher") == "harnesses":
         return None
@@ -35,8 +36,8 @@ def overdue(row: dict, now: float) -> bool:
 
 def check_launchable(row: dict, config: dict) -> None:
     if row.get("launcher") == "harnesses":
-        if row.get("harness") not in HARNESS_IDS:
-            raise ValueError(f"Saved job uses an unknown harness: {row.get('harness')}")
+        if current_names(row)["agent"] not in AGENT_IDS:
+            raise ValueError(f"Saved job uses an unknown agent: {current_names(row)['agent']}")
         return
     if row.get("agent_backend", config.get("agent_backend", "codex")) not in LEGACY_BACKENDS:
         raise ValueError("Saved job uses a retired agent backend; create a new Codex experiment")
@@ -117,7 +118,7 @@ def run_job(directory: Path):
                 if proc.poll() is None and job_run_name(row) in stopped:
                     stop_child(proc, row)
                 if proc.poll() is None and overdue(row, time.time()):
-                    # The harness enforces its own wall budget; this only backstops a hung child.
+                    # agents.launch enforces each run's wall budget; this only backstops a hung child.
                     stop_child(proc, row)
                     row["error"] = "Exceeded its wall budget plus grace; stopped by the batch worker"
                 code = proc.poll()
@@ -134,7 +135,7 @@ def run_job(directory: Path):
                 # The CLI owns creation of a fresh run directory (especially continuation).
                 log = (directory / (Path(row["output"]).name + ".log")).open("wb")
                 try:
-                    proc = subprocess.Popen(row["command"], cwd=ROOT, stdout=log, stderr=log,
+                    proc = subprocess.Popen(current_command(row["command"]), cwd=ROOT, stdout=log, stderr=log,
                                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
                                             start_new_session=sys.platform != "win32")
                 except OSError:

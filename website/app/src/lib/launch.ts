@@ -1,20 +1,20 @@
-import type { Effort, Framework, FrameworkOption, FrameworkOptions, Harness, HarnessId, PreviewRun, RunRequest } from '../api/types'
+import type { Agent, AgentId, Effort, Harness, HarnessOption, HarnessOptions, PreviewRun, RunRequest } from '../api/types'
 import { optionsText, type RunView } from './runs'
 
 /**
- * One framework in the form. Choice and bool options hold a list: picking several values
+ * One harness in the form. Choice and bool options hold a list: picking several values
  * launches one matched run per value (driver controller + agent = Baseline and Baseline · agent).
  */
 export type OptionField = number | string | (string | boolean)[]
-export interface FrameworkForm {
+export interface HarnessForm {
   on: boolean
   values: Record<string, OptionField>
 }
 
 export interface LaunchForm {
-  /** Keyed by framework id (frameworks/registry.py). */
-  frameworks: Record<string, FrameworkForm>
-  harnesses: HarnessId[]
+  /** Keyed by harness id (harnesses/registry.py). */
+  harnesses: Record<string, HarnessForm>
+  agents: AgentId[]
   models: string[]
   efforts: Effort[]
   games: string[]
@@ -31,8 +31,8 @@ export interface LaunchForm {
 }
 
 export const DEFAULT_FORM: LaunchForm = {
-  frameworks: {},
-  harnesses: [],
+  harnesses: {},
+  agents: [],
   models: [],
   efforts: ['medium'],
   games: [],
@@ -46,11 +46,11 @@ export const DEFAULT_FORM: LaunchForm = {
   label: '',
 }
 
-export const isMulti = (option: FrameworkOption) => option.kind === 'bool' || option.choices.length > 0
+export const isMulti = (option: HarnessOption) => option.kind === 'bool' || option.choices.length > 0
 
-function frameworkForm(framework: Framework, saved: FrameworkForm | undefined): FrameworkForm {
+function harnessForm(harness: Harness, saved: HarnessForm | undefined): HarnessForm {
   const values: Record<string, OptionField> = {}
-  for (const option of framework.options) {
+  for (const option of harness.options) {
     const kept = saved?.values[option.name]
     const fits = kept !== undefined && Array.isArray(kept) === isMulti(option)
     values[option.name] = fits ? kept : isMulti(option) ? [option.default as string | boolean] : (option.default as number | string)
@@ -58,48 +58,48 @@ function frameworkForm(framework: Framework, saved: FrameworkForm | undefined): 
   return { on: saved?.on ?? false, values }
 }
 
-/** The saved form with every registered framework: new ones off (the first one on in a fresh form), removed ones dropped. */
-export function withFrameworks(form: LaunchForm, frameworks: Framework[]): LaunchForm {
-  const fresh = !Object.keys(form.frameworks).length
+/** The saved form with every registered harness: new ones off (the first one on in a fresh form), removed ones dropped. */
+export function withHarnesses(form: LaunchForm, harnesses: Harness[]): LaunchForm {
+  const fresh = !Object.keys(form.harnesses).length
   return {
     ...form,
-    frameworks: Object.fromEntries(frameworks.map((framework, index) => {
-      const entry = frameworkForm(framework, form.frameworks[framework.id])
-      return [framework.id, fresh && index === 0 ? { ...entry, on: true } : entry]
+    harnesses: Object.fromEntries(harnesses.map((harness, index) => {
+      const entry = harnessForm(harness, form.harnesses[harness.id])
+      return [harness.id, fresh && index === 0 ? { ...entry, on: true } : entry]
     })),
   }
 }
 
-/** Enabled frameworks, one request entry per combination of multi-valued options. */
-export function frameworkChoices(form: LaunchForm, frameworks: Framework[]): RunRequest['frameworks'] {
-  const choices: RunRequest['frameworks'] = []
-  for (const framework of frameworks) {
-    const entry = form.frameworks[framework.id]
+/** Enabled harnesses, one request entry per combination of multi-valued options. */
+export function harnessChoices(form: LaunchForm, harnesses: Harness[]): RunRequest['harnesses'] {
+  const choices: RunRequest['harnesses'] = []
+  for (const harness of harnesses) {
+    const entry = form.harnesses[harness.id]
     if (!entry?.on) continue
-    let combos: FrameworkOptions[] = [{}]
-    for (const option of framework.options) {
+    let combos: HarnessOptions[] = [{}]
+    for (const option of harness.options) {
       const value = entry.values[option.name] ?? option.default
       const values = Array.isArray(value) ? value : [value]
       combos = combos.flatMap((combo) => values.map((v) => ({ ...combo, [option.name]: v })))
     }
-    choices.push(...combos.map((options) => ({ id: framework.id, options })))
+    choices.push(...combos.map((options) => ({ id: harness.id, options })))
   }
   return choices
 }
 
-export const usesOptimizer = (form: LaunchForm, frameworks: Framework[]) =>
-  frameworks.some((framework) => framework.optimizer && form.frameworks[framework.id]?.on)
+export const usesOptimizer = (form: LaunchForm, harnesses: Harness[]) =>
+  harnesses.some((harness) => harness.optimizer && form.harnesses[harness.id]?.on)
 
 /** Provider pinning only applies to OpenRouter models on opencode/bare (workbench/runs.py validate_request). */
-export function providerPinApplies(f: Pick<LaunchForm, 'harnesses' | 'models'>): boolean {
-  return f.harnesses.length > 0 && f.harnesses.every((h) => h === 'opencode' || h === 'opencode-lean' || h === 'bare') && f.models.length > 0 && f.models.every((m) => m.startsWith('openrouter/'))
+export function providerPinApplies(f: Pick<LaunchForm, 'agents' | 'models'>): boolean {
+  return f.agents.length > 0 && f.agents.every((a) => a === 'opencode' || a === 'opencode-lean' || a === 'bare') && f.models.length > 0 && f.models.every((m) => m.startsWith('openrouter/'))
 }
 
-/** Build the RunRequest. The API rejects optimizer fields when no selected framework has an optimizer, so they are omitted. */
-export function buildRunRequest(f: LaunchForm, frameworks: Framework[]): RunRequest {
+/** Build the RunRequest. The API rejects optimizer fields when no selected harness has an optimizer, so they are omitted. */
+export function buildRunRequest(f: LaunchForm, harnesses: Harness[]): RunRequest {
   const request: RunRequest = {
-    frameworks: frameworkChoices(f, frameworks),
-    harnesses: [...f.harnesses],
+    harnesses: harnessChoices(f, harnesses),
+    agents: [...f.agents],
     models: [...f.models],
     efforts: [...f.efforts],
     games: [...f.games],
@@ -107,7 +107,7 @@ export function buildRunRequest(f: LaunchForm, frameworks: Framework[]): RunRequ
     parallel: f.parallel,
     max_wall_seconds: f.unlimitedWall ? 0 : Math.max(1, Math.round(f.wallHours * 3600)),
   }
-  if (usesOptimizer(f, frameworks)) {
+  if (usesOptimizer(f, harnesses)) {
     if (f.optimizerModel) request.optimizer_model = f.optimizerModel
     if (f.optimizerEffort) request.optimizer_effort = f.optimizerEffort
   }
@@ -117,17 +117,17 @@ export function buildRunRequest(f: LaunchForm, frameworks: Framework[]): RunRequ
 }
 
 /** Problems the user can fix before asking the API for a preview. */
-export function formProblems(f: LaunchForm, frameworks: Framework[]): string[] {
+export function formProblems(f: LaunchForm, harnesses: Harness[]): string[] {
   const problems: string[] = []
-  const on = frameworks.filter((framework) => f.frameworks[framework.id]?.on)
-  if (!on.length) problems.push('Choose at least one framework')
-  for (const framework of on) {
-    for (const option of framework.options) {
-      const value = f.frameworks[framework.id].values[option.name]
-      if (Array.isArray(value) && !value.length) problems.push(`Choose at least one ${framework.label} ${option.name.replaceAll('_', ' ')}`)
+  const on = harnesses.filter((harness) => f.harnesses[harness.id]?.on)
+  if (!on.length) problems.push('Choose at least one harness')
+  for (const harness of on) {
+    for (const option of harness.options) {
+      const value = f.harnesses[harness.id].values[option.name]
+      if (Array.isArray(value) && !value.length) problems.push(`Choose at least one ${harness.label} ${option.name.replaceAll('_', ' ')}`)
     }
   }
-  if (!f.harnesses.length) problems.push('Choose at least one harness')
+  if (!f.agents.length) problems.push('Choose at least one agent')
   if (!f.models.length) problems.push('Choose at least one model')
   if (!f.efforts.length) problems.push('Choose at least one effort')
   if (!f.games.length) problems.push('Choose at least one game')
@@ -136,20 +136,20 @@ export function formProblems(f: LaunchForm, frameworks: Framework[]): string[] {
 }
 
 /**
- * Upper bound of the matrix size before the API drops incompatible harness × model pairs:
- * games × framework choices × harness-model pairs × efforts × repeats.
+ * Upper bound of the matrix size before the API drops incompatible agent × model pairs:
+ * games × harness choices × agent-model pairs × efforts × repeats.
  */
-export function estimateRuns(f: LaunchForm, harnesses: Harness[], frameworks: Framework[]): number {
-  const known = new Map(harnesses.map((h) => [h.id, h]))
+export function estimateRuns(f: LaunchForm, agents: Agent[], harnesses: Harness[]): number {
+  const known = new Map(agents.map((a) => [a.id, a]))
   let pairs = 0
-  for (const harness of f.harnesses) {
-    const entry = known.get(harness)
-    for (const model of f.models) if (!entry || modelFitsHarness(entry, model)) pairs += 1
+  for (const agent of f.agents) {
+    const entry = known.get(agent)
+    for (const model of f.models) if (!entry || modelFitsAgent(entry, model)) pairs += 1
   }
-  return f.games.length * frameworkChoices(f, frameworks).length * pairs * f.efforts.length * f.repeats
+  return f.games.length * harnessChoices(f, harnesses).length * pairs * f.efforts.length * f.repeats
 }
 
-/** Mirrors workbench/harness_catalog.py model_provider + model_error membership check. */
+/** Mirrors workbench/agent_catalog.py model_provider + model_error membership check. */
 export function modelProvider(model: string): string {
   if (model.startsWith('openrouter/')) return 'openrouter'
   if (model.startsWith('nanogpt/')) return 'nanogpt'
@@ -159,9 +159,9 @@ export function modelProvider(model: string): string {
   return 'openai'
 }
 
-export function modelFitsHarness(harness: Pick<Harness, 'providers' | 'models'>, model: string): boolean {
-  if (harness.models.some((m) => m.id === model)) return true
-  return harness.providers.includes(modelProvider(model))
+export function modelFitsAgent(agent: Pick<Agent, 'providers' | 'models'>, model: string): boolean {
+  if (agent.models.some((m) => m.id === model)) return true
+  return agent.providers.includes(modelProvider(model))
 }
 
 /** Player and optimizer models of past runs, most recently started first, without repeats. */

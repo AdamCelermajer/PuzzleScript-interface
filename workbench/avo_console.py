@@ -225,7 +225,7 @@ def avo_snapshot(root: Path, run_id, catalog_runs: Callable[[], list[dict]]) -> 
     solver_evaluation = read_json_safe(current / "evaluation/solver_evaluation.json")
     solver_archived = bool(file_modified_ms(current / "solver/solver.py"))
     latest = evaluations[-1] if evaluations and isinstance(evaluations[-1], dict) else {}
-    # Research score (frameworks/avo/research_score.py): no solver, so no fresh evaluation phase.
+    # Research score (harnesses/avo/research_score.py): no solver, so no fresh evaluation phase.
     score = "research" if config.get("fitness") == "research" else "solver"
     if score == "research":
         phase = ("evaluated" if summary else "research" if research["events"]
@@ -290,7 +290,7 @@ def avo_snapshot(root: Path, run_id, catalog_runs: Callable[[], list[dict]]) -> 
     return {
         "run_id": run_id, "game_id": dig(config, "profile_settings", "game_id") or "",
         "agent_backend": "opencode" if config.get("agent_backend") == "opencode" else "codex",
-        "harness": record.get("harness"), "variant": record.get("variant"), "score": score,
+        "agent": record.get("agent"), "variant": record.get("variant"), "score": score,
         "player_model": dig(config, "player", "model") or "", "optimizer_model": config.get("optimizer_model") or "",
         "current": current_id or None, "phase": phase, "active": record.get("status") == "running",
         "process_status": record.get("status") or "unconfirmed", "can_resume": bool(record.get("can_resume")),

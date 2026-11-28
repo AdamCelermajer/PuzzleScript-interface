@@ -1,11 +1,11 @@
 """Does OpenCode compact a vast.ai session that outgrows its declared limit? Runs in the agents image.
 
-The harness declares the real limit (262144 context / 64000 output, so compaction at 198144 tokens).
+The opencode agent declares the real limit (262144 context / 64000 output, so compaction at 198144 tokens).
 This test lowers it to 32000 / 12000 (compaction at 20000) and makes the agent read a large file
 twice, then asks about the first answer, and reports turn errors and compaction records.
 
     docker run --rm --add-host host.docker.internal:host-gateway -e HARNESS_CONTAINER=1 \
-      --mount type=bind,src=$PWD/harnesses,dst=/controller/harnesses,readonly \
+      --mount type=bind,src=$PWD/agents,dst=/controller/agents,readonly \
       --mount type=bind,src=$PWD/studies,dst=/controller/studies,readonly \
       --mount type=bind,src=$PWD/output/thursday/vast/compaction,dst=/results \
       puzzlescript-agents:local -m studies.thursday.vast_compaction
@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from harnesses.registry import create_session
+from agents.registry import create_session
 
 OUT = Path("/results")
 MODEL = "vast/q3.8-27b-fp8"

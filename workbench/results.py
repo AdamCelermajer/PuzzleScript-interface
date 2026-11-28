@@ -1,9 +1,9 @@
-"""Results matrix for the workbench home: games x (harness, model) -> best levels solved.
+"""Results matrix for the workbench home: games x (agent, model) -> best levels solved.
 
 Computed from the run catalog on request (cached briefly), never stored. A cell's level
 count is what the run recorded: levels completed for direct play, best fresh-solver fitness
 for campaigns. A one-level task (catalog ``level``) gets its own row, "game · level k", whose cells
-count 1 when that level was solved, so the same level lines up across configurations and frameworks.
+count 1 when that level was solved, so the same level lines up across configurations and harnesses.
 Runs without `run_spec.json` (before the harness revamp) are archive runs and
 are only included with `archive=1`.
 """
@@ -17,7 +17,7 @@ from typing import Callable
 
 from fastapi import APIRouter, Query
 
-from workbench.catalog import HARNESS_IDS, ROOT, read_json, snapshot
+from workbench.catalog import AGENT_IDS, ROOT, read_json, snapshot
 
 CACHE_SECONDS = 15
 TIER_ORDER = {"easy": 0, "medium": 1, "hard": 2}
@@ -56,8 +56,8 @@ def is_archive(run: dict) -> bool:
     return run.get("spec_source") != "run_spec" or run.get("archived") is True
 
 
-def harness_rank(harness: str) -> int:
-    return HARNESS_IDS.index(harness) if harness in HARNESS_IDS else len(HARNESS_IDS)
+def agent_rank(agent: str) -> int:
+    return AGENT_IDS.index(agent) if agent in AGENT_IDS else len(AGENT_IDS)
 
 
 def build_matrix(runs: list[dict], games: dict, archive: bool = False, variant: str | None = None) -> dict:
@@ -66,8 +66,8 @@ def build_matrix(runs: list[dict], games: dict, archive: bool = False, variant: 
     rows: dict[str, tuple[str, int | None]] = {}
     for run in runs:
         game_id, model = run.get("game_id"), run.get("model")
-        harness = run.get("harness") or run.get("agent_backend")
-        if not game_id or not model or not harness or "has_result" not in run:
+        agent = run.get("agent") or run.get("agent_backend")
+        if not game_id or not model or not agent or "has_result" not in run:
             continue  # queued children without artifacts are not runs yet
         if is_archive(run) and not archive:
             continue
@@ -75,7 +75,7 @@ def build_matrix(runs: list[dict], games: dict, archive: bool = False, variant: 
             continue
         level = _count(run.get("level"))
         row = f"{game_id}#L{level}" if level else game_id
-        key = f"{row}|{harness}|{model}"
+        key = f"{row}|{agent}|{model}"
         if level:
             # Runs from before per-level scores: the level is solved once levels_completed reaches it.
             score = run.get("level_score") or {"solved": (_count(run.get("levels")) or 0) >= level}
@@ -93,7 +93,7 @@ def build_matrix(runs: list[dict], games: dict, archive: bool = False, variant: 
             cell.update(_rank=rank, best_levels=levels, best_run_id=run["id"])
             if total:
                 cell["win_levels"] = total
-        column = columns.setdefault((harness, model), {"harness": harness, "model": model,
+        column = columns.setdefault((agent, model), {"agent": agent, "model": model,
                                                        "label": model.split("/")[-1], "runs": 0})
         column["runs"] += 1
         rows[row] = (game_id, level)
@@ -108,7 +108,7 @@ def build_matrix(runs: list[dict], games: dict, archive: bool = False, variant: 
                           "tier": entry.get("tier"),
                           "win_levels": 1 if level else _count(entry.get("levels")) or (max(totals) if totals else None)})
     game_rows.sort(key=lambda g: (TIER_ORDER.get(g["tier"], 3), g["title"].casefold(), g["level"] or 0))
-    ordered = sorted(columns.values(), key=lambda c: (harness_rank(c["harness"]), c["harness"], c["model"]))
+    ordered = sorted(columns.values(), key=lambda c: (agent_rank(c["agent"]), c["agent"], c["model"]))
     return {"games": game_rows, "columns": ordered, "cells": cells}
 
 

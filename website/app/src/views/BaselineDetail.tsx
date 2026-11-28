@@ -225,7 +225,7 @@ function Events({ runId, record, onMore }: { runId: string; record: RunRecord; o
   )
 }
 
-/** With notes_history/ (notes saved after every harness turn) the tab steps through turns; otherwise the latest notes. */
+/** With notes_history/ (notes saved after every agent turn) the tab steps through turns; otherwise the latest notes. */
 function Notes({ runId, files, live, step }: { runId: string; files: string[]; live?: boolean; step: number | null }) {
   const history = useQuery({
     queryKey: ['notes-history', runId],

@@ -3,7 +3,7 @@ import { useMemo } from 'react'
 import { canonicalGameId, catalogViews } from '../lib/runs'
 import { gameName } from '../lib/format'
 import { api } from './client'
-import type { BenchmarkList, Catalog, Framework, Harness, Pin } from './types'
+import type { Agent, BenchmarkList, Catalog, Harness, Pin } from './types'
 
 /** The run catalog, polled while the page is visible (API serves it stale-while-revalidate). */
 export function useCatalog(interval = 5000) {
@@ -17,18 +17,18 @@ export function useCatalog(interval = 5000) {
   return { ...query, views }
 }
 
-export function useHarnesses() {
+export function useAgents() {
   return useQuery({
-    queryKey: ['harnesses'],
-    queryFn: ({ signal }) => api.get<Harness[]>('/harnesses', signal),
+    queryKey: ['agents'],
+    queryFn: async ({ signal }) => (await api.get<{ agents: Agent[] }>('/agents', signal)).agents,
     staleTime: 60_000,
   })
 }
 
-export function useFrameworks() {
+export function useHarnesses() {
   return useQuery({
-    queryKey: ['frameworks'],
-    queryFn: async ({ signal }) => (await api.get<{ frameworks: Framework[] }>('/frameworks', signal)).frameworks,
+    queryKey: ['harnesses'],
+    queryFn: async ({ signal }) => (await api.get<{ harnesses: Harness[] }>('/harnesses', signal)).harnesses,
     staleTime: 300_000,
   })
 }

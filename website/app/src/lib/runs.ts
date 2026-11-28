@@ -1,4 +1,4 @@
-import type { Catalog, CatalogJob, CatalogRun, FrameworkOptions } from '../api/types'
+import type { Catalog, CatalogJob, CatalogRun, HarnessOptions } from '../api/types'
 import { isActive, outcome, processStatus, type Outcome, type ProcessStatus } from './status'
 
 /** A catalog row with one normalized identity, regardless of run_spec.json vs legacy config. */
@@ -6,11 +6,11 @@ export interface RunView {
   raw: CatalogRun
   id: string
   kind: 'avo' | 'codex'
-  /** Registry id (frameworks/registry.py), e.g. `baseline`, `avo`. */
-  framework: string
-  /** Framework plus options as shown to people, e.g. `Baseline · agent`. */
-  variant: string
+  /** Registry id (harnesses/registry.py), e.g. `agentic`, `avo`. */
   harness: string
+  /** Harness plus options as shown to people, e.g. `Baseline · agent`. */
+  variant: string
+  agent: string
   model: string
   optimizerModel: string | null
   effort: string
@@ -40,22 +40,22 @@ export function batchTime(batch: string | undefined): number | null {
   return z ? Date.UTC(...parts) : new Date(...parts).getTime()
 }
 
-/** The catalog names every run's framework; rows from before the frameworks package fall back to kind/condition. */
-export function runIdentity(row: Pick<CatalogRun, 'framework' | 'variant' | 'kind' | 'condition'>): { framework: string; variant: string } {
-  if (row.framework) return { framework: row.framework, variant: row.variant || row.framework }
-  if (row.kind === 'avo') return { framework: 'avo', variant: 'AVO · solver score' }
+/** The catalog names every run's harness; rows from before the frameworks package fall back to kind/condition. */
+export function runIdentity(row: Pick<CatalogRun, 'harness' | 'variant' | 'kind' | 'condition'>): { harness: string; variant: string } {
+  if (row.harness) return { harness: row.harness, variant: row.variant || row.harness }
+  if (row.kind === 'avo') return { harness: 'avo', variant: 'AVO · solver score' }
   // Baseline+ became the only turn-based Baseline on 21 Oct 2026; older runs without notes keep a separate label.
-  return { framework: 'baseline', variant: String(row.condition ?? '').startsWith('baseline-plus') ? 'Baseline' : 'Baseline · no notes (old)' }
+  return { harness: 'agentic', variant: String(row.condition ?? '').startsWith('baseline-plus') ? 'Baseline' : 'Baseline · no notes (old)' }
 }
 
 /** What scores an AVO campaign's candidates. Solver scoring was archived on 2 Nov 2026: those campaigns
  *  recorded solver_moves, and fitness=research unless they were solver-scored; no options at all is older still. */
-export const campaignScore = (options: FrameworkOptions | null | undefined) =>
+export const campaignScore = (options: HarnessOptions | null | undefined) =>
   (options ? options.fitness ?? ('solver_moves' in options ? 'solver' : 'research') : 'solver') === 'research'
     ? 'research levels' : 'solver levels'
 
-/** `max steps 200 · notes · 4h wall` from a framework's options. */
-export function optionsText(options: FrameworkOptions | null | undefined, maxWallSeconds?: number | null): string {
+/** `max steps 200 · notes · 4h wall` from a harness's options. */
+export function optionsText(options: HarnessOptions | null | undefined, maxWallSeconds?: number | null): string {
   const parts = Object.entries(options ?? {}).flatMap(([name, value]) => {
     const label = name.replaceAll('_', ' ')
     if (typeof value === 'boolean') return value ? [label] : []
@@ -71,16 +71,16 @@ export const unitLabel = (unit: ProgressUnit, short = false) =>
   unit === 'actions' ? (short ? 'act' : 'actions') : unit === 'evaluations' ? (short ? 'eval' : 'evals') : 'rollouts'
 
 export function normalizeRun(row: CatalogRun): RunView {
-  const { framework, variant } = runIdentity(row)
+  const { harness, variant } = runIdentity(row)
   const campaign = row.kind === 'avo'
   const started = (row.started_at ? row.started_at * 1000 : null) ?? batchTime(row.id) ?? batchTime(row.batch) ?? row.modified ?? 0
   return {
     raw: row,
     id: row.id,
     kind: row.kind,
-    framework,
+    harness,
     variant,
-    harness: row.harness || row.agent_backend || 'codex',
+    agent: row.agent || row.agent_backend || 'codex',
     model: row.model || '—',
     optimizerModel: row.optimizer_model ?? null,
     effort: row.effort || (row.config as { reasoning_effort?: string } | undefined)?.reasoning_effort || '—',
@@ -115,12 +115,12 @@ export function levelScoreText(score: CatalogRun['level_score']): string {
   return score.solved ? `solved in ${score.moves}${shortest} moves` : `not solved · ${score.moves} moves`
 }
 
-const numberOption = (options: FrameworkOptions | null | undefined, name: string) =>
+const numberOption = (options: HarnessOptions | null | undefined, name: string) =>
   typeof options?.[name] === 'number' ? (options[name] as number) : null
 
 export interface RunFilters {
   variant: string
-  harness: string
+  agent: string
   model: string
   game: string
   status: string
@@ -128,12 +128,12 @@ export interface RunFilters {
   q: string
 }
 
-export const EMPTY_FILTERS: RunFilters = { variant: '', harness: '', model: '', game: '', status: '', job: '', q: '' }
+export const EMPTY_FILTERS: RunFilters = { variant: '', agent: '', model: '', game: '', status: '', job: '', q: '' }
 
 /** Status filter buckets: `any` keeps every run; live = confirmed active process; others match the process tone. */
 export function matchesFilters(run: RunView, f: RunFilters): boolean {
   if (f.variant && run.variant !== f.variant) return false
-  if (f.harness && run.harness !== f.harness) return false
+  if (f.agent && run.agent !== f.agent) return false
   if (f.model && run.model !== f.model) return false
   if (f.game && run.game !== f.game) return false
   if (f.job && run.batch !== f.job) return false
@@ -146,7 +146,7 @@ export function matchesFilters(run: RunView, f: RunFilters): boolean {
   }
   if (f.q) {
     const needle = f.q.toLowerCase()
-    const hay = `${run.id} ${run.game} ${run.model} ${run.harness} ${run.variant} ${run.optimizerModel ?? ''}`.toLowerCase()
+    const hay = `${run.id} ${run.game} ${run.model} ${run.agent} ${run.variant} ${run.optimizerModel ?? ''}`.toLowerCase()
     if (!hay.includes(needle)) return false
   }
   return true
@@ -201,7 +201,7 @@ export interface Launch {
   job?: CatalogJob
   runs: RunView[]
   variants: string[]
-  harnesses: string[]
+  agents: string[]
   models: string[]
   budget: string
 }
@@ -246,7 +246,7 @@ export function groupLaunches(runs: RunView[], jobs: Map<string, CatalogJob>): L
       job,
       runs: ordered,
       variants: [...new Set(ordered.map((r) => r.variant))],
-      harnesses: [...new Set(members.map((r) => r.harness))],
+      agents: [...new Set(members.map((r) => r.agent))],
       models: [...new Set(members.map((r) => r.model).filter((m) => m && m !== '—'))],
       budget: budgetSummary(ordered[0]),
     })

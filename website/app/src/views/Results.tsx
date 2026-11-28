@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, ApiError, q } from '../api/client'
 import { useCatalog } from '../api/hooks'
-import { GameThumb, LevelPips, SectionLabel, TierBadge, harnessColor, harnessLabel } from '../components/identity'
+import { GameThumb, LevelPips, SectionLabel, TierBadge, agentColor, agentLabel } from '../components/identity'
 import { RunList } from '../components/RunList'
 import { Button, Empty, ErrorBox, Loading, Notice, Tabs, Toggle, cx } from '../components/ui'
 import { relativeTime } from '../lib/format'
@@ -22,7 +22,7 @@ export interface MatrixCell {
 export interface ResultsMatrix {
   /** `key` is the row id (`game` or `game#L3` for a one-level task); older APIs send only game_id. */
   games: { game_id: string; key?: string; level?: number | null; title: string; tier: string | null; win_levels: number | null }[]
-  columns: { harness: string; model: string; label: string; runs: number }[]
+  columns: { agent: string; model: string; label: string; runs: number }[]
   cells: Record<string, MatrixCell>
   archive: boolean
   checked_at: number
@@ -30,13 +30,13 @@ export interface ResultsMatrix {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 
-/** Consecutive columns of the same harness, for the grouped header. */
-export function harnessGroups(columns: ResultsMatrix['columns']): { harness: string; span: number }[] {
-  const groups: { harness: string; span: number }[] = []
+/** Consecutive columns of the same agent, for the grouped header. */
+export function agentGroups(columns: ResultsMatrix['columns']): { agent: string; span: number }[] {
+  const groups: { agent: string; span: number }[] = []
   for (const column of columns) {
     const last = groups.at(-1)
-    if (last && last.harness === column.harness) last.span += 1
-    else groups.push({ harness: column.harness, span: 1 })
+    if (last && last.agent === column.agent) last.span += 1
+    else groups.push({ agent: column.agent, span: 1 })
   }
   return groups
 }
@@ -69,7 +69,7 @@ export function ResultsView() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.02em]">Results</h1>
-          <p className="mt-1 text-[13.5px] text-muted">Best levels solved per game and harness·model. Filled pips are solved levels.</p>
+          <p className="mt-1 text-[13.5px] text-muted">Best levels solved per game and agent·model. Filled pips are solved levels.</p>
         </div>
         <Link to="/launch"><Button variant="primary">New launch</Button></Link>
       </header>
@@ -83,7 +83,7 @@ export function ResultsView() {
               <div className="flex rounded-lg border border-line bg-panel p-0.5">
                 {['', ...distinct(catalog.views, (r) => r.variant)].map((id) => (
                   <button key={id} type="button" onClick={() => set('variant', id)} className={cx('rounded-md px-2.5 py-1 text-[12px]', variant === id ? 'bg-accent text-accent-fg' : 'text-muted hover:text-fg')}>
-                    {id || 'All frameworks'}
+                    {id || 'All harnesses'}
                   </button>
                 ))}
               </div>
@@ -98,7 +98,7 @@ export function ResultsView() {
           <Notice tone="warn">The workbench API has not loaded the results route yet (restart the API on port 8010). Meanwhile, see <Link to="/runs">all runs</Link>.</Notice>
         ) : matrix.error ? <ErrorBox error={matrix.error} retry={() => matrix.refetch()} /> : data && !data.games.length ? (
           <div className="rounded-xl border border-dashed border-line-strong">
-            <Empty title={archive ? 'No runs with results yet' : 'No results from the new harnesses yet'}>
+            <Empty title={archive ? 'No runs with results yet' : 'No results from the new agents yet'}>
               {archive ? <Link to="/launch">Launch a run.</Link> : <>Runs recorded before the harness revamp are in the archive. <button type="button" className="text-link hover:underline" onClick={() => set('archive', '1')}>Include archive</button>.</>}
             </Empty>
           </div>
@@ -173,7 +173,7 @@ function RunningNow({ catalog }: { catalog: ReturnType<typeof useCatalog> }) {
 }
 
 function Matrix({ data, runs }: { data: ResultsMatrix; runs: RunView[] }) {
-  const groups = harnessGroups(data.columns)
+  const groups = agentGroups(data.columns)
   const byId = useMemo(() => new Map(runs.map((r) => [r.id, r])), [runs])
   const [open, setOpen] = useState<string | null>(null)
   const navigate = useNavigate()
@@ -186,17 +186,17 @@ function Matrix({ data, runs }: { data: ResultsMatrix; runs: RunView[] }) {
               <span className="section-label">Game</span>
             </th>
             {groups.map((g, i) => (
-              <th key={i} colSpan={g.span} className="sticky top-0 z-20 border-b border-l border-line bg-panel px-3 pt-2.5 pb-1.5 text-left" style={{ boxShadow: `inset 0 2px 0 ${harnessColor(g.harness)}` }}>
+              <th key={i} colSpan={g.span} className="sticky top-0 z-20 border-b border-l border-line bg-panel px-3 pt-2.5 pb-1.5 text-left" style={{ boxShadow: `inset 0 2px 0 ${agentColor(g.agent)}` }}>
                 <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold">
-                  <span className="h-2 w-2 rounded-[2px]" style={{ background: harnessColor(g.harness) }} />
-                  {harnessLabel(g.harness)}
+                  <span className="h-2 w-2 rounded-[2px]" style={{ background: agentColor(g.agent) }} />
+                  {agentLabel(g.agent)}
                 </span>
               </th>
             ))}
           </tr>
           <tr>
             {data.columns.map((c, i) => (
-              <th key={`${c.harness}|${c.model}`} title={c.model} className={cx('sticky top-[37px] z-20 w-[124px] min-w-[124px] max-w-[124px] border-b border-line bg-panel px-3 pb-2 text-left align-bottom text-[11.5px] font-medium text-muted', (i === 0 || data.columns[i - 1].harness !== c.harness) && 'border-l')}>
+              <th key={`${c.agent}|${c.model}`} title={c.model} className={cx('sticky top-[37px] z-20 w-[124px] min-w-[124px] max-w-[124px] border-b border-line bg-panel px-3 pb-2 text-left align-bottom text-[11.5px] font-medium text-muted', (i === 0 || data.columns[i - 1].agent !== c.agent) && 'border-l')}>
                 <span className="line-clamp-2 break-words [overflow-wrap:anywhere]">{c.label}</span>
               </th>
             ))}
@@ -218,9 +218,9 @@ function Matrix({ data, runs }: { data: ResultsMatrix; runs: RunView[] }) {
                 </Link>
               </td>
               {data.columns.map((c, i) => {
-                const key = `${game.key ?? game.game_id}|${c.harness}|${c.model}`
+                const key = `${game.key ?? game.game_id}|${c.agent}|${c.model}`
                 const cell = data.cells[key]
-                const first = i === 0 || data.columns[i - 1].harness !== c.harness
+                const first = i === 0 || data.columns[i - 1].agent !== c.agent
                 return (
                   <td key={key} className={cx('relative border-b border-line px-3 py-2 group-hover:bg-hover', first && 'border-l', cell?.solved && 'bg-ok-soft/60')}>
                     {cell ? (

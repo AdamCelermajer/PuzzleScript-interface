@@ -25,7 +25,7 @@ from pathlib import Path
 
 from dotenv import dotenv_values
 
-from harnesses.opencode import NANOGPT_BASE_URL
+from agents.opencode import NANOGPT_BASE_URL
 
 MODEL = "qwen/qwen3.8-27b:thinking"
 OUT = Path("output/thursday/q1/probes.jsonl")

@@ -22,7 +22,7 @@ interface CallRow {
   replied: boolean
 }
 
-/** A message part in the one shape harnesses/recorder.py `view` gives every API dialect. */
+/** A message part in the one shape agents/recorder.py `view` gives every API dialect. */
 export type Part =
   | { kind: 'text'; text: string }
   | { kind: 'image'; file: string }
@@ -70,7 +70,7 @@ function rowLabel(r: CallRow): string {
   return `Call ${r.call} · turn ${r.turn} · ${r.messages} messages${sent !== null ? ` · ${sent.toLocaleString()} tokens in` : ''} · ${did}`
 }
 
-/** Every model call of the run, any harness: exactly what was sent, and what came back. */
+/** Every model call of the run, any agent: exactly what was sent, and what came back. */
 export function Calls({ runId, live }: { runId: string; live?: boolean }) {
   const folders = useQuery({
     queryKey: ['call-folders', runId],
@@ -122,7 +122,7 @@ function CallList({ runId, folder, live }: { runId: string; folder: string; live
           {rows.map((r) => <option key={r.call} value={r.call}>{rowLabel(r)}</option>)}
         </Select>
         <Button size="sm" onClick={() => setPicked(rows[position + 1].call)} disabled={position < 0 || position >= rows.length - 1}>Next call →</Button>
-        <span className="text-[11.5px] text-faint">{rows.length} calls · one call = one request the harness sent to the model API</span>
+        <span className="text-[11.5px] text-faint">{rows.length} calls · one call = one request the agent sent to the model API</span>
       </div>
       <CallView runId={runId} folder={folder} call={call} />
     </div>

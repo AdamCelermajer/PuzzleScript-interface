@@ -26,7 +26,7 @@ def test_openrouter_direct_player_plan_preserves_baseline_plus_budget_and_max(tm
                             efforts=['max'], conditions=['baseline-plus'], max_steps=500),
                     tmp_path/'output/workbench/test', tmp_path)
     command = row['command']
-    assert command[1:3] == ['-m', 'frameworks.baseline.run']
+    assert command[1:3] == ['-m', 'harnesses.agentic.run']
     assert command[command.index('--model')+1] == 'openrouter/qwen/qwen3.8-27b'
     assert command[command.index('--effort')+1] == 'max'
     assert '--notes' in command and '--condition' not in command
@@ -50,7 +50,7 @@ def test_harness_ladder_reaches_both_launchers_and_catalog(tmp_path, harness):
     assert avo['command'][avo['command'].index('--harness')+1] == harness
     direct, = plan_runs(request(kind='codex', agent_backend=harness, conditions=['baseline-plus']),
                         tmp_path/'output/workbench/b', tmp_path)
-    assert direct['command'][direct['command'].index('--harness')+1] == harness
+    assert direct['command'][direct['command'].index('--agent')+1] == harness
     assert agent_identity({'harness': harness, 'model': 'openrouter/a/b'})['agent_backend'] == harness
 
 

@@ -5,7 +5,7 @@ import math
 import re
 from pathlib import Path
 
-from frameworks.avo.research_score import rank
+from harnesses.avo.research_score import rank
 from workbench.catalog import ROOT, agent_identity, read_json, run_path
 
 EXCLUDED = {"__pycache__", "observations"}

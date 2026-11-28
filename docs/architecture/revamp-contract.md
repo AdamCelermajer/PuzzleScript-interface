@@ -3,6 +3,13 @@
 Shared interfaces for the parallel revamp. Every part of the revamp builds against
 this file; change it only together with every consumer.
 
+> **Renamed on 28 Nov 2026.** What this contract calls a *harness* (codex, claude-code, opencode, ...)
+> is now an **agent** (`agents/`, flag `--agent`, run-spec field `agent`, route `GET /agents`). What it
+> calls a *framework* (baseline, avo, harness2, ...) is now a **harness** (`harnesses/<id>/`, flag
+> `--harness`, field `harness`, route `GET /harnesses`); `baseline` is now `agentic` and `oc_planner`
+> is `planner`. New runs write `run-spec-v3`. Older specs, batch rows and saved commands are read through
+> `harnesses.registry.current_names` / `current_command`. The rest of this file keeps the old words.
+
 ## 1. Harnesses
 
 | harness id    | CLI / loop                 | providers            | model strings                                   | credentials in container |
@@ -10,7 +17,7 @@ this file; change it only together with every consumer.
 | `codex`       | `codex exec --json`        | openai               | bare OpenAI ids, e.g. `gpt-5.6-sol`             | `~/.codex/auth.json` copied into `$CODEX_HOME` |
 | `claude-code` | `claude -p --output-format stream-json --verbose` | anthropic | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-fable-5-1` | env `CLAUDE_CODE_OAUTH_TOKEN` (from `.env`) |
 | `opencode`    | `opencode run --format json` | openrouter, nanogpt | `openrouter/<vendor>/<model>`, `nanogpt/<model>` | env `OPENROUTER_API_KEY` / `NANOGPT_API_KEY` (from `.env`) |
-| `antigravity` | `agy -p --output-format stream-json` | google      | ids from `agy models`, e.g. `gemini-3.8-flash-high` | docker volume `puzzlescript-agy-home` mounted at the agent's `~/.gemini`, filled once by `python -m harnesses.launch login antigravity` |
+| `antigravity` | `agy -p --output-format stream-json` | google      | ids from `agy models`, e.g. `gemini-3.8-flash-high` | docker volume `puzzlescript-agy-home` mounted at the agent's `~/.gemini`, filled once by `python -m agents.launch login antigravity` |
 | `bare`        | in-process tool-calling chat loop (former H1) | openrouter, nanogpt | same as opencode | env API key, kept in the controller process |
 
 Every harness:
@@ -53,7 +60,7 @@ Only `schema`, `t`, `role`, `turn`, `type`, `harness` are required.
 
 ## 2. Frameworks and the run spec
 
-Frameworks (`frameworks/registry.py`; interface `Framework`/`Option` in `frameworks/base.py`):
+Frameworks (`harnesses/registry.py`; interface `Framework`/`Option` in `harnesses/base.py`):
 `baseline` (direct play; option `notes` adds a `notes/` directory in the workspace, shown as
 "Baseline+") and `avo` (AVO optimizer + player + solver evaluation). The former modes map as
 `baseline` → `baseline`, `baseline-plus` → `baseline` with `notes: true`, `campaign` → `avo`.
@@ -78,7 +85,7 @@ Every run output directory gets `run_spec.json`:
 `max_wall_seconds: 0` means unlimited. `options` holds every option of the framework with
 defaults filled in; `optimizer_model`/`optimizer_effort` are `null` for frameworks without an
 optimizer. The older `run-spec-v1` (`mode` + `budget` + `world_model_mode`) is still read for
-old runs. The container entry (`harnesses/entry.py`) calls
+old runs. The container entry (`agents/entry.py`) calls
 `framework.entry(spec, resume, /results, /parent)`.
 Existing per-mode files (`run_config.json`, `evolution_config.json`, ...) stay; `run_spec.json`
 is added next to them and is what the workbench reads first.
@@ -86,7 +93,7 @@ is added next to them and is what the workbench reads first.
 ## 3. Launch command (host side)
 
 ```
-uv run python -m harnesses.launch
+uv run python -m agents.launch
   --framework {baseline,avo} --harness {codex,claude-code,opencode,antigravity,bare}
   --model M --effort E [--optimizer-model M] [--optimizer-effort E]   # optimizer: avo only
   --game-id G --backend-url URL [--output-dir DIR]   # default output/<framework>/<run>
@@ -96,11 +103,11 @@ uv run python -m harnesses.launch
   [--provider SLUG]                           # OpenRouter upstream pin (opencode/bare only)
   [--resume]                                  # avo (restart="resume"): continue the campaign saved in DIR
   [--continue-from PARENT_DIR]                # baseline (restart="continue"): replay parent, new DIR
-uv run python -m harnesses.launch login antigravity   # interactive one-time login into the volume
-uv run python -m harnesses.launch check [--harness H] # credential + image readiness, JSON on stdout
+uv run python -m agents.launch login antigravity   # interactive one-time login into the volume
+uv run python -m agents.launch check [--harness H] # credential + image readiness, JSON on stdout
 ```
 
-`harnesses.launch` builds and runs exactly one Docker container (image
+`agents.launch` builds and runs exactly one Docker container (image
 `puzzlescript-agents:local`, all four CLIs + Python controller deps, non-root user `agent`).
 Container: controller code read-only at `/controller` (no games, no `.env`), results bind at
 `/results`, `--cap-drop ALL`, `no-new-privileges`, memory/cpu/pids limits, normal network.

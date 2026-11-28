@@ -146,7 +146,7 @@ def add_routes(router: APIRouter, root: Path) -> None:
         return {"id": run, "config": config, "run_spec": spec or None,
                 "normalized": normalized_spec(path, config, False), "result": read_json(path / "result.json"),
                 "error": read_json(path / "error.json"), "latest_transition": last_record(path / "transitions.jsonl"),
-                # Normalized harness events when present; otherwise the legacy session files above.
+                # Normalized agent events when present; otherwise the legacy session files above.
                 "agent_events": read_agent_events(events, events_limit) if events else None,
                 "prompts": session_prompts(events.parent) if events else None,
                 "files": [name for name in names + notes if (path / name).is_file()],
@@ -206,7 +206,7 @@ def add_routes(router: APIRouter, root: Path) -> None:
 
     @router.get("/record/notes_history")
     def notes_history(run: str = Query(...)):
-        """The notes/ folder after every harness turn, with the move each turn produced."""
+        """The notes/ folder after every agent turn, with the move each turn produced."""
         try:
             path = run_path(run, root)
         except ValueError as exc:
@@ -284,7 +284,7 @@ def add_routes(router: APIRouter, root: Path) -> None:
 
     @router.get("/record/agent_files")
     def agent_files(run: str = Query(...)):
-        """Every file the player created or changed in its folder (frameworks/baseline/agent_files.py), each
+        """Every file the player created or changed in its folder (harnesses/agentic/agent_files.py), each
         with its versions in order."""
         try:
             path = run_path(run, root)

@@ -206,7 +206,7 @@ class ExperimentTests(unittest.TestCase):
         request = ExperimentRequest(kind="codex", game_ids=["one"], models=["sol", "luna"], efforts=["low", "high"], conditions=["baseline", "baseline-plus"], repeats=2)
         rows = plan_runs(request, self.root / "output/workbench/job", self.root)
         self.assertEqual(len(rows), 16)
-        self.assertTrue(all("frameworks.baseline.run" in r["command"] for r in rows))
+        self.assertTrue(all("harnesses.agentic.run" in r["command"] for r in rows))
         with self.assertRaises(ValueError):
             ExperimentRequest(kind="codex", game_ids=["one"], repeats=2, continue_from="output/parent")
 
@@ -384,8 +384,8 @@ class ExperimentTests(unittest.TestCase):
         recovery_id = response.json()["id"]
         recovery = json.loads((self.root / recovery_id / "job.json").read_text())
         command = recovery["runs"][0]["command"]
-        # The batch alias resumes through harnesses.launch with the saved settings.
-        self.assertEqual(command[:5], ["uv", "run", "python", "-m", "harnesses.launch"])
+        # The batch alias resumes through agents.launch with the saved settings.
+        self.assertEqual(command[:5], ["uv", "run", "python", "-m", "agents.launch"])
         self.assertIn("--resume", command)
         self.assertEqual(command[command.index("--optimizer-effort") + 1], "high")
         self.assertEqual(command[command.index("--max-wall-seconds") + 1], "600")
@@ -451,7 +451,7 @@ class ExperimentTests(unittest.TestCase):
         self.assertEqual(recovery["recovery_of"], run_id)
         self.assertEqual(len(recovery["runs"]), 1)
         self.assertIn("--resume", recovery["runs"][0]["command"])
-        self.assertIn("harnesses.launch", recovery["runs"][0]["command"])
+        self.assertIn("agents.launch", recovery["runs"][0]["command"])
         self.assertEqual(recovery["config"]["parallel"], 1)
         self.assertEqual((target / "x_0001/STRATEGY.md").read_text(), "Saved hypothesis")
         self.assertFalse((target / "x_0001/research").exists())
@@ -530,7 +530,7 @@ class ExperimentTests(unittest.TestCase):
         self.assertNotIn("pid", data["runs"][1])
 
     def test_docker_launch_preserves_role_settings_and_cleans_temporary_credentials(self):
-        from harnesses import launch
+        from agents import launch
         auth_dir = self.root / "fake-codex"
         auth_dir.mkdir()
         (auth_dir / "auth.json").write_text(json.dumps({"tokens":{"dummy":"test-only"}}))
@@ -541,7 +541,7 @@ class ExperimentTests(unittest.TestCase):
             calls.append(command)
             return subprocess.CompletedProcess(command, 0)
 
-        args = ["--framework", "avo", "--harness", "codex", "--output-dir", str(output), "--game-id", "test-game",
+        args = ["--harness", "avo", "--agent", "codex", "--output-dir", str(output), "--game-id", "test-game",
                 "--backend-url", "http://host.docker.internal:8000", "--optimizer-model", "gpt-5.6-sol",
                 "--model", "gpt-5.6-luna", "--optimizer-effort", "low", "--effort", "high",
                 "--max-evaluations", "2", "--research-moves", "30"]

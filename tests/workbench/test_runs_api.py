@@ -1,4 +1,4 @@
-"""Unified harness run API (revamp contract §2-4), legacy normalization and ported Vite routes."""
+"""Unified run API (revamp contract §2-4), legacy normalization and ported Vite routes."""
 import json
 import shutil
 import sys
@@ -10,12 +10,12 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from workbench import harness_catalog
+from workbench import agent_catalog
 from workbench.catalog import snapshot
 from workbench.experiment_job import batch_deadline, overdue, run_job
 from workbench.experiments import create_router, write_json
 
-LAUNCH = ["uv", "run", "python", "-m", "harnesses.launch"]
+LAUNCH = ["uv", "run", "python", "-m", "agents.launch"]
 NO_DOCKER = ({}, None)
 
 
@@ -24,7 +24,7 @@ def no_docker_probe():
     # Liveness probes and readiness checks must not depend on the host's Docker.
     with patch("workbench.catalog.live_containers", return_value=NO_DOCKER), \
             patch("workbench.runs.live_containers", return_value=NO_DOCKER), \
-            patch("workbench.harness_catalog.docker_objects",
+            patch("workbench.agent_catalog.docker_objects",
                   return_value={"docker": True, "image": True, "agy_volume": False}):
         yield
 
@@ -46,25 +46,25 @@ def arg(command, flag):
     return command[command.index(flag) + 1]
 
 
-# ---------------------------------------------------------------- /harnesses
+# ---------------------------------------------------------------- /agents
 
-def test_harness_listing_reports_readiness_without_secret_values(tmp_path, monkeypatch):
+def test_agent_listing_reports_readiness_without_secret_values(tmp_path, monkeypatch):
     secret = "sk-ant-oat-never-returned-123"
     (tmp_path / ".env").write_text(f"CLAUDE_CODE_OAUTH_TOKEN={secret}\nOPENROUTER_API_KEY=\n", encoding="utf-8")
     for name in ("CLAUDE_CODE_OAUTH_TOKEN", "OPENROUTER_API_KEY", "NANOGPT_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))
-    monkeypatch.setitem(sys.modules, "harnesses.registry", None)  # import fails: package not ready
+    monkeypatch.setitem(sys.modules, "agents.registry", None)  # import fails: package not ready
     with client(tmp_path) as api:
-        response = api.get("/api/workbench/harnesses", params={"catalogs": "false"})
+        response = api.get("/api/workbench/agents", params={"catalogs": "false"})
     assert response.status_code == 200
     assert secret not in response.text
-    entries = {entry["id"]: entry for entry in response.json()}
+    entries = {entry["id"]: entry for entry in response.json()["agents"]}
     assert list(entries) == ["codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare"]
     for entry in entries.values():
         assert {"id", "label", "providers", "models", "efforts", "ready", "missing"} <= set(entry)
         assert entry["efforts"] == ["low", "medium", "high", "xhigh", "max"]
-        assert entry["ready"] is False and "harnesses package" in entry["missing"]
+        assert entry["ready"] is False and "agents package" in entry["missing"]
     assert [m["id"] for m in entries["claude-code"]["models"]] == [
         "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1"]
     assert "gemini-3.8-flash-high" in [m["id"] for m in entries["antigravity"]["models"]]
@@ -75,48 +75,48 @@ def test_harness_listing_reports_readiness_without_secret_values(tmp_path, monke
     assert entries["opencode"]["ready_providers"] == ["vast"]  # the self-hosted endpoint needs no key
 
 
-def test_harness_listing_is_ready_with_registry_credentials_and_docker(tmp_path, monkeypatch):
+def test_agent_listing_is_ready_with_registry_credentials_and_docker(tmp_path, monkeypatch):
     (tmp_path / ".env").write_text("CLAUDE_CODE_OAUTH_TOKEN=x\n", encoding="utf-8")
-    registry = types.ModuleType("harnesses.registry")
-    registry.HARNESSES = {"claude-code": {"id": "claude-code", "label": "Claude Code CLI"}}
-    monkeypatch.setitem(sys.modules, "harnesses.registry", registry)
-    with patch("workbench.harness_catalog.docker_objects", return_value={"docker": True, "image": True, "agy_volume": True}):
-        entries = {e["id"]: e for e in harness_catalog.harness_listing(tmp_path, include_public_catalogs=False)}
+    registry = types.ModuleType("agents.registry")
+    registry.AGENTS = {"claude-code": {"id": "claude-code", "label": "Claude Code CLI"}}
+    monkeypatch.setitem(sys.modules, "agents.registry", registry)
+    with patch("workbench.agent_catalog.docker_objects", return_value={"docker": True, "image": True, "agy_volume": True}):
+        entries = {e["id"]: e for e in agent_catalog.agent_listing(tmp_path, include_public_catalogs=False)}
     assert entries["claude-code"]["ready"] is True and entries["claude-code"]["label"] == "Claude Code CLI"
-    assert "harnesses package" not in entries["antigravity"]["missing"]
+    assert "agents package" not in entries["antigravity"]["missing"]
 
 
-def test_model_membership_follows_harness_provider():
-    assert harness_catalog.model_error("codex", "gpt-5.6-sol") is None
-    assert harness_catalog.model_error("claude-code", "claude-opus-5-5") is None
-    assert harness_catalog.model_error("antigravity", "claude-opus-5-5-high") is None
-    assert harness_catalog.model_error("opencode", "openrouter/qwen/qwen3.8-27b") is None
-    assert harness_catalog.model_error("bare", "nanogpt/qwen/qwen3.8-flash") is None
-    assert harness_catalog.model_error("codex", "openrouter/qwen/qwen3.8-27b")
-    assert harness_catalog.model_error("claude-code", "claude-opus-5-5-high")
-    assert harness_catalog.model_error("opencode", "gpt-5.6-sol")
-    assert harness_catalog.model_error("opencode", "openrouter/no-vendor")
-    assert harness_catalog.model_error("opencode", "vast/q3.8-27b-fp8") is None
-    assert harness_catalog.model_error("bare", "vast/q3.8-27b-fp8")
-    assert harness_catalog.model_error("opencode", "vast/")
+def test_model_membership_follows_agent_provider():
+    assert agent_catalog.model_error("codex", "gpt-5.6-sol") is None
+    assert agent_catalog.model_error("claude-code", "claude-opus-5-5") is None
+    assert agent_catalog.model_error("antigravity", "claude-opus-5-5-high") is None
+    assert agent_catalog.model_error("opencode", "openrouter/qwen/qwen3.8-27b") is None
+    assert agent_catalog.model_error("bare", "nanogpt/qwen/qwen3.8-flash") is None
+    assert agent_catalog.model_error("codex", "openrouter/qwen/qwen3.8-27b")
+    assert agent_catalog.model_error("claude-code", "claude-opus-5-5-high")
+    assert agent_catalog.model_error("opencode", "gpt-5.6-sol")
+    assert agent_catalog.model_error("opencode", "openrouter/no-vendor")
+    assert agent_catalog.model_error("opencode", "vast/q3.8-27b-fp8") is None
+    assert agent_catalog.model_error("bare", "vast/q3.8-27b-fp8")
+    assert agent_catalog.model_error("opencode", "vast/")
 
 
 # ---------------------------------------------------------------- preview / matrix
 
-MATRIX = {"frameworks": [{"id": "baseline"}, {"id": "baseline", "options": {"driver": "agent"}},
+MATRIX = {"harnesses": [{"id": "agentic"}, {"id": "agentic", "options": {"driver": "agent"}},
                          {"id": "avo", "options": {"world_model_mode": "final-only"}},
                          {"id": "avo", "options": {"world_model_mode": "between-hypotheses"}}],
-          "harnesses": ["codex", "claude-code"], "models": ["gpt-5.6-sol", "claude-sonnet-5-5"],
+          "agents": ["codex", "claude-code"], "models": ["gpt-5.6-sol", "claude-sonnet-5-5"],
           "efforts": ["low", "high"], "games": ["ps_modality-v1"]}
 
 
-def test_frameworks_endpoint_lists_the_registry(tmp_path):
+def test_harnesses_endpoint_lists_the_registry(tmp_path):
     with client(tmp_path) as api:
-        listing = {f["id"]: f for f in api.get("/api/workbench/frameworks").json()["frameworks"]}
-    assert set(listing) == {"baseline", "avo", "harness2", "lean", "lean_oc", "hybrid"}
-    assert {o["name"] for o in listing["baseline"]["options"]} == {"max_steps", "driver", "memento", "restore_context", "carry_moves", "turn_timeout",
+        listing = {f["id"]: f for f in api.get("/api/workbench/harnesses").json()["harnesses"]}
+    assert set(listing) == {"agentic", "avo", "harness2", "planner"}
+    assert {o["name"] for o in listing["agentic"]["options"]} == {"max_steps", "driver", "memento", "restore_context", "carry_moves", "turn_timeout",
                                                                    "temperature", "hide_budget", "start", "stop_after_levels", "start_level", "one_level"}
-    assert listing["avo"]["optimizer"] is True and listing["baseline"]["optimizer"] is False
+    assert listing["avo"]["optimizer"] is True and listing["agentic"]["optimizer"] is False
 
 
 def test_preview_builds_matrix_with_contract_commands_and_never_starts(tmp_path, monkeypatch):
@@ -126,16 +126,17 @@ def test_preview_builds_matrix_with_contract_commands_and_never_starts(tmp_path,
         popen.assert_not_called()
     assert response.status_code == 200, response.text
     data = response.json()
-    # Valid pairs: codex×gpt and claude-code×claude → 2 × 2 efforts × 4 framework choices.
+    # Valid pairs: codex×gpt and claude-code×claude → 2 × 2 efforts × 4 harness choices.
     assert data["count"] == len(data["runs"]) == 16
     assert any("Skipped codex × claude-sonnet-5-5" in w for w in data["warnings"])
     for run in data["runs"]:
         command = run["command"]
         assert command[:5] == LAUNCH
-        assert arg(command, "--framework") == run["framework"] and arg(command, "--harness") == run["harness"]
+        assert arg(command, "--harness") == run["harness"] and arg(command, "--agent") == run["agent"]
+        assert "framework" not in run
         assert arg(command, "--backend-url") == "http://host.docker.internal:8000"
         assert arg(command, "--max-wall-seconds") == "0"
-        if run["framework"] == "avo":
+        if run["harness"] == "avo":
             assert arg(command, "--optimizer-model") == run["model"]
             assert arg(command, "--world-model-mode") == run["options"]["world_model_mode"]
             assert "--max-steps" not in command and arg(command, "--max-evaluations") == "8"
@@ -143,15 +144,15 @@ def test_preview_builds_matrix_with_contract_commands_and_never_starts(tmp_path,
             assert arg(command, "--max-steps") == "200" and arg(command, "--driver") == run["options"]["driver"]
             assert "--max-evaluations" not in command and "--world-model-mode" not in command
         assert "--provider" not in command
-    # Matched rows share a match id across frameworks, so the two Baseline drivers and AVO compare in one launch.
-    matched = [r for r in data["runs"] if r["harness"] == "codex" and r["effort"] == "low"]
+    # Matched rows share a match id across harnesses, so the two Baseline drivers and AVO compare in one launch.
+    matched = [r for r in data["runs"] if r["agent"] == "codex" and r["effort"] == "low"]
     assert {r["variant"] for r in matched} == {"Baseline", "Baseline · agent", "AVO · research score"}
     assert len({r["match_id"] for r in matched}) == 1
 
 
 def test_options_optimizer_and_provider_pin_reach_commands(tmp_path):
-    body = {"frameworks": [{"id": "avo", "options": {"max_evaluations": 3, "research_moves": 50}}],
-            "harnesses": ["opencode"], "models": ["openrouter/qwen/qwen3.8-27b"],
+    body = {"harnesses": [{"id": "avo", "options": {"max_evaluations": 3, "research_moves": 50}}],
+            "agents": ["opencode"], "models": ["openrouter/qwen/qwen3.8-27b"],
             "optimizer_model": "openrouter/deepseek/deepseek-v4.1-flash", "optimizer_effort": "max",
             "efforts": ["high"], "games": ["ps_modality-v1"], "provider": "chutes",
             "backend_url": "http://10.0.0.5:8000/", "max_wall_seconds": 3600}
@@ -167,23 +168,23 @@ def test_options_optimizer_and_provider_pin_reach_commands(tmp_path):
 
 
 @pytest.mark.parametrize("change, status, message", [
-    ({"frameworks": [{"id": "baseline", "options": {"world_model_mode": "between-hypotheses"}}]}, 400, "no option"),
+    ({"harnesses": [{"id": "agentic", "options": {"world_model_mode": "between-hypotheses"}}]}, 400, "no option"),
     ({"optimizer_model": "gpt-5.6-sol"}, 400, "optimizer"),
-    ({"frameworks": [{"id": "baseline", "options": {"max_steps": 0}}]}, 400, "--max-steps"),
-    ({"frameworks": [{"id": "avo", "options": {"world_model_mode": "never"}}]}, 400, "--world-model-mode"),
+    ({"harnesses": [{"id": "agentic", "options": {"max_steps": 0}}]}, 400, "--max-steps"),
+    ({"harnesses": [{"id": "avo", "options": {"world_model_mode": "never"}}]}, 400, "--world-model-mode"),
     ({"provider": "chutes"}, 400, "opencode-lean and bare"),
-    ({"harnesses": ["bare"], "models": ["nanogpt/qwen/x"], "provider": "chutes"}, 400, "opencode harness only"),
-    ({"harnesses": ["codex"], "models": ["claude-opus-5-5"]}, 400, "anthropic"),
-    ({"harnesses": ["codex", "opencode"], "models": ["claude-opus-5-5"]}, 400, "No selected harness"),
+    ({"agents": ["bare"], "models": ["nanogpt/qwen/x"], "provider": "chutes"}, 400, "opencode agent only"),
+    ({"agents": ["codex"], "models": ["claude-opus-5-5"]}, 400, "anthropic"),
+    ({"agents": ["codex", "opencode"], "models": ["claude-opus-5-5"]}, 400, "No selected agent"),
     ({"games": [f"g{i}" for i in range(30)], "repeats": 5}, 400, "at most 120"),
-    ({"frameworks": [{"id": "nope"}]}, 422, None),
+    ({"harnesses": [{"id": "nope"}]}, 422, None),
     ({"kind": "avo"}, 422, None),
     ({"max_wall_seconds": -1}, 422, None),
     ({"efforts": ["minimal"]}, 422, None),
-    ({"harnesses": ["tools"]}, 422, None),
+    ({"agents": ["tools"]}, 422, None),
 ])
 def test_request_validation(tmp_path, change, status, message):
-    body = {"frameworks": [{"id": "baseline"}], "harnesses": ["codex"], "models": ["gpt-5.6-sol"],
+    body = {"harnesses": [{"id": "agentic"}], "agents": ["codex"], "models": ["gpt-5.6-sol"],
             "games": ["ps_modality-v1"], **change}
     with client(tmp_path) as api, patch("workbench.experiments.subprocess.Popen") as popen:
         for endpoint in ("/runs/preview", "/runs"):
@@ -195,7 +196,7 @@ def test_request_validation(tmp_path, change, status, message):
 
 
 def test_enqueue_is_routed_to_its_dedicated_backend_in_a_mixed_matrix(tmp_path):
-    body = {"frameworks": [{"id": "baseline"}], "harnesses": ["codex"], "models": ["gpt-5.6-sol"],
+    body = {"harnesses": [{"id": "agentic"}], "agents": ["codex"], "models": ["gpt-5.6-sol"],
             "games": ["ps_enqueue-v1", "ps_modality-v1"]}
     with client(tmp_path) as api:
         data = api.post("/api/workbench/runs/preview", json=body).json()
@@ -206,7 +207,7 @@ def test_enqueue_is_routed_to_its_dedicated_backend_in_a_mixed_matrix(tmp_path):
 
 def test_backend_url_default_comes_from_one_setting(tmp_path, monkeypatch):
     monkeypatch.setenv("WORKBENCH_BACKEND_URL", "http://arc.local:9000")
-    body = {"frameworks": [{"id": "baseline"}], "harnesses": ["codex"], "models": ["gpt-5.6-sol"], "games": ["g"]}
+    body = {"harnesses": [{"id": "agentic"}], "agents": ["codex"], "models": ["gpt-5.6-sol"], "games": ["g"]}
     with client(tmp_path) as api:
         run = api.post("/api/workbench/runs/preview", json=body).json()["runs"][0]
     assert arg(run["command"], "--backend-url") == "http://arc.local:9000"
@@ -226,11 +227,12 @@ def test_launch_writes_matrix_manifest_and_detaches_one_worker(tmp_path):
     manifest = json.loads((tmp_path / job_id / "job.json").read_text())
     assert manifest["config"]["kind"] == "matrix" and manifest["config"]["parallel"] == 3
     assert len(manifest["runs"]) == 16
-    campaign = next(r for r in manifest["runs"] if r["framework"] == "avo")
+    campaign = next(r for r in manifest["runs"] if r["harness"] == "avo")
+    assert "framework" not in campaign and campaign["agent"] in {"codex", "claude-code"}
     assert campaign["id"].endswith("/campaign") and campaign["launcher"] == "harnesses"
     # The catalog shows queued rows with normalized identity before artifacts exist.
     rows = {r["id"]: r for r in snapshot(tmp_path, {})["runs"]}
-    assert rows[campaign["id"]]["framework"] == "avo" and rows[campaign["id"]]["harness"] == campaign["harness"]
+    assert rows[campaign["id"]]["harness"] == "avo" and rows[campaign["id"]]["agent"] == campaign["agent"]
     assert rows[campaign["id"]]["variant"] == "AVO · research score"
 
 
@@ -261,14 +263,14 @@ def test_overdue_child_is_backstopped_only_with_a_finite_wall():
     assert overdue({**row, "launcher": None}, 10**9) is False
 
 
-def test_worker_rejects_unknown_harness_rows(tmp_path):
+def test_worker_rejects_unknown_agent_rows(tmp_path):
     write_json(tmp_path / "job.json", {"config": {"parallel": 1, "budget": {}}, "runs": [
         {"launcher": "harnesses", "harness": "raw", "kind": "codex", "output": str(tmp_path / "r"),
          "command": ["x"], "status": "queued"}]})
     with patch("workbench.experiment_job.subprocess.Popen") as start:
         run_job(tmp_path)
         start.assert_not_called()
-    assert "unknown harness" in json.loads((tmp_path / "job.json").read_text())["error"]
+    assert "unknown agent" in json.loads((tmp_path / "job.json").read_text())["error"]
 
 
 # ---------------------------------------------------------------- resume
@@ -277,7 +279,7 @@ def spec(**values):
     return {"schema": "run-spec-v1", "created_at": "2026-10-15T09:00:00Z", **values}
 
 
-def test_resume_baseline_continues_parent_into_new_directory_once(tmp_path):
+def test_resume_agentic_continues_parent_into_new_directory_once(tmp_path):
     run = "output/workbench/job-a/run-0001"
     put(tmp_path, run + "/run_spec.json", spec(mode="baseline-plus", harness="claude-code", model="claude-sonnet-5-5",
                                               effort="high", game_id="ps_modality-v1",
@@ -291,7 +293,7 @@ def test_resume_baseline_continues_parent_into_new_directory_once(tmp_path):
     popen.assert_called_once()
     job = json.loads((tmp_path / response.json()["job_id"] / "job.json").read_text())
     command = job["runs"][0]["command"]
-    assert command[:5] == LAUNCH and arg(command, "--framework") == "baseline"
+    assert command[:5] == LAUNCH and arg(command, "--harness") == "agentic" and arg(command, "--agent") == "claude-code"
     assert arg(command, "--continue-from") == str(tmp_path / run)
     assert arg(command, "--output-dir") != str(tmp_path / run) and arg(command, "--max-steps") == "300"
     assert job["recovery_of"] == run
@@ -317,7 +319,7 @@ def test_resume_campaign_copies_lineage_and_passes_resume(tmp_path):
     assert json.loads((tmp_path / "output/workbench/job-b/run-0001/recovery.json").read_text())["resumed_as"] == response.json()["run_id"]
 
 
-def test_resume_rejects_legacy_harnesses_solved_and_active_runs(tmp_path):
+def test_resume_rejects_legacy_agents_solved_and_active_runs(tmp_path):
     put(tmp_path, "output/raw/run_config.json", {"condition": "baseline", "harness": "raw", "model": "openrouter/a/b",
                                                  "game_id": "g", "reasoning_effort": "low"})
     put(tmp_path, "output/solved/run_config.json", {"condition": "baseline", "model": "gpt-5.6-sol", "game_id": "g"})
@@ -358,23 +360,23 @@ def test_catalog_normalizes_legacy_and_run_spec_runs(tmp_path):
                                                          "options": {"world_model_mode": "between-hypotheses"}})
     put(tmp_path, "output/new/run-0004/campaign/evolution_config.json", {"profile_settings": {"game_id": "g4"}})
     rows = {r["id"]: r for r in snapshot(tmp_path, {})["runs"]}
-    assert (rows["output/tools"]["variant"], rows["output/tools"]["harness"], rows["output/tools"]["effort"]) == ("Baseline", "bare", "max")
-    assert rows["output/raw"]["harness"] == "bare-raw (legacy)" and rows["output/raw"]["resumable"] is False
-    assert (rows["output/codex"]["framework"], rows["output/codex"]["variant"], rows["output/codex"]["harness"]) == \
-        ("baseline", "Baseline · no notes (old)", "codex")
+    assert (rows["output/tools"]["variant"], rows["output/tools"]["agent"], rows["output/tools"]["effort"]) == ("Baseline", "bare", "max")
+    assert rows["output/raw"]["agent"] == "bare-raw (legacy)" and rows["output/raw"]["resumable"] is False
+    assert (rows["output/codex"]["harness"], rows["output/codex"]["variant"], rows["output/codex"]["agent"]) == \
+        ("agentic", "Baseline · no notes (old)", "codex")
     old = rows["output/old/campaign"]
-    assert (old["framework"], old["harness"], old["spec_source"]) == ("avo", "opencode (legacy)", "legacy")
+    assert (old["harness"], old["agent"], old["spec_source"]) == ("avo", "opencode (legacy)", "legacy")
     new = rows["output/new/run-0001"]  # discovered from run_spec.json alone
-    assert (new["framework"], new["harness"], new["model"], new["game_id"], new["budget"]) == \
-        ("baseline", "antigravity", "gemini-3.8-flash-high", "g2", 9)
+    assert (new["harness"], new["agent"], new["model"], new["game_id"], new["budget"]) == \
+        ("agentic", "antigravity", "gemini-3.8-flash-high", "g2", 9)
     assert new["spec_source"] == "run_spec" and new["agent_backend"] == "antigravity"
     campaign = rows["output/new/run-0002/campaign"]
-    assert (campaign["framework"], campaign["harness"], campaign["effort"]) == ("avo", "claude-code", "max")
+    assert (campaign["harness"], campaign["agent"], campaign["effort"]) == ("avo", "claude-code", "max")
     assert "output/new/run-0002" not in rows
-    v2 = rows["output/new/run-0003"]  # run-spec-v2 names the framework and its options
-    assert (v2["framework"], v2["variant"], v2["options"], v2["max_wall_seconds"]) == \
-        ("baseline", "Baseline", {"max_steps": 7, "notes": True}, 60)
-    assert (rows["output/new/run-0004/campaign"]["framework"], rows["output/new/run-0004/campaign"]["world_model_mode"]) == \
+    v2 = rows["output/new/run-0003"]  # run-spec-v2 names the harness (as "framework", id "baseline") and its options
+    assert (v2["harness"], v2["agent"], v2["variant"], v2["options"], v2["max_wall_seconds"]) == \
+        ("agentic", "opencode", "Baseline", {"max_steps": 7, "notes": True}, 60)
+    assert (rows["output/new/run-0004/campaign"]["harness"], rows["output/new/run-0004/campaign"]["world_model_mode"]) == \
         ("avo", "between-hypotheses")
     assert "output/new/run-0004" not in rows
 
@@ -392,7 +394,7 @@ def test_record_exposes_agent_events_when_present_and_legacy_otherwise(tmp_path)
         record = api.get("/api/workbench/record", params={"run": "output/new", "events_limit": 1}).json()
         file = api.get("/api/workbench/record/file", params={"run": "output/new", "file": "agent_events.jsonl"})
         note = api.get("/api/workbench/record/file", params={"run": "output/new", "file": "workspace/notes/plan.md"})
-    assert legacy["agent_events"] is None and legacy["normalized"]["framework"] == "baseline"
+    assert legacy["agent_events"] is None and legacy["normalized"]["harness"] == "agentic"
     assert record["run_spec"]["harness"] == "codex" and record["normalized"]["spec_source"] == "run_spec"
     assert record["agent_events"]["total"] == 2 and record["agent_events"]["invalid_lines"] == 1
     assert record["agent_events"]["truncated"] is True and record["agent_events"]["events"][0]["type"] == "turn_end"

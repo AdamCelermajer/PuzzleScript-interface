@@ -5,7 +5,7 @@ import type { CatalogJob } from '../api/types'
 import { relativeTime, shortTime } from '../lib/format'
 import { levelText, modelParts, runHref, unitLabel, type Launch, type RunView } from '../lib/runs'
 import { processStatus } from '../lib/status'
-import { GameThumb, HarnessChip, LevelPips, RunId, StatusDot } from './identity'
+import { GameThumb, AgentChip, LevelPips, RunId, StatusDot } from './identity'
 import { Button, cx } from './ui'
 
 export type JobVerb = 'stop' | 'pause' | 'dismiss' | 'resume'
@@ -44,7 +44,7 @@ export function RunList({ launches, selectable, selected, onSelect, onResume, on
           <span />
           <span>Game</span>
           <span>Levels</span>
-          <span>Harness</span>
+          <span>Agent</span>
           <span>Model</span>
           <span>Progress</span>
           <span>Status</span>
@@ -105,7 +105,7 @@ function RunRow({ run, job, indent, selectable, selected, onSelect, onResume, on
         </span>
       </Link>
       <LevelPips levels={run.outcome.score} total={run.outcome.total} solved={run.outcome.tone === 'solved'} size="sm" />
-      <HarnessChip harness={run.harness} legacy={run.legacy} className="justify-self-start" />
+      <AgentChip agent={run.agent} legacy={run.legacy} className="justify-self-start" />
       <span className="min-w-0" title={run.model}>
         <span className="block truncate text-[13px]">{name}</span>
         <span className="block truncate text-[11px] text-faint">{[provider, run.effort].filter((x) => x && x !== '—').join(' · ')}</span>
@@ -160,8 +160,8 @@ function GroupRow({ launch, defaultOpen, selectable, selected, onSelect, onResum
           <span className="font-semibold">{solved}</span><span className="text-faint">/{launch.runs.length} solved</span>
         </span>
         <span className="flex min-w-0 items-center gap-1">
-          <HarnessChip harness={launch.harnesses[0]} legacy={launch.runs.every((r) => r.legacy)} />
-          {launch.harnesses.length > 1 && <span className="text-[11px] text-faint" title={launch.harnesses.join(', ')}>+{launch.harnesses.length - 1}</span>}
+          <AgentChip agent={launch.agents[0]} legacy={launch.runs.every((r) => r.legacy)} />
+          {launch.agents.length > 1 && <span className="text-[11px] text-faint" title={launch.agents.join(', ')}>+{launch.agents.length - 1}</span>}
         </span>
         <span className="min-w-0 truncate text-[12.5px] text-muted" title={launch.models.join(', ')}>{models.slice(0, 2).join(', ')}{models.length > 2 ? ` +${models.length - 2}` : ''}</span>
         <span className="truncate text-[11.5px] text-faint" title={launch.budget}>{launch.budget || '–'}</span>

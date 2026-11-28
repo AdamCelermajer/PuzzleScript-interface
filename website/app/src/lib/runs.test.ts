@@ -3,12 +3,12 @@ import type { CatalogJob, CatalogRun } from '../api/types'
 import { EMPTY_FILTERS, batchTime, campaignScore, matchesFilters, normalizeRun, optionsText, runHref, runIdentity, runningNow } from './runs'
 
 describe('runIdentity', () => {
-  it('prefers the catalog framework and variant', () => {
-    expect(runIdentity({ framework: 'baseline', variant: 'Baseline · agent', kind: 'avo', condition: null })).toEqual({ framework: 'baseline', variant: 'Baseline · agent' })
-    expect(runIdentity({ framework: 'avo', variant: 'AVO · research score', kind: 'avo', condition: null }).variant).toBe('AVO · research score')
+  it('prefers the catalog harness and variant', () => {
+    expect(runIdentity({ harness: 'agentic', variant: 'Baseline · agent', kind: 'avo', condition: null })).toEqual({ harness: 'agentic', variant: 'Baseline · agent' })
+    expect(runIdentity({ harness: 'avo', variant: 'AVO · research score', kind: 'avo', condition: null }).variant).toBe('AVO · research score')
   })
   it('falls back to kind and the legacy condition', () => {
-    expect(runIdentity({ framework: null, kind: 'avo', condition: null })).toEqual({ framework: 'avo', variant: 'AVO · solver score' })
+    expect(runIdentity({ harness: null, kind: 'avo', condition: null })).toEqual({ harness: 'avo', variant: 'AVO · solver score' })
     expect(runIdentity({ kind: 'codex', condition: 'baseline-plus-plus' }).variant).toBe('Baseline')
     expect(runIdentity({ kind: 'codex', condition: 'baseline' }).variant).toBe('Baseline · no notes (old)')
   })
@@ -34,7 +34,7 @@ describe('normalizeRun', () => {
 
   it('normalizes a legacy row (no run_spec.json)', () => {
     const view = normalizeRun(legacy)
-    expect(view).toMatchObject({ framework: 'baseline', variant: 'Baseline', harness: 'codex', legacy: true, game: 'ps_modality-v1' })
+    expect(view).toMatchObject({ harness: 'agentic', variant: 'Baseline', agent: 'codex', legacy: true, game: 'ps_modality-v1' })
     expect(view.progress).toEqual({ used: 386, budget: 1000, unit: 'actions' })
     expect(view.process.tone).toBe('stopped')
   })
@@ -46,9 +46,9 @@ describe('normalizeRun', () => {
   })
 
   it('uses run_spec identity and campaign progress for new runs', () => {
-    const view = normalizeRun({ id: 'a/campaign', kind: 'avo', status: 'running', status_source: 'Batch worker heartbeat', framework: 'avo',
-      variant: 'AVO', harness: 'opencode', spec_source: 'run_spec', model: 'openrouter/qwen/qwen3.8-27b', evaluated: 2, options: { max_evaluations: 8 } })
-    expect(view).toMatchObject({ framework: 'avo', variant: 'AVO', harness: 'opencode', legacy: false })
+    const view = normalizeRun({ id: 'a/campaign', kind: 'avo', status: 'running', status_source: 'Batch worker heartbeat', harness: 'avo',
+      variant: 'AVO', agent: 'opencode', spec_source: 'run_spec', model: 'openrouter/qwen/qwen3.8-27b', evaluated: 2, options: { max_evaluations: 8 } })
+    expect(view).toMatchObject({ harness: 'avo', variant: 'AVO', agent: 'opencode', legacy: false })
     expect(view.progress).toEqual({ used: 2, budget: 8, unit: 'evaluations' })
     expect(view.process.live).toBe(true)
   })

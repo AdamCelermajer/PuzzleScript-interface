@@ -9,7 +9,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from harnesses.codex import codex_oauth_status
+from agents.codex import codex_oauth_status
 from workbench.paper_investigation import CodexPaperAssistant, PaperAssistant
 from workbench.paper_library import PaperLibrary
 from workbench.experiments import create_router as create_experiments_router

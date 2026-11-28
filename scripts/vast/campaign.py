@@ -44,7 +44,7 @@ GAMES = ("ps_modality-v1", "ps_icecrates-v1", "ps_knightoban-v1")
 MAX_STEPS = 800
 TURN_TIMEOUT = 7200  # a slow server must not end a run, as 1800 s did on 4 Nov
 LABEL = "vast-4x5090-800-xhigh"
-LOCAL_PORT = 18100  # the harness's default for vast/ models
+LOCAL_PORT = 18100  # the opencode agent's default for vast/ models
 REMOTE_PORT = 18000
 MIN_RELIABILITY = 0.97
 ENDED = {"completed", "failed", "cancelled", "paused"}
@@ -56,9 +56,9 @@ DETACHED = 0x00000008 | 0x00000200 | 0x01000000  # DETACHED_PROCESS, NEW_PROCESS
 
 def batch_request(steps: int = MAX_STEPS, games: tuple[str, ...] = GAMES, label: str = LABEL) -> dict:
     """One workbench batch (POST /api/workbench/runs): every game with both drivers, all at once."""
-    return {"frameworks": [{"id": "baseline", "options": {"max_steps": steps, "driver": "agent"}},
-                           {"id": "baseline", "options": {"max_steps": steps, "driver": "controller", "turn_timeout": TURN_TIMEOUT}}],
-            "harnesses": ["opencode"], "models": [MODEL], "efforts": [EFFORT], "games": list(games), "repeats": 1,
+    return {"harnesses": [{"id": "agentic", "options": {"max_steps": steps, "driver": "agent"}},
+                           {"id": "agentic", "options": {"max_steps": steps, "driver": "controller", "turn_timeout": TURN_TIMEOUT}}],
+            "agents": ["opencode"], "models": [MODEL], "efforts": [EFFORT], "games": list(games), "repeats": 1,
             "parallel": len(games) * 2, "max_wall_seconds": 0, "label": label}
 
 

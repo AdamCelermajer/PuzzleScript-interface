@@ -17,6 +17,8 @@ import time
 import urllib.request
 from pathlib import Path
 
+from harnesses.registry import current_names
+
 METRICS = "http://127.0.0.1:18100/metrics"
 STATE = Path("output/thursday/monitor-state.json")
 
@@ -64,7 +66,7 @@ def run_status(run: Path) -> dict:
     errors = sum(1 for path in run.rglob("agent_events.jsonl") for line in _lines(path) if '"type": "error"' in line)
     result = run / "result.json"
     ended = json.loads(result.read_text(encoding="utf-8")).get("reason") if result.is_file() else ""
-    return {"run": f"{spec.get('framework', '?')}/{spec.get('game_id', '?')}", "actions": actions, "levels": levels,
+    return {"run": f"{current_names(spec).get('harness') or '?'}/{spec.get('game_id', '?')}", "actions": actions, "levels": levels,
             "steps": steps, "written_k": round(written / 1000), "idle_s": round(time.time() - last) if last else None,
             "errors": errors, "compactions": compactions,
             "wm_copies": len(list(run.rglob("world_model_snapshots/*.md"))), "ended": ended or "running"}

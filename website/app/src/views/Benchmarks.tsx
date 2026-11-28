@@ -5,7 +5,7 @@ import { api } from '../api/client'
 import { useBenchmarks } from '../api/hooks'
 import type { BenchmarkDetail, BenchmarkGame, BenchmarkList, PlayFrame } from '../api/types'
 import { GridCanvas, PixelImage, toGrid } from '../components/Frame'
-import { GameThumb, TierBadge, harnessColor } from '../components/identity'
+import { GameThumb, TierBadge, agentColor } from '../components/identity'
 import { Button, Empty, ErrorBox, Field, Input, Loading, Notice, PageHeader, Pill, Pre, Select, Tabs, Tag, cx } from '../components/ui'
 import { dateTime, gameName } from '../lib/format'
 import { runHref } from '../lib/runs'
@@ -40,7 +40,7 @@ export function BenchmarksView() {
 
   const data = list.data
   const games = useMemo(() => (data?.games ?? []).filter((g) => benchmarkMatches(g, filters)), [data, params]) // eslint-disable-line react-hooks/exhaustive-deps
-  const harnesses = useMemo(() => [...new Set((data?.games ?? []).flatMap((g) => Object.keys(g.measured.by_harness)))].sort(), [data])
+  const agents = useMemo(() => [...new Set((data?.games ?? []).flatMap((g) => Object.keys(g.measured.by_agent)))].sort(), [data])
   const collections = useMemo(() => [...new Set((data?.games ?? []).flatMap((g) => g.collections))].sort(), [data])
   const drafts = (data?.games ?? []).filter((g) => g.tags_status === 'draft').length
   const view = params.get('view') === 'list' ? 'list' : 'grid'
@@ -99,7 +99,7 @@ export function BenchmarksView() {
                 <thead>
                   <tr>
                     <th>Game</th><th>Tier</th><th>Levels</th><th>Tags</th><th>BFS depth</th>
-                    {!gameId && harnesses.map((h) => <th key={h} title="Solved runs / runs with artifacts"><span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-[2px]" style={{ background: harnessColor(h) }} />{h}</span></th>)}
+                    {!gameId && agents.map((h) => <th key={h} title="Solved runs / runs with artifacts"><span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-[2px]" style={{ background: agentColor(h) }} />{h}</span></th>)}
                     {gameId && <th>Solved</th>}
                   </tr>
                 </thead>
@@ -124,8 +124,8 @@ export function BenchmarksView() {
                         </div>
                       </td>
                       <td className="text-muted">{g.bfs ? (g.bfs.solved ? g.bfs.depth ?? 'solved' : 'unsolved') : '—'}</td>
-                      {!gameId && harnesses.map((h) => {
-                        const m = g.measured.by_harness[h]
+                      {!gameId && agents.map((h) => {
+                        const m = g.measured.by_agent[h]
                         return <td key={h} className="text-[12px] whitespace-nowrap tabular-nums">{m ? <span className={m.solved_runs ? 'text-ok' : 'text-muted'}>{m.solved_runs}/{m.runs}</span> : <span className="text-faint">—</span>}</td>
                       })}
                       {gameId && <td className="whitespace-nowrap text-[12px] tabular-nums text-muted" title={solveRateText(g)}>{g.measured.runs ? <span className={g.measured.solved_runs ? 'text-ok' : ''}>{g.measured.solved_runs}/{g.measured.runs}</span> : '—'}</td>}
@@ -172,11 +172,11 @@ function GameCard({ game, active, definitions, onOpen }: { game: BenchmarkGame; 
           {tags.length > 3 && <span className="text-[11px] text-faint">+{tags.length - 3}</span>}
           {game.tags_status === 'draft' && <span className="ml-auto text-[10.5px] text-warn" title="Tags drafted by a model; not yet reviewed">draft</span>}
         </div>
-        {Object.keys(m.by_harness).length > 0 && (
+        {Object.keys(m.by_agent).length > 0 && (
           <div className="flex flex-wrap gap-x-3 gap-y-1 border-t border-line pt-2">
-            {Object.entries(m.by_harness).map(([h, v]) => (
+            {Object.entries(m.by_agent).map(([h, v]) => (
               <span key={h} className="inline-flex items-center gap-1 text-[11px] text-muted tabular-nums" title={`${h}: ${v.solved_runs} of ${v.runs} runs solved`}>
-                <span className="h-1.5 w-1.5 rounded-[2px]" style={{ background: harnessColor(h) }} />{v.solved_runs}/{v.runs}
+                <span className="h-1.5 w-1.5 rounded-[2px]" style={{ background: agentColor(h) }} />{v.solved_runs}/{v.runs}
               </span>
             ))}
           </div>
@@ -459,12 +459,12 @@ function GameRuns({ game }: { game: BenchmarkDetail }) {
   return (
     <div className="max-h-[60vh] overflow-auto">
       <table className="data-table">
-        <thead><tr><th>Run</th><th>Harness</th><th>Model</th><th>Result</th><th>Activity</th></tr></thead>
+        <thead><tr><th>Run</th><th>Agent</th><th>Model</th><th>Result</th><th>Activity</th></tr></thead>
         <tbody>
           {runs.map((r) => (
             <tr key={r.id}>
               <td className="font-mono text-[11.5px]"><Link to={runHref(r.id!)}>{r.id!.split('/').slice(-2).join('/')}</Link><div className="text-[11px] text-faint">{r.kind === 'avo' ? 'campaign' : r.condition}</div></td>
-              <td>{r.harness ?? r.agent_backend}</td>
+              <td>{r.agent ?? r.agent_backend}</td>
               <td className="max-w-40 truncate">{r.model}</td>
               <td>{r.solved ? <Pill tone="solved">solved</Pill> : <span className="font-mono text-[12px] text-muted">{r.kind === 'avo' ? r.best_fitness ?? '—' : r.levels ?? '—'}</span>}</td>
               <td className="text-[11.5px] whitespace-nowrap text-muted">{dateTime(r.modified)}</td>

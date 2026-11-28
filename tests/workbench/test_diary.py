@@ -99,7 +99,7 @@ class DiaryApiTests(unittest.TestCase):
                          ("date", "2026-10-14", "Baseline", "ps_modality-v1"))
         self.assertIn("1/4 levels", dated["outcome"])
         explicit = runs["output/workbench/explicit-run"]
-        self.assertEqual((explicit["linked"], explicit["harness"], explicit["date"]),
+        self.assertEqual((explicit["linked"], explicit["agent"], explicit["date"]),
                          ("explicit", "claude-code", "2026-10-10"))
 
     def test_explicit_run_wildcard_and_missing_run(self):

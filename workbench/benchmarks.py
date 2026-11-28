@@ -95,11 +95,11 @@ def measured_by_game(runs: list[dict]) -> dict[str, dict]:
         game_id = run.get("game_id")
         if not game_id or "has_result" not in run:
             continue
-        harness = run.get("harness") or run.get("agent_backend") or "unknown"
+        agent = run.get("agent") or run.get("agent_backend") or "unknown"
         levels = run.get("best_fitness") if run.get("kind") == "avo" else run.get("levels")
         levels = int(levels) if isinstance(levels, (int, float)) and not isinstance(levels, bool) else None
-        game = result.setdefault(game_id, {"runs": 0, "solved_runs": 0, "best_levels": None, "by_harness": {}})
-        for bucket in (game, game["by_harness"].setdefault(harness, {"runs": 0, "solved_runs": 0, "best_levels": None})):
+        game = result.setdefault(game_id, {"runs": 0, "solved_runs": 0, "best_levels": None, "by_agent": {}})
+        for bucket in (game, game["by_agent"].setdefault(agent, {"runs": 0, "solved_runs": 0, "best_levels": None})):
             bucket["runs"] += 1
             bucket["solved_runs"] += run.get("solved") is True
             if levels is not None and (bucket["best_levels"] is None or levels > bucket["best_levels"]):
@@ -108,7 +108,7 @@ def measured_by_game(runs: list[dict]) -> dict[str, dict]:
 
 
 def _empty_measured() -> dict:
-    return {"runs": 0, "solved_runs": 0, "best_levels": None, "by_harness": {}}
+    return {"runs": 0, "solved_runs": 0, "best_levels": None, "by_agent": {}}
 
 
 def create_router(root: Path = ROOT, backend_url: str | None = None,
@@ -342,7 +342,7 @@ def create_router(root: Path = ROOT, backend_url: str | None = None,
         except OSError:
             readme = None
         reference = read_json(root / "benchmark/games" / game_id / "game.json")
-        runs = [{k: run.get(k) for k in ("id", "kind", "agent_backend", "harness", "model", "condition", "status",
+        runs = [{k: run.get(k) for k in ("id", "kind", "agent_backend", "agent", "model", "condition", "status",
                                         "solved", "levels", "best_fitness", "recorded_win_levels", "modified", "href")}
                 for run in measured_cache.get("runs", []) if run.get("game_id") == game_id and "has_result" in run]
         return {**public(game_id, entry, by_game), "measured_at": checked_at, "warnings": warnings,

@@ -5,7 +5,7 @@ Design: `revamp-contract.md`. Branch `workbench-revamp`.
 ## Done
 - Harnesses (`harnesses/`): codex, claude-code, opencode, bare verified in Docker
   (smoke + one baseline-plus run + one tiny campaign). One image `puzzlescript-agents:local`
-  (`docker build -t puzzlescript-agents:local harnesses/docker`). Plain container, no
+  (`docker build -t puzzlescript-agents:local agents/docker`). Plain container, no
   firewall: containers can reach host services, accepted for simplicity.
 - Workbench API: `/harnesses`, `/runs` (matrix), `/runs/resume`, normalized catalog,
   Vite dev routes ported to FastAPI, benchmarks/diary/runs routers registered.

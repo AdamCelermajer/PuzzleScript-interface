@@ -30,15 +30,15 @@ interface Transcript {
 interface RecordedRun {
   id: string
   mode: string
-  harness: string | null
+  agent: string | null
   model: string | null
   modified: number | null
   sessions: { folder: string; role: string | null; calls: number }[]
 }
 
-const HARNESS: Record<string, string> = { opencode: 'OpenCode', 'opencode-lean': 'OpenCode lean', codex: 'Codex', 'claude-code': 'Claude Code', bare: 'bare', antigravity: 'Antigravity' }
-const harnessName = (id: string | null) => (id ? HARNESS[id] ?? id : 'harness')
-const HARNESS_ORDER = ['opencode', 'opencode-lean', 'codex', 'claude-code', 'bare', 'antigravity']
+const AGENT: Record<string, string> = { opencode: 'OpenCode', 'opencode-lean': 'OpenCode lean', codex: 'Codex', 'claude-code': 'Claude Code', bare: 'bare', antigravity: 'Antigravity' }
+const agentName = (id: string | null) => (id ? AGENT[id] ?? id : 'agent')
+const AGENT_ORDER = ['opencode', 'opencode-lean', 'codex', 'claude-code', 'bare', 'antigravity']
 const when = (r: RecordedRun) => (r.modified ? new Date(r.modified).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : r.id)
 
 /** What the model was sent and what it did, as one conversation. */
@@ -47,25 +47,25 @@ export function PromptBuildView() {
     queryKey: ['prompt-builds'],
     queryFn: ({ signal }) => api.get<{ runs: RecordedRun[] }>('/prompt-builds', signal),
   })
-  const [harness, setHarness] = useState('opencode')
+  const [agent, setAgent] = useState('opencode')
   const [mode, setMode] = useState('')
   const [folder, setFolder] = useState('')
-  const list = runs.data?.runs ?? []  // framework mode first, newest first within it
-  const harnesses = HARNESS_ORDER.filter((h) => list.some((r) => r.harness === h))
-  const ofHarness = list.filter((r) => r.harness === harness)
-  const modes = [...new Set(ofHarness.map((r) => r.mode))]
+  const list = runs.data?.runs ?? []  // harness mode first, newest first within it
+  const agents = AGENT_ORDER.filter((h) => list.some((r) => r.agent === h))
+  const ofAgent = list.filter((r) => r.agent === agent)
+  const modes = [...new Set(ofAgent.map((r) => r.mode))]
   const shownMode = modes.includes(mode) ? mode : modes[0]
-  const run = ofHarness.find((r) => r.mode === shownMode)  // the latest recorded run of this framework and harness
+  const run = ofAgent.find((r) => r.mode === shownMode)  // the latest recorded run of this harness and agent
   const session = run?.sessions.find((s) => s.folder === folder) ?? run?.sessions[0]
   return (
     <div className="mx-auto flex max-w-[900px] flex-col gap-4">
       <PageHeader title="Prompt build" />
       {runs.isLoading ? <Loading /> : runs.error ? <ErrorBox error={runs.error} /> : (
         <>
-          <ChipGroup options={harnesses} value={[harness]} single labels={HARNESS}
-                     onChange={(v) => { setHarness(v[0]); setMode(''); setFolder('') }} />
+          <ChipGroup options={agents} value={[agent]} single labels={AGENT}
+                     onChange={(v) => { setAgent(v[0]); setMode(''); setFolder('') }} />
           {!run || !session ? (
-            <Empty title={`No recorded run with ${harnessName(harness)} yet`}>Runs started since 1 Nov 2026 appear here.</Empty>
+            <Empty title={`No recorded run with ${agentName(agent)} yet`}>Runs started since 1 Nov 2026 appear here.</Empty>
           ) : <>
           <div className="flex flex-wrap items-center gap-2 text-[13px]">
             <Select value={shownMode} onChange={(e) => { setMode(e.target.value); setFolder('') }}>
@@ -80,7 +80,7 @@ export function PromptBuildView() {
           </div>
           <div className="text-[11.5px] text-faint">
             From the latest recorded run ({when(run)}), exactly as sent.
-            After changing a prompt or the architecture, one short run of this framework refreshes it.
+            After changing a prompt or the architecture, one short run of this harness refreshes it.
           </div>
           <Conversation key={`${run.id}|${session.folder}`} runId={run.id} folder={session.folder} />
           </>}
@@ -101,7 +101,7 @@ export function Conversation({ runId, folder, live, full }: { runId: string; fol
   if (data.isLoading) return <Loading />
   if (data.error) return <ErrorBox error={data.error} />
   const t = data.data!
-  const harness = harnessName(t.session.harness)
+  const agent = agentName(t.session.harness)
   const ours = new Set(t.session.game_tools ?? [])
   const ourTools = t.tools.filter((tool) => ours.has(tool.name))
   const theirTools = t.tools.filter((tool) => !ours.has(tool.name))
@@ -111,14 +111,14 @@ export function Conversation({ runId, folder, live, full }: { runId: string; fol
     <div className="flex flex-col gap-5 text-[13px]">
       <Section title="System prompt" role={t.system_role}>
         {t.system.map((p, i) => (
-          <Fold key={i} label={`${p.source === 'ours' ? 'Our system prompt' : p.text.includes('<available_skills>') ? `${harness} skill list` : `${harness} system prompt${seenOurs >= 0 && i > seenOurs ? ', after ours' : ''}`} (${p.text.length.toLocaleString()} characters)`}>
+          <Fold key={i} label={`${p.source === 'ours' ? 'Our system prompt' : p.text.includes('<available_skills>') ? `${agent} skill list` : `${agent} system prompt${seenOurs >= 0 && i > seenOurs ? ', after ours' : ''}`} (${p.text.length.toLocaleString()} characters)`}>
             <Text>{p.text}</Text>
           </Fold>
         ))}
       </Section>
 
       <Section title="Tools" role="tools field (the provider writes them into the system part)">
-        {theirTools.length > 0 && <Fold label={`${harness} tools (${theirTools.length}): ${theirTools.map((tool) => tool.name).join(', ')}`}>
+        {theirTools.length > 0 && <Fold label={`${agent} tools (${theirTools.length}): ${theirTools.map((tool) => tool.name).join(', ')}`}>
           <Text>{JSON.stringify(theirTools.map((tool) => tool.definition), null, 2)}</Text>
         </Fold>}
         {ourTools.length > 0 && <Fold label={`Our tools (${ourTools.length}): ${ourTools.map((tool) => tool.name).join(', ')}`}>
@@ -139,7 +139,7 @@ export function Conversation({ runId, folder, live, full }: { runId: string; fol
                       className="my-1 py-2 text-center text-faint hover:text-accent">
                 * * *&nbsp;&nbsp;{item.gap === 1 ? '1 call' : `${item.gap} calls`} not shown (show everything)
               </button>
-            : <CallRow key={item.call} item={item} harness={harness} image={image} runId={runId} folder={folder} />)}
+            : <CallRow key={item.call} item={item} agent={agent} image={image} runId={runId} folder={folder} />)}
         </div>
       </Section>
     </div>
@@ -204,7 +204,7 @@ function shortened(calls: ModelCall[], key?: number[]): (ModelCall | { gap: numb
 }
 
 /** One model call: what was new in its request, then the model's answer. */
-function CallRow({ item, harness, image, runId, folder }: { item: ModelCall; harness: string; image: (name: string) => string; runId: string; folder: string }) {
+function CallRow({ item, agent, image, runId, folder }: { item: ModelCall; agent: string; image: (name: string) => string; runId: string; folder: string }) {
   const { answer } = item
   return (
     <div className={`grid grid-cols-[64px_1fr] gap-x-3 gap-y-1.5 border-b border-line px-2 py-3 ${item.compaction ? 'rounded bg-warn-soft' : ''}`}>
@@ -232,7 +232,7 @@ function CallRow({ item, harness, image, runId, folder }: { item: ModelCall; har
       </div>
       {item.sent.length > 0 && <>
         <div className="pt-0.5 text-[11px] text-faint">new in the request</div>
-        <div className="flex min-w-0 flex-col gap-2">{item.sent.map((s, i) => <SentItem key={i} sent={s} harness={harness} image={image} />)}</div>
+        <div className="flex min-w-0 flex-col gap-2">{item.sent.map((s, i) => <SentItem key={i} sent={s} agent={agent} image={image} />)}</div>
       </>}
       <div className="pt-0.5 text-[11px] font-semibold text-accent">model answer</div>
       <div className="flex min-w-0 flex-col gap-1">
@@ -248,7 +248,7 @@ function CallRow({ item, harness, image, runId, folder }: { item: ModelCall; har
   )
 }
 
-function SentItem({ sent, harness, image }: { sent: Sent; harness: string; image: (name: string) => string }) {
+function SentItem({ sent, agent, image }: { sent: Sent; agent: string; image: (name: string) => string }) {
   if (sent.who === 'system') return (
     <div><Label>system prompt</Label>{sent.text.length > 1500
       ? <Fold label={`${sent.text.length.toLocaleString()} characters`}><Text>{sent.text}</Text></Fold>
@@ -263,7 +263,7 @@ function SentItem({ sent, harness, image }: { sent: Sent; harness: string; image
   )
   if (sent.who === 'model') return (
     <div className="flex flex-col gap-1">
-      <div><Label>{sent.added ? `assistant message written by ${harness}` : 'an earlier answer of the model, sent again'}</Label></div>
+      <div><Label>{sent.added ? `assistant message written by ${agent}` : 'an earlier answer of the model, sent again'}</Label></div>
       {sent.thinking && <Fold label="its thinking"><Text>{sent.thinking}</Text></Fold>}
       {sent.text && (sent.text.length > 800 ? <Fold label={`${sent.text.slice(0, 120).replace(/\s+/g, ' ')}…`}><Text>{sent.text}</Text></Fold> : <Text>{sent.text}</Text>)}
       {sent.tool_calls.map((c, i) => <div key={i} className="font-mono">{c}</div>)}
@@ -271,14 +271,14 @@ function SentItem({ sent, harness, image }: { sent: Sent; harness: string; image
   )
   if (sent.image) return <div><Label>image</Label><img src={image(sent.image)} alt="" className="max-h-[200px] rounded border border-line" style={{ imageRendering: 'pixelated' }} /></div>
   const pieces = withQuotes(sent.pieces ?? [])
-  const byHarness = pieces.every((p) => p.source !== 'ours') || around(pieces, '<conversation>', '</conversation>')[1].length > 0
+  const byAgent = pieces.every((p) => p.source !== 'ours') || around(pieces, '<conversation>', '</conversation>')[1].length > 0
   const piece = (p: Piece, i: number) => <Text key={i}>{p.text}</Text>
   const [before, inside, after] = around(pieces, '<conversation>', '</conversation>')
   return (
     <div className="flex flex-col gap-1">
-      <div><Label>{sent.role} message, written by {byHarness ? harness : 'us'}</Label></div>
-      {before.map((p, i) => p.source === 'harness' && !byHarness
-        ? <div key={i} className="text-faint"><span className="text-[11px]">added by {harness}: </span><Text inline>{p.text}</Text></div>
+      <div><Label>{sent.role} message, written by {byAgent ? agent : 'us'}</Label></div>
+      {before.map((p, i) => p.source === 'harness' && !byAgent
+        ? <div key={i} className="text-faint"><span className="text-[11px]">added by {agent}: </span><Text inline>{p.text}</Text></div>
         : piece(p, i))}
       {inside.length > 0 && <Fold label={`the conversation (${inside.reduce((n, p) => n + p.text.length, 0).toLocaleString()} characters)`}>
         <div className="flex flex-col gap-1 border-l-2 border-line pl-2">{inside.map(piece)}</div>

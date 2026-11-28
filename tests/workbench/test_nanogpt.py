@@ -6,10 +6,10 @@ import requests
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from harnesses.model_provider import api_key, resolve_model
-from harnesses.chat import OpenRouterChat, ProviderError
-from harnesses.launch import stage_credentials
-from frameworks.baseline.session import GameSessionConfig
+from agents.model_provider import api_key, resolve_model
+from agents.chat import OpenRouterChat, ProviderError
+from agents.launch import stage_credentials
+from harnesses.agentic.session import GameSessionConfig
 from workbench.catalog import agent_identity
 from workbench.experiments import ExperimentRequest, create_router, plan_runs
 from workbench.model_catalog import catalog, normalize
@@ -26,7 +26,7 @@ def test_nanogpt_launch_preserves_provider_and_budgets(tmp_path, kind, harness):
     row, = plan_runs(config, tmp_path / "output/workbench/job", tmp_path)
     assert row["model_provider"] == "nanogpt"
     assert row["command"][row["command"].index("--model" if kind == "codex" else "--player-model") + 1] == MODEL
-    assert row["command"][row["command"].index("--harness") + 1] == harness
+    assert row["command"][row["command"].index("--harness" if kind == "avo" else "--agent") + 1] == harness
     if kind == "codex":
         assert row["command"][row["command"].index("--max-steps") + 1] == "123"
     identity = agent_identity({"harness": harness, "model": MODEL, "optimizer_model": MODEL})

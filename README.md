@@ -37,7 +37,7 @@ dev server; `website:build` produces the static pages, not a standalone live bac
 | Research | Papers, notes, goal recognition, optimal path and other studies |
 
 AVO and direct-play launches require the `puzzlescript-agents:local` Docker image
-and the chosen harness's credentials. See [harnesses](harnesses/README.md).
+and the chosen agent's credentials. See [agents](agents/README.md).
 Use `http://host.docker.internal:8000` for the host ARC backend from Docker.
 Parallel campaigns are independent per-game lineages; they do not share research.
 AVO fitness is the levels a candidate's research session completes, fewer actions
@@ -46,7 +46,7 @@ breaking ties; solver-scored AVO was archived on 2 Nov 2026.
 The direct Codex player uses the existing Codex OAuth login. Baseline+ enables
 its persistent note tools. Continuation creates a separate session/run, verifies
 replayed transitions and retains the parent game, model, effort and condition;
-the entered action budget is additional. See [player details](frameworks/baseline/README.md).
+the entered action budget is additional. See [player details](harnesses/agentic/README.md).
 
 Launch forms show the run count, concurrency, time limit and exact commands before
 launch. They do not start model calls during preview. Stop controls act only on
@@ -56,17 +56,18 @@ batches created by the workbench; externally owned experiments are monitor-only.
 
 - `website/`: navigation, launch forms, run/result pages and AVO trace viewer.
 - `workbench/`: local API, artifact catalog and bounded experiment workers.
-- `frameworks/`: agent methods (`baseline` direct player with optional notes, `avo`
-  campaigns), one folder each plus `registry.py`; see its [README](frameworks/README.md).
-- `harnesses/`: coding-CLI harnesses and `python -m harnesses.launch` (one Docker container per run).
+- `harnesses/`: the harnesses, one folder per method (`agentic` direct player, `planner`, `avo`
+  campaigns, `harness2`): prompt, tools, history and options, plus `registry.py`; see its [README](harnesses/README.md).
+- `agents/`: the agents that run a harness (codex, claude-code, opencode, opencode-lean, antigravity,
+  bare) and `python -m agents.launch --harness <id> --agent <id>` (one Docker container per run).
 - `puzzlescript_interface/`: Node game engine and ARC-compatible Python service.
-- `game/`: the game adapter and types every framework uses.
+- `game/`: the game adapter and types every harness uses.
 - `studies/`: other research studies (their outputs are still listed by the workbench); `studies/old_react/` preserves an earlier approach.
 - `archive/`: code and documents no longer used (old website pages, AVO's legacy runner, the first proposal); not imported, not tested.
 - `benchmark/`: benchmark server and scoring tools; see its [README](benchmark/README.md).
 
 New workbench artifacts go under `output/workbench/<batch>/run-NNNN/`; CLI launches
-default to `output/<framework>/<run>/`. Existing artifacts stay where they are: the
+default to `output/<harness>/<run>/`. Existing artifacts stay where they are: the
 catalog also reads `avo/output/` and `studies/codex_agent/output/`, excluding copied
 controller trees and workspaces.
 Generated `output/` and `outputs/` are ignored by Git. Already tracked historical
@@ -77,9 +78,9 @@ artifacts remain tracked; no archive is deleted or silently migrated.
 ```powershell
 npm run local                         # Docker Node + ARC service, no workbench
 npm run benchmark:local               # benchmark stack
-uv run python -m harnesses.launch --framework baseline --notes --harness codex --model gpt-5.6-sol `
+uv run python -m agents.launch --harness agentic --agent codex --model gpt-5.6-sol `
   --effort low --game-id ps_sokoban_basic-v1 --backend-url http://host.docker.internal:8000
-uv run python -m frameworks.baseline.batch --game-id ps_sokoban_basic-v1 --repeats 3 --parallel 3
+uv run python -m harnesses.agentic.batch --game-id ps_sokoban_basic-v1 --repeats 3 --parallel 3
 ```
 
 OpenCode and bare use OpenRouter (`OPENROUTER_API_KEY`). Official ARC
@@ -89,7 +90,7 @@ optional settings are needed. The maintained Codex workflows use OAuth.
 ## Checks
 
 ```powershell
-uv run python -m pytest tests/workbench tests/harnesses frameworks/baseline/tests frameworks/avo/tests -q
+uv run python -m pytest tests/workbench tests/agents harnesses/agentic/tests harnesses/avo/tests -q
 node --test tests/workbench/run-paths.test.mjs
 npm run website:build
 npm test

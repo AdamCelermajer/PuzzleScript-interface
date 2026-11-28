@@ -3,9 +3,9 @@ import type { ProcessStatus } from '../lib/status'
 import { canonicalGameId } from '../lib/runs'
 import { cx } from './ui'
 
-// ---- harness identity: the only categorical color in the app (validated palette, labels always shown)
+// ---- agent identity: the only categorical color in the app (validated palette, labels always shown)
 
-const HARNESS_VAR: Record<string, string> = {
+const AGENT_VAR: Record<string, string> = {
   codex: 'var(--h-codex)',
   'claude-code': 'var(--h-claude-code)',
   opencode: 'var(--h-opencode)',
@@ -14,7 +14,7 @@ const HARNESS_VAR: Record<string, string> = {
   bare: 'var(--h-bare)',
 }
 
-export const HARNESS_LABEL: Record<string, string> = {
+export const AGENT_LABEL: Record<string, string> = {
   codex: 'Codex',
   'claude-code': 'Claude Code',
   opencode: 'OpenCode',
@@ -23,18 +23,18 @@ export const HARNESS_LABEL: Record<string, string> = {
   bare: 'Bare loop',
 }
 
-export const harnessColor = (harness: string | null | undefined) => HARNESS_VAR[harness ?? ''] ?? 'var(--h-legacy)'
-export const harnessLabel = (harness: string | null | undefined) => HARNESS_LABEL[harness ?? ''] ?? (harness || 'unknown')
+export const agentColor = (agent: string | null | undefined) => AGENT_VAR[agent ?? ''] ?? 'var(--h-legacy)'
+export const agentLabel = (agent: string | null | undefined) => AGENT_LABEL[agent ?? ''] ?? (agent || 'unknown')
 
-export function HarnessChip({ harness, legacy, className }: { harness: string | null | undefined; legacy?: boolean; className?: string }) {
-  const color = legacy ? 'var(--h-legacy)' : harnessColor(harness)
+export function AgentChip({ agent, legacy, className }: { agent: string | null | undefined; legacy?: boolean; className?: string }) {
+  const color = legacy ? 'var(--h-legacy)' : agentColor(agent)
   return (
     <span
-      title={legacy ? `${harness} (recorded before the harness revamp)` : harness ?? ''}
+      title={legacy ? `${agent} (recorded before the harness revamp)` : agent ?? ''}
       className={cx('inline-flex items-center gap-1.5 rounded-md border border-line bg-panel px-1.5 py-px text-[11.5px] font-medium whitespace-nowrap text-muted', className)}
     >
       <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: color }} />
-      {harnessLabel(harness)}
+      {agentLabel(agent)}
       {legacy && <span className="text-faint">· legacy</span>}
     </span>
   )

@@ -2,19 +2,19 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { api, q } from '../api/client'
-import { useBenchmarks, useCatalog, useFrameworks, useHarnesses } from '../api/hooks'
-import type { Effort, Framework, FrameworkOption, Harness, LaunchResult, Preview } from '../api/types'
+import { useAgents, useBenchmarks, useCatalog, useHarnesses } from '../api/hooks'
+import type { Agent, Effort, Harness, HarnessOption, LaunchResult, Preview } from '../api/types'
 import { Button, Card, ChipGroup, Collapsible, Empty, ErrorBox, Field, Input, Loading, Notice, PageHeader, Pill, Select, Toggle, cx } from '../components/ui'
 import { gameName } from '../lib/format'
 import {
-  DEFAULT_FORM, budgetText, buildRunRequest, estimateRuns, formProblems, frameworkChoices, groupPreview, isMulti, modelFitsHarness,
-  providerPinApplies, recentModels, requestKey, usesOptimizer, withFrameworks, type FrameworkForm, type LaunchForm, type OptionField,
+  DEFAULT_FORM, budgetText, buildRunRequest, estimateRuns, formProblems, harnessChoices, groupPreview, isMulti, modelFitsAgent,
+  providerPinApplies, recentModels, requestKey, usesOptimizer, withHarnesses, type HarnessForm, type LaunchForm, type OptionField,
 } from '../lib/launch'
-import { harnessColor } from '../components/identity'
+import { agentColor } from '../components/identity'
 
 const EFFORTS: Effort[] = ['low', 'medium', 'high', 'xhigh', 'max']
-// v2: frameworks replaced the fixed baseline / baseline-plus / campaign modes.
-const STORAGE = 'workbench.launch.form.v2'
+// v2: frameworks replaced the fixed baseline / baseline-plus / campaign modes. v3: the method is called harness, the CLI agent.
+const STORAGE = 'workbench.launch.form.v3'
 
 function loadForm(): LaunchForm {
   try {
@@ -26,26 +26,26 @@ function loadForm(): LaunchForm {
 }
 
 export function LaunchView() {
-  const harnesses = useHarnesses()
+  const agents = useAgents()
   const benchmarks = useBenchmarks()
-  const frameworkList = useFrameworks()
-  const frameworks = useMemo(() => frameworkList.data ?? [], [frameworkList.data])
+  const harnessList = useHarnesses()
+  const harnesses = useMemo(() => harnessList.data ?? [], [harnessList.data])
   const catalog = useCatalog(30000)
   const recent = useMemo(() => recentModels(catalog.views), [catalog.views])
   const [saved, setForm] = useState<LaunchForm>(loadForm)
-  const form = useMemo(() => (frameworks.length ? withFrameworks(saved, frameworks) : saved), [saved, frameworks])
+  const form = useMemo(() => (harnesses.length ? withHarnesses(saved, harnesses) : saved), [saved, harnesses])
   const navigate = useNavigate()
   const client = useQueryClient()
   const set = <K extends keyof LaunchForm>(key: K, value: LaunchForm[K]) => setForm(() => ({ ...form, [key]: value }))
-  const setFramework = (id: string, entry: FrameworkForm) => set('frameworks', { ...form.frameworks, [id]: entry })
+  const setHarness = (id: string, entry: HarnessForm) => set('harnesses', { ...form.harnesses, [id]: entry })
 
   useEffect(() => localStorage.setItem(STORAGE, JSON.stringify(form)), [form])
 
-  const request = useMemo(() => buildRunRequest(form, frameworks), [form, frameworks])
+  const request = useMemo(() => buildRunRequest(form, harnesses), [form, harnesses])
   const key = requestKey(request)
-  const problems = formProblems(form, frameworks)
-  const list = harnesses.data ?? []
-  const estimate = estimateRuns(form, list, frameworks)
+  const problems = formProblems(form, harnesses)
+  const list = agents.data ?? []
+  const estimate = estimateRuns(form, list, harnesses)
 
   const preview = useMutation({ mutationFn: (body: typeof request) => api.post<Preview>('/runs/preview', body) })
   const [previewKey, setPreviewKey] = useState('')
@@ -63,46 +63,46 @@ export function LaunchView() {
     preview.mutate(request)
   }
 
-  // Drop selected models that no selected harness can run any more.
-  const selectedHarnesses = list.filter((h) => form.harnesses.includes(h.id))
-  const strayModels = form.models.filter((m) => !selectedHarnesses.some((h) => modelFitsHarness(h, m)))
+  // Drop selected models that no selected agent can run any more.
+  const selectedAgents = list.filter((h) => form.agents.includes(h.id))
+  const strayModels = form.models.filter((m) => !selectedAgents.some((h) => modelFitsAgent(h, m)))
 
-  const optimizer = usesOptimizer(form, frameworks)
-  const choices = frameworkChoices(form, frameworks).length
+  const optimizer = usesOptimizer(form, harnesses)
+  const choices = harnessChoices(form, harnesses).length
   const pinApplies = providerPinApplies(form)
   const playable = (benchmarks.data?.games ?? []).filter((g) => g.status === 'playable')
 
   return (
     <div className="mx-auto flex max-w-[1180px] flex-col gap-4">
-      <PageHeader title="Launch" subtitle="One request expands into a run matrix: games × frameworks × harness/model × efforts × repeats." />
+      <PageHeader title="Launch" subtitle="One request expands into a run matrix: games × harnesses × agent/model × efforts × repeats." />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="flex flex-col gap-4">
-          <Card title="1 · Frameworks">
-            {frameworkList.isLoading ? <Loading label="Loading frameworks…" /> : frameworkList.error ? <ErrorBox error={frameworkList.error} retry={() => frameworkList.refetch()} /> : (
+          <Card title="1 · Harnesses">
+            {harnessList.isLoading ? <Loading label="Loading harnesses…" /> : harnessList.error ? <ErrorBox error={harnessList.error} retry={() => harnessList.refetch()} /> : (
               <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
-                {frameworks.map((framework) => (
-                  <FrameworkCard key={framework.id} framework={framework} entry={form.frameworks[framework.id]} onChange={(entry) => setFramework(framework.id, entry)} />
+                {harnesses.map((harness) => (
+                  <HarnessCard key={harness.id} harness={harness} entry={form.harnesses[harness.id]} onChange={(entry) => setHarness(harness.id, entry)} />
                 ))}
               </div>
             )}
-            {choices > 1 && <div className="mt-2 text-[11.5px] text-muted">The {choices} framework choices share game, model, effort and repeat, so their runs are directly comparable (same match id). Picking several values of an option launches one run per value.</div>}
+            {choices > 1 && <div className="mt-2 text-[11.5px] text-muted">The {choices} harness choices share game, model, effort and repeat, so their runs are directly comparable (same match id). Picking several values of an option launches one run per value.</div>}
           </Card>
 
-          <Card title="2 · Harness and model">
-            {harnesses.isLoading ? <Loading label="Checking harness readiness…" /> : harnesses.error ? <ErrorBox error={harnesses.error} retry={() => harnesses.refetch()} /> : (
+          <Card title="2 · Agent and model">
+            {agents.isLoading ? <Loading label="Checking agent readiness…" /> : agents.error ? <ErrorBox error={agents.error} retry={() => agents.refetch()} /> : (
               <div className="flex flex-col gap-3">
                 <div className="grid grid-cols-1 gap-2 md:grid-cols-2 lg:grid-cols-3">
                   {list.map((h) => (
-                    <HarnessCard key={h.id} harness={h} on={form.harnesses.includes(h.id)} onToggle={(on) => set('harnesses', on ? [...form.harnesses, h.id] : form.harnesses.filter((x) => x !== h.id))} />
+                    <AgentCard key={h.id} agent={h} on={form.agents.includes(h.id)} onToggle={(on) => set('agents', on ? [...form.agents, h.id] : form.agents.filter((x) => x !== h.id))} />
                   ))}
                 </div>
-                {selectedHarnesses.map((h) => (
-                  <ModelPicker key={h.id} harness={h} recent={recent} value={form.models} onChange={(models) => set('models', models)} />
+                {selectedAgents.map((h) => (
+                  <ModelPicker key={h.id} agent={h} recent={recent} value={form.models} onChange={(models) => set('models', models)} />
                 ))}
-                {!selectedHarnesses.length && <div className="text-[12px] text-faint">Pick a harness to choose models.</div>}
+                {!selectedAgents.length && <div className="text-[12px] text-faint">Pick an agent to choose models.</div>}
                 {strayModels.length > 0 && (
                   <Notice tone="warn">
-                    No selected harness runs {strayModels.join(', ')}.{' '}
+                    No selected agent runs {strayModels.join(', ')}.{' '}
                     <button type="button" className="underline" onClick={() => set('models', form.models.filter((m) => !strayModels.includes(m)))}>Remove</button>
                   </Notice>
                 )}
@@ -123,7 +123,7 @@ export function LaunchView() {
                 <Field label="Optimizer model" hint="The outer agent: AVO's optimizer, Harness²'s improver (edits the player's harness files). Empty = same as each player model.">
                   <Select value={form.optimizerModel} onChange={(e) => set('optimizerModel', e.target.value)}>
                     <option value="">Same as player</option>
-                    {[...new Set([...form.models, ...selectedHarnesses.flatMap((h) => (h.manual_model_ids ? [] : h.models.map((m) => m.id)))])].map((m) => <option key={m} value={m}>{m}</option>)}
+                    {[...new Set([...form.models, ...selectedAgents.flatMap((h) => (h.manual_model_ids ? [] : h.models.map((m) => m.id)))])].map((m) => <option key={m} value={m}>{m}</option>)}
                   </Select>
                 </Field>
                 <Field label="Optimizer effort">
@@ -198,18 +198,18 @@ export function LaunchView() {
   )
 }
 
-function FrameworkCard({ framework, entry, onChange }: { framework: Framework; entry?: FrameworkForm; onChange: (entry: FrameworkForm) => void }) {
+function HarnessCard({ harness, entry, onChange }: { harness: Harness; entry?: HarnessForm; onChange: (entry: HarnessForm) => void }) {
   if (!entry) return null
   const setValue = (name: string, value: OptionField) => onChange({ ...entry, values: { ...entry.values, [name]: value } })
   return (
     <div className={cx('flex flex-col gap-2 rounded-md border px-3 py-2', entry.on ? 'border-accent bg-accent-soft' : 'border-line-strong')}>
       <button type="button" onClick={() => onChange({ ...entry, on: !entry.on })} className="text-left">
-        <div className={cx('text-[13px] font-medium', entry.on && 'text-accent')}>{entry.on ? '✓ ' : ''}{framework.label}</div>
-        <div className="text-[11.5px] text-muted">{framework.description}</div>
+        <div className={cx('text-[13px] font-medium', entry.on && 'text-accent')}>{entry.on ? '✓ ' : ''}{harness.label}</div>
+        <div className="text-[11.5px] text-muted">{harness.description}</div>
       </button>
-      {entry.on && framework.options.length > 0 && (
+      {entry.on && harness.options.length > 0 && (
         <div className="grid grid-cols-2 gap-2">
-          {framework.options.map((option) => (
+          {harness.options.map((option) => (
             <OptionInput key={option.name} option={option} value={entry.values[option.name]} onChange={(value) => setValue(option.name, value)} />
           ))}
         </div>
@@ -218,7 +218,7 @@ function FrameworkCard({ framework, entry, onChange }: { framework: Framework; e
   )
 }
 
-function OptionInput({ option, value, onChange }: { option: FrameworkOption; value: OptionField; onChange: (value: OptionField) => void }) {
+function OptionInput({ option, value, onChange }: { option: HarnessOption; value: OptionField; onChange: (value: OptionField) => void }) {
   const label = option.name.replaceAll('_', ' ')
   if (isMulti(option)) {
     // Several values = one matched run per value.
@@ -245,38 +245,38 @@ function OptionInput({ option, value, onChange }: { option: FrameworkOption; val
   )
 }
 
-function HarnessCard({ harness, on, onToggle }: { harness: Harness; on: boolean; onToggle: (on: boolean) => void }) {
+function AgentCard({ agent, on, onToggle }: { agent: Agent; on: boolean; onToggle: (on: boolean) => void }) {
   return (
     <button
       type="button"
       onClick={() => onToggle(!on)}
       className={cx('flex flex-col gap-1 rounded-md border px-3 py-2 text-left', on ? 'border-accent bg-accent-soft' : 'border-line-strong hover:bg-sunken')}
-      title={harness.missing.length ? `Missing: ${harness.missing.join('; ')}` : 'Credentials and image present'}
+      title={agent.missing.length ? `Missing: ${agent.missing.join('; ')}` : 'Credentials and image present'}
     >
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-2 text-[13px] font-medium"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: harnessColor(harness.id) }} />{harness.label}{on ? ' ✓' : ''}</span>
-        {harness.ready ? <Pill tone="ok">ready</Pill> : <Pill tone="warn">not ready</Pill>}
+        <span className="inline-flex items-center gap-2 text-[13px] font-medium"><span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: agentColor(agent.id) }} />{agent.label}{on ? ' ✓' : ''}</span>
+        {agent.ready ? <Pill tone="ok">ready</Pill> : <Pill tone="warn">not ready</Pill>}
       </div>
-      <div className="text-[11.5px] text-muted">{harness.id} · {harness.providers.join(', ')}</div>
-      {!harness.ready && <div className="text-[11px] text-warn">{harness.missing.join(' · ')}</div>}
+      <div className="text-[11.5px] text-muted">{agent.id} · {agent.providers.join(', ')}</div>
+      {!agent.ready && <div className="text-[11px] text-warn">{agent.missing.join(' · ')}</div>}
     </button>
   )
 }
 
-function ModelPicker({ harness, recent, value, onChange }: { harness: Harness; recent: string[]; value: string[]; onChange: (v: string[]) => void }) {
+function ModelPicker({ agent, recent, value, onChange }: { agent: Agent; recent: string[]; value: string[]; onChange: (v: string[]) => void }) {
   const [search, setSearch] = useState('')
   const [freeOnly, setFreeOnly] = useState(false)
   const [manual, setManual] = useState('')
-  const big = harness.models.length > 24
+  const big = agent.models.length > 24
   const toggle = (id: string) => onChange(value.includes(id) ? value.filter((m) => m !== id) : [...value, id])
   const needle = search.trim().toLowerCase()
-  const shown = harness.models.filter((m) => (!freeOnly || m.free) && (!needle || `${m.id} ${m.label}`.toLowerCase().includes(needle)))
-  const picked = value.filter((m) => modelFitsHarness(harness, m))
-  const recentHere = recent.filter((m) => modelFitsHarness(harness, m)).slice(0, 8)
+  const shown = agent.models.filter((m) => (!freeOnly || m.free) && (!needle || `${m.id} ${m.label}`.toLowerCase().includes(needle)))
+  const picked = value.filter((m) => modelFitsAgent(agent, m))
+  const recentHere = recent.filter((m) => modelFitsAgent(agent, m)).slice(0, 8)
   return (
     <div className="rounded-md border border-line p-2.5">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <span className="text-[12px] font-medium">{harness.label} models</span>
+        <span className="text-[12px] font-medium">{agent.label} models</span>
         {picked.map((m) => (
           <span key={m} className="inline-flex items-center gap-1 rounded bg-accent-soft px-1.5 py-px font-mono text-[11.5px] text-accent">
             {m}
@@ -284,7 +284,7 @@ function ModelPicker({ harness, recent, value, onChange }: { harness: Harness; r
           </span>
         ))}
       </div>
-      {(big || harness.manual_model_ids) && recentHere.length > 0 && (
+      {(big || agent.manual_model_ids) && recentHere.length > 0 && (
         <div className="mb-2 flex flex-wrap items-center gap-1.5">
           <span className="text-[11.5px] text-faint">Recent</span>
           {recentHere.map((m) => (
@@ -294,13 +294,13 @@ function ModelPicker({ harness, recent, value, onChange }: { harness: Harness; r
           ))}
         </div>
       )}
-      {harness.model_catalogs?.filter((c) => !c.available || c.stale).map((c) => (
+      {agent.model_catalogs?.filter((c) => !c.available || c.stale).map((c) => (
         <div key={c.provider} className="mb-2"><Notice tone="warn">{c.provider} catalog {c.available ? 'is stale' : 'unavailable'}{c.warning ? `: ${c.warning}` : ''}</Notice></div>
       ))}
       {big ? (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Search ${harness.models.length} models…`} className="w-64" />
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={`Search ${agent.models.length} models…`} className="w-64" />
             <Toggle checked={freeOnly} onChange={setFreeOnly} label="Free only" />
           </div>
           {needle || freeOnly ? (
@@ -327,14 +327,14 @@ function ModelPicker({ harness, recent, value, onChange }: { harness: Harness; r
         </div>
       ) : (
         <div className="flex flex-wrap gap-1.5">
-          {harness.models.map((m) => (
+          {agent.models.map((m) => (
             <button key={m.id} type="button" onClick={() => toggle(m.id)} className={cx('h-7 rounded-md border px-2 font-mono text-[11.5px]', value.includes(m.id) ? 'border-accent bg-accent-soft text-accent' : 'border-line-strong text-muted hover:text-fg')}>
               {m.id}
             </button>
           ))}
         </div>
       )}
-      {harness.manual_model_ids && (
+      {agent.manual_model_ids && (
         <form
           className="mt-2 flex items-center gap-2"
           onSubmit={(e) => {
@@ -414,7 +414,7 @@ function PreviewList({ preview }: { preview: Preview }) {
               <div key={i} className="border-t border-line px-3 py-1.5 text-[12px]">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <Pill tone="accent">{row.variant}</Pill>
-                  <span className="text-muted">{row.harness}</span>
+                  <span className="text-muted">{row.agent}</span>
                   <span className="font-mono text-[11.5px]">{row.model}</span>
                   <span className="text-faint">· {row.effort}</span>
                   <span className="ml-auto text-[11px] text-faint">#{row.repeat} · {row.match_id}</span>

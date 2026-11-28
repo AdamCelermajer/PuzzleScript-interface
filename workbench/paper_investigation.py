@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from typing import Protocol
 
-from harnesses.codex import find_codex_bin as _find_codex_bin
+from agents.codex import find_codex_bin as _find_codex_bin
 
 
 SOURCE_BRIEF = """

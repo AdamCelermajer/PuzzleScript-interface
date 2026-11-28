@@ -18,6 +18,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Body, HTTPException, Query, Response
 
+from harnesses.registry import current_names
 from workbench.catalog import read_json, snapshot
 from workbench.run_tokens import run_tokens
 
@@ -343,7 +344,7 @@ def _run_summary(row: dict, root: Path, runs=()) -> dict:
         if row.get("actions") is not None:
             outcome += f" in {row['actions']} actions"
     return {"id": row.get("id"), "date": row.get("_date"), "variant": row.get("variant") or kind,
-            "harness": spec.get("harness") or row.get("agent_backend") or row.get("harness"),
+            "agent": current_names(spec)["agent"] or row.get("agent_backend") or row.get("agent"),
             "model": spec.get("model") or row.get("model"), "game": spec.get("game_id") or row.get("game_id"),
             "status": status, "solved": bool(row.get("solved")), "outcome": outcome,
             "tokens": run_tokens(root / row.get("id", ""), runs)}
@@ -489,9 +490,9 @@ def export_markdown(entries: list[dict], start: str, end: str, thread: str | Non
     lines += ["## Linked runs", ""]
     if runs:
         rows = sorted(runs.values(), key=lambda r: (r.get("date") or "", r["id"]))
-        lines += ["| Date | Run | Framework | Harness | Model | Game | Outcome |", "|---|---|---|---|---|---|---|"]
+        lines += ["| Date | Run | Harness | Agent | Model | Game | Outcome |", "|---|---|---|---|---|---|---|"]
         for run in rows[:40]:
-            cells = [run.get("date") or "", f"`{run['id']}`", run.get("variant") or "", run.get("harness") or "",
+            cells = [run.get("date") or "", f"`{run['id']}`", run.get("variant") or "", run.get("agent") or "",
                      run.get("model") or "", run.get("game") or "", run.get("outcome") or ""]
             lines.append("| " + " | ".join(str(c).replace("|", "/") for c in cells) + " |")
         if len(rows) > 40:

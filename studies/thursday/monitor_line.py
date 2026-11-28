@@ -16,7 +16,7 @@ from pathlib import Path
 from studies.thursday.monitor import run_status, server_status
 
 STATE = Path("output/thursday/monitor-line-state.json")
-SHORT = {"baseline": "B", "avo": "AVO", "harness2": "H2"}
+SHORT = {"agentic": "B", "avo": "AVO", "harness2": "H2", "planner": "P"}
 
 
 def main(argv: list[str]) -> None:
@@ -27,8 +27,8 @@ def main(argv: list[str]) -> None:
     parts, alerts, seen = [], [], {}
     for run in runs:
         s = run_status(run)
-        framework, game = s["run"].split("/", 1)
-        label = f"{SHORT.get(framework, framework)}-{game.removeprefix('ps_').split('-')[0][:4]}"
+        harness, game = s["run"].split("/", 1)
+        label = f"{SHORT.get(harness, harness)}-{game.removeprefix('ps_').split('-')[0][:4]}"
         parts.append(f"{label} {s['actions']}a/{s['levels']}L/{s['written_k']}k")
         key = str(run)
         seen[key] = {"errors": s["errors"], "ended": s["ended"]}

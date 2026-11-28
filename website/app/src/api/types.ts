@@ -1,12 +1,12 @@
 // Shapes returned by workbench/*.py (read from the Python source, revamp contract §4).
 
-export type HarnessId = 'codex' | 'claude-code' | 'opencode' | 'opencode-lean' | 'antigravity' | 'bare'
+export type AgentId = 'codex' | 'claude-code' | 'opencode' | 'opencode-lean' | 'antigravity' | 'bare'
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
-/** Framework option values, keyed by option name (frameworks/base.py Option). */
-export type FrameworkOptions = Record<string, number | string | boolean>
+/** Harness option values, keyed by option name (harnesses/base.py Option). */
+export type HarnessOptions = Record<string, number | string | boolean>
 
-/** One framework from `GET /frameworks` (frameworks/registry.py list_frameworks). */
-export interface FrameworkOption {
+/** One harness from `GET /harnesses` (harnesses/registry.py). */
+export interface HarnessOption {
   name: string
   flag: string
   kind: 'int' | 'str' | 'bool'
@@ -17,11 +17,11 @@ export interface FrameworkOption {
   maximum: number | null
 }
 
-export interface Framework {
+export interface Harness {
   id: string
   label: string
   description: string
-  options: FrameworkOption[]
+  options: HarnessOption[]
   optimizer: boolean
   artifact: string
   restart: 'resume' | 'continue'
@@ -47,12 +47,12 @@ export interface CatalogRun {
   id: string
   kind: 'avo' | 'codex'
   batch?: string
-  framework?: string | null
-  /** Display name for the framework and its options, e.g. `Baseline+`. */
-  variant?: string | null
-  options?: FrameworkOptions | null
-  max_wall_seconds?: number | null
   harness?: string | null
+  /** Display name for the harness and its options, e.g. `Baseline+`. */
+  variant?: string | null
+  options?: HarnessOptions | null
+  max_wall_seconds?: number | null
+  agent?: string | null
   agent_backend?: string
   model?: string | null
   model_provider?: string
@@ -133,7 +133,7 @@ export interface Catalog {
   checked_at: number
 }
 
-export interface HarnessModel {
+export interface AgentModel {
   id: string
   label: string
   provider: string
@@ -143,11 +143,11 @@ export interface HarnessModel {
   output_price?: number | null
 }
 
-export interface Harness {
-  id: HarnessId
+export interface Agent {
+  id: AgentId
   label: string
   providers: string[]
-  models: HarnessModel[]
+  models: AgentModel[]
   efforts: Effort[]
   ready: boolean
   missing: string[]
@@ -158,8 +158,8 @@ export interface Harness {
 }
 
 export interface RunRequest {
-  frameworks: { id: string; options: FrameworkOptions }[]
-  harnesses: HarnessId[]
+  harnesses: { id: string; options: HarnessOptions }[]
+  agents: AgentId[]
   models: string[]
   optimizer_model?: string
   optimizer_effort?: Effort
@@ -173,10 +173,10 @@ export interface RunRequest {
 }
 
 export interface PreviewRun {
-  framework: string
-  options: FrameworkOptions
+  harness: string
+  options: HarnessOptions
   variant: string
-  harness: HarnessId
+  agent: AgentId
   model: string
   optimizer_model: string | null
   effort: Effort
@@ -227,7 +227,7 @@ export interface AgentEvent {
   usage?: { input?: number; output?: number; reasoning?: number; cached?: number } | null
   harness?: string | null
   model?: string | null
-  /** File edits: a unified diff derived from the harness's raw turn record, and why it is partial. */
+  /** File edits: a unified diff derived from the agent's raw turn record, and why it is partial. */
   diff?: string | null
   diff_note?: string | null
 }
@@ -260,7 +260,7 @@ export interface Transition {
   note?: string
 }
 
-/** notes/ after one harness turn (notes_history/turn-NNNN/); action_index is the move that turn played. */
+/** notes/ after one agent turn (notes_history/turn-NNNN/); action_index is the move that turn played. */
 export interface NotesHistoryTurn {
   turn: number
   kind: string | null
@@ -279,15 +279,15 @@ export interface NotesTurn {
 
 export interface RunRecord {
   id: string
-  /** calls/ holds every model request and response (harnesses/recorder.py). */
+  /** calls/ holds every model request and response (agents/recorder.py). */
   has_calls?: boolean
   config: Record<string, unknown>
   run_spec: Record<string, unknown> | null
   normalized: {
-    framework: string | null
-    variant: string | null
-    options: FrameworkOptions
     harness: string | null
+    variant: string | null
+    options: HarnessOptions
+    agent: string | null
     model: string | null
     effort: string | null
     game_id: string | null
@@ -378,7 +378,7 @@ export interface AvoCandidate {
 export interface AvoSnapshot {
   run_id: string
   game_id: string
-  harness: string | null
+  agent: string | null
   variant: string | null
   /** What scores a candidate: its solver's fresh run, or its own research session (no solver). */
   score: 'solver' | 'research'
@@ -501,7 +501,7 @@ export interface Measured {
   runs: number
   solved_runs: number
   best_levels: number | null
-  by_harness: Record<string, { runs: number; solved_runs: number; best_levels: number | null }>
+  by_agent: Record<string, { runs: number; solved_runs: number; best_levels: number | null }>
 }
 
 export interface BenchmarkGame {
@@ -568,7 +568,7 @@ export interface DiaryRunLink {
   found: boolean
   date?: string | null
   variant?: string
-  harness?: string | null
+  agent?: string | null
   model?: string | null
   game?: string | null
   status?: string

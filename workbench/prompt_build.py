@@ -1,6 +1,6 @@
 """A recorded session read top to bottom: the system prompt split into what we wrote (system_prompt.txt)
-and what the harness added, the tools offered, then one item per model call: what was new in its request
-and the model's answer. Built from the calls/ folders harnesses/recorder.py writes: each request resends
+and what the agent added, the tools offered, then one item per model call: what was new in its request
+and the model's answer. Built from the calls/ folders agents/recorder.py writes: each request resends
 the history, so only what is new in it is shown."""
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ import json
 import os
 from pathlib import Path
 
-from harnesses.recorder import view
+from agents.recorder import view
 
 # How each API carries the system prompt: a message role, or (Anthropic) a field of its own.
 SYSTEM_ROLE = {"chat-completions": "system", "anthropic-messages": "system field (not a message)",
@@ -38,7 +38,7 @@ def read_json(path: Path) -> dict:
 
 
 def read_sent(session: Path) -> list[str]:
-    """Our message of each turn (sent.jsonl), as passed to the harness."""
+    """Our message of each turn (sent.jsonl), as passed to the agent."""
     rows = []
     try:
         lines = (session / "sent.jsonl").read_text(encoding="utf-8").splitlines()
@@ -55,7 +55,7 @@ def read_sent(session: Path) -> list[str]:
 
 
 def split(text: str, ours: list[str]) -> list[dict]:
-    """The text as pieces {source, text}: 'ours' where one of our texts appears in it, 'harness' around it.
+    """The text as pieces {source, text}: 'ours' where one of our texts appears in it, 'harness' (the agent's own text) around it.
     Without any of our texts on record the whole text is 'unknown'."""
     known = [o for o in ours if o and o.strip()]
     if not known:
@@ -119,10 +119,10 @@ def summary_requests(records: list[dict], views: list[dict]) -> list[int]:
     return found
 
 
-def built_from(records: list[dict], views: list[dict], number: int, summaries: set[int], harness: str,
+def built_from(records: list[dict], views: list[dict], number: int, summaries: set[int], agent: str,
                ours: list[str]) -> list[dict]:
     """Each part of one request, {part, content, source}: where it comes from among the earlier calls'
-    answers, our game's tool results, our messages and the harness's own texts."""
+    answers, our game's tool results, our messages and the agent's own texts."""
     by_text, by_tool = {}, {}
     for earlier in range(number):
         response = records[earlier].get("response") or {}
@@ -156,7 +156,7 @@ def built_from(records: list[dict], views: list[dict], number: int, summaries: s
         else:
             content = text[:80] + ("…" if len(text) > 80 else "")
             written_by_us = any(piece["source"] == "ours" for piece in split(text, ours))
-            source = "us" if written_by_us else f"{harness}: a fixed text of its own"
+            source = "us" if written_by_us else f"{agent}: a fixed text of its own"
         rows.append({"part": f"message {index}, {message['role']}", "content": content, "source": source})
     return rows
 
@@ -182,7 +182,7 @@ def transcript(session: Path) -> dict:
     for tool in first["tools"]:
         definition = tool["definition"] if isinstance(tool["definition"], dict) else {}
         result["tools"].append({"name": tool["name"], "definition": definition})
-    harness = result["session"]["harness"] or "the harness"
+    agent = result["session"]["harness"] or "the agent"
     views = [view(record.get("request")) for record in records]
     summaries = set(summary_requests(records, views))
     previous, labels, replied = None, {}, set()
@@ -192,20 +192,20 @@ def transcript(session: Path) -> dict:
             kept = kept_messages(previous["messages"], shown["messages"], session / "calls")
             rewritten = kept < len(previous["messages"])
             if number in summaries:
-                notes.append(f"Compaction 1/2: {harness} asks the model to summarize the conversation so far, in a "
+                notes.append(f"Compaction 1/2: {agent} asks the model to summarize the conversation so far, in a "
                              "separate request with its own system prompt and no tools. The answer is the summary.")
             elif number - 1 in summaries:
                 notes.append(f"Compaction 2/2: the game goes on. The {len(views[number - 2]['messages'])} earlier "
-                             f"messages are no longer sent; {harness} sends the summary in their place.")
+                             f"messages are no longer sent; {agent} sends the summary in their place.")
             elif rewritten:
-                notes.append(f"{harness} rewrote the context: only {kept} of the {len(previous['messages'])} "
+                notes.append(f"{agent} rewrote the context: only {kept} of the {len(previous['messages'])} "
                              "earlier messages were sent again.")
             if previous["system"] != shown["system"]:
                 sent.append({"who": "system", "text": "\n\n".join(shown["system"])})
         for message in shown["messages"][kept:]:
             if message["role"] == "assistant":
                 # The model's answer to the previous call is that call's row; an assistant message it never
-                # wrote is the harness's, and after a rewrite earlier answers come back as new messages.
+                # wrote is the agent's, and after a rewrite earlier answers come back as new messages.
                 text = "\n".join(p.get("text") or "" for p in message["parts"] if p.get("kind") == "text").strip()
                 if text and text not in replied:
                     sent.append({"who": "model", "added": True, "text": text, "thinking": "", "tool_calls": []})
@@ -235,7 +235,7 @@ def transcript(session: Path) -> dict:
         replied.add((response.get("content") or "").strip())
         result["calls"].append({
             "call": record.get("call"), "compaction": number in summaries, "notes": notes, "sent": sent,
-            "built_from": built_from(records, views, number, summaries, harness, ours) if number - 1 in summaries else [],
+            "built_from": built_from(records, views, number, summaries, agent, ours) if number - 1 in summaries else [],
             "answer": {"thinking": response.get("reasoning") or "", "text": response.get("content") or "",
                        "tool_calls": tool_calls, "error": record.get("error") or ""}})
         previous = shown

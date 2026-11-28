@@ -85,7 +85,7 @@ export function RunsView() {
   const archiveRuns = archive.reduce((n, l) => n + l.runs.length, 0)
   const archivedByHand = archive.reduce((n, l) => n + l.runs.filter((r) => r.archived).length, 0)
   const selectedRuns = runs.filter((r) => selected.has(r.id))
-  const options = useMemo(() => ({ variant: distinct(runs, (r) => r.variant), harness: distinct(runs, (r) => r.harness), model: distinct(runs, (r) => r.model), game: distinct(runs, (r) => r.game) }), [runs])
+  const options = useMemo(() => ({ variant: distinct(runs, (r) => r.variant), agent: distinct(runs, (r) => r.agent), model: distinct(runs, (r) => r.model), game: distinct(runs, (r) => r.game) }), [runs])
   const anyFilter = Object.entries(filters).some(([key, value]) => value && !(key === 'status' && value === DEFAULT_STATUS))
   const showArchive = archiveOpen || Boolean(filters.job)
   const listProps = {
@@ -120,12 +120,12 @@ export function RunsView() {
       <div className="flex flex-wrap items-center gap-2 xl:flex-nowrap">
         <Input placeholder="Filter id, game, model…" value={filters.q} onChange={(e) => setFilter('q', e.target.value)} className="min-w-48 flex-1" />
         <Select value={filters.variant} onChange={(e) => setFilter('variant', e.target.value)} className={FILTER_SELECT}>
-          <option value="">Any framework</option>
+          <option value="">Any harness</option>
           {options.variant.map((variant) => <option key={variant} value={variant}>{variant}</option>)}
         </Select>
-        <Select value={filters.harness} onChange={(e) => setFilter('harness', e.target.value)} className={FILTER_SELECT}>
-          <option value="">Any harness</option>
-          {options.harness.map((h) => <option key={h} value={h}>{h}</option>)}
+        <Select value={filters.agent} onChange={(e) => setFilter('agent', e.target.value)} className={FILTER_SELECT}>
+          <option value="">Any agent</option>
+          {options.agent.map((h) => <option key={h} value={h}>{h}</option>)}
         </Select>
         <Select value={filters.model} onChange={(e) => setFilter('model', e.target.value)} className={FILTER_SELECT}>
           <option value="">Any model</option>
@@ -152,7 +152,7 @@ export function RunsView() {
           <RunList
             launches={current}
             {...listProps}
-            empty={<div className="rounded-xl border border-dashed border-line-strong px-5 py-4 text-[13px] text-muted">No run from the new harnesses matches.{archiveRuns > 0 && ' Older runs are in the archive below.'}</div>}
+            empty={<div className="rounded-xl border border-dashed border-line-strong px-5 py-4 text-[13px] text-muted">No run from the new agents matches.{archiveRuns > 0 && ' Older runs are in the archive below.'}</div>}
           />
           {archive.length > 0 && (
             <section className="flex flex-col gap-3">

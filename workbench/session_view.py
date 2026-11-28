@@ -1,6 +1,6 @@
 """Readable extras for one recorded agent session: the prompts we sent and a diff for every file edit.
 
-Only what a run already recorded is used. File edits come from the harness's raw turn records
+Only what a run already recorded is used. File edits come from the agent's raw turn records
 (`raw/turn-N.jsonl` next to `agent_events.jsonl`); prompts come from `system_prompt.txt`,
 `mission.md` (Harness² coach) and, for the turn-based Baseline, `transcript.jsonl` + `turns.jsonl`.
 """
@@ -35,7 +35,7 @@ def _strip_index(diff: str) -> str:
 
 
 def _ops_from_line(line: str) -> list[dict]:
-    """File operations in one raw harness line (OpenCode, Claude Code or Codex), in call order."""
+    """File operations in one raw agent line (OpenCode, Claude Code or Codex), in call order."""
     try:
         event = json.loads(line)
     except ValueError:

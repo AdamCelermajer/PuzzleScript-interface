@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
-from frameworks.registry import FRAMEWORKS
+from harnesses.registry import HARNESSES, SPEC_SCHEMA, current_names
 
 ROOT = Path(__file__).resolve().parents[1]
 RUN_ROOTS = ("output", "avo/output", "studies/codex_agent/output")
@@ -124,7 +124,7 @@ def live_containers() -> tuple[dict[str, str], str | None]:
     try:
         listing = subprocess.run(["docker", "ps", "--format", "{{.Names}}"],
                                  capture_output=True, text=True, timeout=5, check=True)
-        # harnesses.launch names run containers ps-agent-*; avo-isolated-* predates the harness revamp.
+        # agents.launch names run containers ps-agent-*; avo-isolated-* predates the harness revamp.
         names = [name for name in listing.stdout.split() if name.startswith(("ps-agent-", "avo-isolated-"))]
         if not names:
             return {}, None
@@ -165,15 +165,16 @@ def agent_identity(config: dict) -> dict:
             "optimizer_model": outer, "optimizer_provider": provider(outer) if outer else None}
 
 
-HARNESS_IDS = ("codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare")
-# Recorded identities of runs launched before the harnesses package existed.
-LEGACY_HARNESSES = {"codex": "codex", "tools": "bare", "raw": "bare-raw (legacy)", "opencode": "opencode (legacy)"}
-# run_spec.json schemas: v1 named a mode (baseline, baseline-plus, campaign); v2 names a framework.
-SPEC_SCHEMAS = ("run-spec-v1", "run-spec-v2")
+AGENT_IDS = ("codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare")
+# Recorded identities of runs launched before the agents package existed.
+LEGACY_AGENTS = {"codex": "codex", "tools": "bare", "raw": "bare-raw (legacy)", "opencode": "opencode (legacy)"}
+# run_spec.json schemas: v1 named a mode (baseline, baseline-plus, campaign); v2 names a harness (then
+# called a framework) and an agent (then called a harness); v3 says harness and agent.
+SPEC_SCHEMAS = ("run-spec-v1", "run-spec-v2", SPEC_SCHEMA)
 
 
 def read_run_spec(path: Path) -> dict:
-    """`run_spec.json` sits in the run output directory; for frameworks with an artifact
+    """`run_spec.json` sits in the run output directory; for harnesses with an artifact
     subfolder (AVO's `campaign/`) that is the parent of the directory the catalog identifies."""
     for candidate in (path / "run_spec.json", path.parent / "run_spec.json"):
         spec = read_json(candidate)
@@ -183,61 +184,63 @@ def read_run_spec(path: Path) -> dict:
 
 
 def spec_artifact(spec: dict) -> str | None:
-    """The artifact subfolder a run spec's framework writes to; None if this is no run spec."""
+    """The artifact subfolder a run spec's harness writes to; None if this is no run spec."""
     if spec.get("schema") not in SPEC_SCHEMAS:
         return None
-    framework = FRAMEWORKS.get(mode_identity(spec.get("mode"))[0] if spec["schema"] == "run-spec-v1" else spec.get("framework"))
-    return framework.artifact if framework else ""
+    harness = HARNESSES.get(mode_identity(spec.get("mode"))[0] if spec["schema"] == "run-spec-v1"
+                            else current_names(spec)["harness"])
+    return harness.artifact if harness else ""
 
 
 def mode_identity(mode: str | None, budget: dict | None = None, world_model_mode: str | None = None) -> tuple[str, dict]:
-    """(framework, options) for a run recorded with a v1 mode or a legacy condition."""
+    """(harness, options) for a run recorded with a v1 mode or a legacy condition."""
     budget = budget or {}
     if mode == "campaign":
         options = {key: budget.get(key) for key in ("max_evaluations", "research_moves", "solver_moves")}
         return "avo", {**options, "world_model_mode": world_model_mode}
     # Historical variants such as baseline-plus-plus keep their notes directory.
-    return "baseline", {"max_steps": budget.get("max_steps"), "notes": str(mode or "").startswith("baseline-plus")}
+    return "agentic", {"max_steps": budget.get("max_steps"), "notes": str(mode or "").startswith("baseline-plus")}
 
 
-def identity(framework: str, options: dict) -> dict:
+def identity(harness: str, options: dict) -> dict:
     options = {key: value for key, value in options.items() if value is not None}
-    known = FRAMEWORKS.get(framework)
-    return {"framework": framework, "options": options,
-            "variant": known.variant_label(options) if known else framework}
+    known = HARNESSES.get(harness)
+    return {"harness": harness, "options": options,
+            "variant": known.variant_label(options) if known else harness}
 
 
 def normalized_spec(path: Path, config: dict, is_avo: bool) -> dict:
     """One identity for every run: `run_spec.json` first, else the legacy config."""
     spec = read_run_spec(path)
-    if spec.get("schema") == "run-spec-v2":
-        fields = ("harness", "model", "optimizer_model", "optimizer_effort", "effort", "game_id", "backend_url",
+    if spec.get("schema") in ("run-spec-v2", SPEC_SCHEMA):
+        names = current_names(spec)
+        fields = ("agent", "model", "optimizer_model", "optimizer_effort", "effort", "game_id", "backend_url",
                   "max_wall_seconds", "provider", "continued_from", "created_at")
-        return {**identity(spec.get("framework"), spec.get("options") or {}),
-                **{key: spec.get(key) for key in fields}, "spec_source": "run_spec"}
+        return {**identity(names["harness"], spec.get("options") or {}),
+                **{key: names.get(key) for key in fields}, "spec_source": "run_spec"}
     if spec:
         budget = spec.get("budget") or {}
-        fields = ("harness", "model", "optimizer_model", "optimizer_effort", "effort", "game_id", "backend_url",
+        fields = ("model", "optimizer_model", "optimizer_effort", "effort", "game_id", "backend_url",
                   "provider", "continued_from", "created_at")
         return {**identity(*mode_identity(spec.get("mode"), budget, spec.get("world_model_mode"))),
-                **{key: spec.get(key) for key in fields}, "max_wall_seconds": budget.get("max_wall_seconds"),
-                "spec_source": "run_spec"}
-    agent = agent_identity(config)
-    harness = LEGACY_HARNESSES.get(agent["agent_backend"], agent["agent_backend"])
+                "agent": current_names(spec)["agent"], **{key: spec.get(key) for key in fields},
+                "max_wall_seconds": budget.get("max_wall_seconds"), "spec_source": "run_spec"}
+    recorded = agent_identity(config)
+    agent = LEGACY_AGENTS.get(recorded["agent_backend"], recorded["agent_backend"])
     if is_avo:
         player = config.get("player") or {}
         settings = config.get("profile_settings") or {}
         budget = {"max_evaluations": config.get("max_evaluations"), "research_moves": player.get("max_environment_steps"),
                   "solver_moves": config.get("fresh_solver_max_environment_steps")}
         return {**identity(*mode_identity("campaign", budget, config.get("world_model_mode"))),
-                "harness": harness, "model": player.get("model"),
+                "agent": agent, "model": player.get("model"),
                 "optimizer_model": config.get("optimizer_model"), "optimizer_effort": config.get("optimizer_effort"),
                 "effort": player.get("effort"), "game_id": settings.get("game_id"),
                 "backend_url": settings.get("backend_url"), "max_wall_seconds": config.get("max_wall_seconds"),
                 "provider": config.get("provider") or "", "continued_from": None, "created_at": None,
                 "spec_source": "legacy"}
     return {**identity(*mode_identity(config.get("condition"), {"max_steps": config.get("max_steps")})),
-            "harness": harness, "model": config.get("model"), "optimizer_model": None, "optimizer_effort": None,
+            "agent": agent, "model": config.get("model"), "optimizer_model": None, "optimizer_effort": None,
             "effort": config.get("reasoning_effort"), "game_id": config.get("game_id"),
             "backend_url": config.get("backend_url"), "max_wall_seconds": config.get("max_wall_seconds"),
             "provider": config.get("provider") or "", "continued_from": config.get("continuation_from"),
@@ -245,13 +248,14 @@ def normalized_spec(path: Path, config: dict, is_avo: bool) -> dict:
 
 
 def normalized_row(row: dict) -> dict:
-    """Framework/harness for a queued manifest row that has no artifacts yet."""
+    """Harness/agent for a queued manifest row that has no artifacts yet."""
+    names = current_names(row)
     backend = row.get("agent_backend", "codex")
-    harness = row.get("harness") or LEGACY_HARNESSES.get(backend, backend)
-    if row.get("framework"):
-        return {**identity(row["framework"], row.get("options") or {}), "harness": harness}
+    agent = names["agent"] or LEGACY_AGENTS.get(backend, backend)
+    if names["harness"]:
+        return {**identity(names["harness"], row.get("options") or {}), "agent": agent}
     mode = row.get("mode") or ("campaign" if row.get("kind") == "avo" else row.get("condition"))
-    return {**identity(*mode_identity(mode, row.get("budget"), row.get("world_model_mode"))), "harness": harness}
+    return {**identity(*mode_identity(mode, row.get("budget"), row.get("world_model_mode"))), "agent": agent}
 
 
 def result_inputs(config: dict, evaluations: list[dict], finalized: bool) -> dict:
@@ -286,7 +290,7 @@ def result_inputs(config: dict, evaluations: list[dict], finalized: bool) -> dic
 def level_fields(config: dict, options: dict, result: dict) -> dict:
     """Where a direct-play run started, the level it was a task on (one level only), and that level's score.
 
-    ``stop_after_levels`` counts from the start level (frameworks/levels.py), so stopping after one level is the
+    ``stop_after_levels`` counts from the start level (harnesses/levels.py), so stopping after one level is the
     one-level task, also for runs recorded before start levels existed (level 1).
     """
     start = config.get("start_level") or options.get("start_level") or 1
@@ -380,7 +384,7 @@ def snapshot(root: Path = ROOT, containers: dict | None = None) -> dict:
         jobs.append({"id": job_id, "kind": kind, "status": status,
                      "comparison": job.get("config", {}).get("comparison", False),
                      "created_at": job.get("created_at"), "parallel": job.get("config", {}).get("parallel"),
-                     "error": job.get("error"), "runs": job.get("runs", []),
+                     "error": job.get("error"), "runs": [current_names(row) for row in job.get("runs", [])],
                      "can_pause": kind in {"avo", "matrix"} and fresh and status in {"starting", "running"},
                      "can_stop": fresh and status in {"starting", "running"}, "can_resume": resumable,
                      "can_dismiss": resumable and not dismissed,
@@ -443,7 +447,7 @@ def snapshot(root: Path = ROOT, containers: dict | None = None) -> dict:
             terminal_children[run_id] = "cancelled"
         transition = last_record(path / "transitions.jsonl") if not is_avo else {}
         spec = normalized_spec(path, config, is_avo)
-        rollouts = harness2_rollouts(path, spec["options"]) if spec["framework"] == "harness2" else None
+        rollouts = harness2_rollouts(path, spec["options"]) if spec["harness"] == "harness2" else None
         fitness = [e["fitness"] for e in evaluations if isinstance(e.get("fitness"), (int, float))]
         solved = result.get("success" if is_avo else "solved") is True or any(e.get("success") is True for e in evaluations)
         activity = modified([path / "run_config.json", path / "evolution_config.json", path / "lineage.json",
@@ -456,16 +460,16 @@ def snapshot(root: Path = ROOT, containers: dict | None = None) -> dict:
         can_continue = not is_avo and result.get("reason") == "step_budget_exhausted" and not solved
         rows.append({"id": run_id, "kind": "avo" if is_avo else "codex", "batch": batch,
                      **agent_identity(config),
-                     **({"agent_backend": spec["harness"]} if spec["spec_source"] == "run_spec" else {}),
+                     **({"agent_backend": spec["agent"]} if spec["spec_source"] == "run_spec" else {}),
                      # Normalized identity shared by old and new runs (run_spec.json first).
-                     "framework": spec["framework"], "variant": spec["variant"], "options": spec["options"],
-                     "max_wall_seconds": spec["max_wall_seconds"], "harness": spec["harness"], "effort": spec["effort"],
+                     "harness": spec["harness"], "variant": spec["variant"], "options": spec["options"],
+                     "max_wall_seconds": spec["max_wall_seconds"], "agent": spec["agent"], "effort": spec["effort"],
                      "optimizer_effort": spec["optimizer_effort"],
-                     # Frameworks without a run_config.json (Harness²) record the optimizer only in run_spec.json.
+                     # Harnesses without a run_config.json (Harness²) record the optimizer only in run_spec.json.
                      "optimizer_model": config.get("optimizer_model") or spec.get("optimizer_model"),
                      "provider": spec["provider"], "spec_source": spec["spec_source"],
                      "continued_from": spec["continued_from"],
-                     "resumable": (can_resume or can_continue) and spec["harness"] in HARNESS_IDS,
+                     "resumable": (can_resume or can_continue) and spec["agent"] in AGENT_IDS,
                      "log_href": f"/api/workbench/experiments/log?job={quote(owner[0], safe='')}&run={quote(Path(owner[1]['output']).name)}" if owner else None,
                      # Per-run stop (`POST /experiments/stop-run?job=<batch>&run=<job_run>`).
                      "job_run": (job_run_name(owner[1]) or None) if owner else None,
@@ -497,7 +501,7 @@ def snapshot(root: Path = ROOT, containers: dict | None = None) -> dict:
     present = {r["id"] for r in rows}
     for run_id, (job_id, row, fresh) in owners.items():
         if run_id not in present:
-            public_row = {k: v for k, v in row.items() if k not in {"command", "output", "mode"}}
+            public_row = {k: v for k, v in current_names(row).items() if k not in {"command", "output", "mode"}}
             status, status_source = (row.get("status", "queued") if fresh or row.get("status") in {"paused", "cancelled", "failed", "completed"} else "unconfirmed"), "Batch worker"
             if status == "failed" and run_id in stopped_ids:
                 status, status_source = "cancelled", "Stopped by you (per-run stop)"

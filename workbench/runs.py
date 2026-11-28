@@ -1,4 +1,4 @@
-"""Unified run matrix, launch and resume for `python -m harnesses.launch` (revamp contract §2-4)."""
+"""Unified run matrix, launch and resume for `python -m agents.launch` (revamp contract §2-4)."""
 from __future__ import annotations
 
 import os
@@ -16,17 +16,17 @@ from uuid import uuid4
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from frameworks.base import Framework
-from frameworks.registry import FRAMEWORKS, get_framework
+from harnesses.base import Harness
+from harnesses.registry import HARNESSES, get_harness
 
-from workbench.catalog import (HARNESS_IDS, ROOT, legacy_enqueue_backend, live_containers, normalized_spec,
+from workbench.catalog import (AGENT_IDS, ROOT, legacy_enqueue_backend, live_containers, normalized_spec,
                                read_json, run_path)
-from workbench.harness_catalog import model_error, model_provider
+from workbench.agent_catalog import model_error, model_provider
 
-Harness = Literal["codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare"]
+Agent = Literal["codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare"]
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
-LAUNCH = ["uv", "run", "python", "-m", "harnesses.launch"]
+LAUNCH = ["uv", "run", "python", "-m", "agents.launch"]
 DEFAULT_BACKEND_URL = "http://host.docker.internal:8000"
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "host.docker.internal"}
 ENQUEUE_GAME = "ps_enqueue-v1"
@@ -40,8 +40,8 @@ class Conflict(ValueError):
     """The request is valid but the run's current state forbids it (HTTP 409)."""
 
 
-class FrameworkChoice(BaseModel):
-    """One framework with its options; the same framework may appear twice with different options."""
+class HarnessChoice(BaseModel):
+    """One harness with its options; the same harness may appear twice with different options."""
     model_config = ConfigDict(extra="forbid")
     id: str
     options: dict[str, Any] = Field(default_factory=dict)
@@ -49,17 +49,17 @@ class FrameworkChoice(BaseModel):
     @field_validator("id")
     @classmethod
     def known(cls, value: str) -> str:
-        get_framework(value)
+        get_harness(value)
         return value
 
     def checked(self) -> dict[str, Any]:
-        return get_framework(self.id).check_options(self.options)
+        return get_harness(self.id).check_options(self.options)
 
 
 class RunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    frameworks: list[FrameworkChoice] = Field(min_length=1, max_length=6)
-    harnesses: list[Harness] = Field(min_length=1, max_length=5)
+    harnesses: list[HarnessChoice] = Field(min_length=1, max_length=6)
+    agents: list[Agent] = Field(min_length=1, max_length=5)
     models: list[str] = Field(min_length=1, max_length=12)
     optimizer_model: str | None = None
     optimizer_effort: Effort | None = None
@@ -79,7 +79,7 @@ class RunRequest(BaseModel):
             raise ValueError("Invalid game or model name")
         return list(dict.fromkeys(values))
 
-    @field_validator("harnesses", "efforts")
+    @field_validator("agents", "efforts")
     @classmethod
     def unique(cls, values: list[str]) -> list[str]:
         return list(dict.fromkeys(values))
@@ -103,7 +103,7 @@ def clean_url(value: str) -> str:
 
 
 def default_backend_url() -> str:
-    """One setting for every harness: all of them run inside Docker."""
+    """One setting for every agent: all of them run inside Docker."""
     return clean_url(os.environ.get("WORKBENCH_BACKEND_URL") or DEFAULT_BACKEND_URL)
 
 
@@ -116,20 +116,20 @@ def game_backend(game: str, backend_url: str) -> str:
     return backend_url
 
 
-def launch_command(*, framework: Framework, options: dict, harness: str, model: str, effort: str, game_id: str,
+def launch_command(*, harness: Harness, options: dict, agent: str, model: str, effort: str, game_id: str,
                    backend_url: str, output: Path, max_wall_seconds: int, optimizer_model: str | None = None,
                    optimizer_effort: str | None = None, provider: str = "", resume: bool = False,
                    continue_from: Path | None = None) -> list[str]:
-    command = [*LAUNCH, "--framework", framework.id, "--harness", harness, "--model", model, "--effort", effort,
+    command = [*LAUNCH, "--harness", harness.id, "--agent", agent, "--model", model, "--effort", effort,
                "--game-id", game_id, "--backend-url", backend_url, "--output-dir", str(output),
                "--max-wall-seconds", str(int(max_wall_seconds or 0))]
-    for option in framework.options:
+    for option in harness.options:
         value = options.get(option.name, option.default)
         if option.kind == "bool":
             command += [option.flag] if value else []
         else:
             command += [option.flag, str(value)]
-    if framework.optimizer:
+    if harness.optimizer:
         command += ["--optimizer-model", optimizer_model or model, "--optimizer-effort", optimizer_effort or effort]
     if provider:
         command += ["--provider", provider]
@@ -141,39 +141,39 @@ def launch_command(*, framework: Framework, options: dict, harness: str, model: 
 
 
 def validate_request(config: RunRequest) -> tuple[list[tuple[str, str]], list[str]]:
-    """Return the valid (harness, model) pairs plus warnings, or raise ValueError."""
-    for choice in config.frameworks:
+    """Return the valid (agent, model) pairs plus warnings, or raise ValueError."""
+    for choice in config.harnesses:
         choice.checked()
-    optimizer = any(get_framework(choice.id).optimizer for choice in config.frameworks)
+    optimizer = any(get_harness(choice.id).optimizer for choice in config.harnesses)
     if not optimizer:
         for field in ("optimizer_model", "optimizer_effort"):
             if field in config.model_fields_set:
-                raise ValueError(f"{field} applies only to frameworks with an optimizer "
-                                 f"({', '.join(f.id for f in FRAMEWORKS.values() if f.optimizer)})")
+                raise ValueError(f"{field} applies only to harnesses with an optimizer "
+                                 f"({', '.join(f.id for f in HARNESSES.values() if f.optimizer)})")
     if config.provider:
-        if any(h not in {"opencode", "opencode-lean", "bare"} for h in config.harnesses):
-            raise ValueError("Provider pinning applies only to the opencode, opencode-lean and bare harnesses")
+        if any(h not in {"opencode", "opencode-lean", "bare"} for h in config.agents):
+            raise ValueError("Provider pinning applies only to the opencode, opencode-lean and bare agents")
         pinned = config.models + ([config.optimizer_model] if config.optimizer_model else [])
         if any(model_provider(m) not in {"openrouter", "nanogpt"} for m in pinned):
             raise ValueError("Provider pinning is only supported for OpenRouter and NanoGPT models")
-        if "bare" in config.harnesses and any(model_provider(m) == "nanogpt" for m in pinned):
-            raise ValueError("NanoGPT host pinning applies to the opencode harness only")
+        if "bare" in config.agents and any(model_provider(m) == "nanogpt" for m in pinned):
+            raise ValueError("NanoGPT host pinning applies to the opencode agent only")
     pairs, warnings, fitting = [], [], set()
-    for harness, model in product(config.harnesses, config.models):
-        reason = model_error(harness, model)
+    for agent, model in product(config.agents, config.models):
+        reason = model_error(agent, model)
         if reason is None:
-            pairs.append((harness, model))
+            pairs.append((agent, model))
             fitting.add(model)
-        elif len(config.harnesses) > 1:
-            warnings.append(f"Skipped {harness} × {model}: {reason}")
+        elif len(config.agents) > 1:
+            warnings.append(f"Skipped {agent} × {model}: {reason}")
         else:
             raise ValueError(reason)
     unmatched = [m for m in config.models if m not in fitting]
     if unmatched:
-        raise ValueError(f"No selected harness runs {', '.join(unmatched)}")
+        raise ValueError(f"No selected agent runs {', '.join(unmatched)}")
     if optimizer and config.optimizer_model:
-        for harness in {h for h, _ in pairs}:
-            reason = model_error(harness, config.optimizer_model)
+        for agent in {h for h, _ in pairs}:
+            reason = model_error(agent, config.optimizer_model)
             if reason:
                 raise ValueError(f"Optimizer model: {reason}")
     return pairs, warnings
@@ -182,33 +182,33 @@ def validate_request(config: RunRequest) -> tuple[list[tuple[str, str]], list[st
 def plan_matrix(config: RunRequest, directory: Path, root: Path = ROOT) -> tuple[list[dict], list[str]]:
     pairs, warnings = validate_request(config)
     backend = config.backend_url or default_backend_url()
-    combos = list(product(config.games, config.frameworks, pairs, config.efforts, range(config.repeats)))
+    combos = list(product(config.games, config.harnesses, pairs, config.efforts, range(config.repeats)))
     if not combos:
         raise ValueError("The selection produces no runs")
     if len(combos) > MAX_RUNS:
         raise ValueError(f"A batch can contain at most {MAX_RUNS} runs (this selection has {len(combos)})")
     rows, matches = [], {}
     enqueue_warned = False
-    for index, (game, choice, (harness, model), effort, repeat) in enumerate(combos, 1):
+    for index, (game, choice, (agent, model), effort, repeat) in enumerate(combos, 1):
         url = game_backend(game, backend)
         if url != backend and not enqueue_warned:
             enqueue_warned = True
             warnings.append(f"{ENQUEUE_GAME} uses its dedicated ondemand engine at {url}; "
                             "start scripts/start-enqueue-backend.ps1 and keep it running")
-        framework, options = get_framework(choice.id), choice.checked()
+        harness, options = get_harness(choice.id), choice.checked()
         output = directory / f"run-{index:04d}"
-        optimizer_model = (config.optimizer_model or model) if framework.optimizer else None
-        optimizer_effort = (config.optimizer_effort or effort) if framework.optimizer else None
-        command = launch_command(framework=framework, options=options, harness=harness, model=model, effort=effort,
+        optimizer_model = (config.optimizer_model or model) if harness.optimizer else None
+        optimizer_effort = (config.optimizer_effort or effort) if harness.optimizer else None
+        command = launch_command(harness=harness, options=options, agent=agent, model=model, effort=effort,
                                  game_id=game, backend_url=url, output=output, max_wall_seconds=config.max_wall_seconds,
                                  optimizer_model=optimizer_model, optimizer_effort=optimizer_effort,
                                  provider=config.provider)
-        artifact = output / framework.artifact if framework.artifact else output
-        match_id = matches.setdefault((game, harness, model, effort, repeat), f"match-{len(matches) + 1:04d}")
+        artifact = output / harness.artifact if harness.artifact else output
+        match_id = matches.setdefault((game, agent, model, effort, repeat), f"match-{len(matches) + 1:04d}")
         rows.append({"id": artifact.relative_to(root).as_posix(), "launcher": "harnesses",
-                     "kind": "avo" if framework.id == "avo" else "codex", "framework": framework.id,
-                     "options": options, "variant": framework.variant_label(options), "harness": harness,
-                     "agent_backend": harness, "model": model, "model_provider": model_provider(model),
+                     "kind": "avo" if harness.id == "avo" else "codex", "harness": harness.id,
+                     "options": options, "variant": harness.variant_label(options), "agent": agent,
+                     "agent_backend": agent, "model": model, "model_provider": model_provider(model),
                      "optimizer_model": optimizer_model, "effort": effort, "optimizer_effort": optimizer_effort,
                      "game_id": game, "backend_url": url, "provider": config.provider or None,
                      "repeat": repeat + 1, "match_id": match_id, "pair_id": None,
@@ -268,34 +268,34 @@ def find_owner(run_id: str, root: Path) -> tuple[Path, dict, dict, bool] | None:
 
 def plan_resume(run_id: str, output: Path, root: Path = ROOT, carry_moves: bool = False) -> tuple[dict, Path]:
     """Prepare one restarted run in `output`; returns its manifest row and the source
-    marker path. Frameworks that resume (AVO) copy the saved run and pass `--resume`;
-    frameworks that continue (baseline) replay the parent with `--continue-from`."""
+    marker path. Harnesses that resume (AVO) copy the saved run and pass `--resume`;
+    harnesses that continue (agentic) replay the parent with `--continue-from`."""
     path = run_path(run_id, root)
     is_avo = (path / "evolution_config.json").is_file()
     config = read_json(path / ("evolution_config.json" if is_avo else "run_config.json"))
     spec = normalized_spec(path, config, is_avo)
     if not config and spec["spec_source"] != "run_spec":
         raise ValueError("Run not found")
-    if spec["harness"] not in HARNESS_IDS:
-        raise Conflict(f"Runs recorded with the {spec['harness']} harness cannot be resumed")
+    if spec["agent"] not in AGENT_IDS:
+        raise Conflict(f"Runs recorded with the {spec['agent']} agent cannot be resumed")
     if not spec["model"] or not spec["game_id"]:
         raise ValueError("The saved run does not record its model and game")
     owner = find_owner(run_id, root)
     if owner and owner[3] and owner[2].get("status") in ACTIVE:
         raise Conflict("This run is still active in its batch")
-    framework = FRAMEWORKS.get(spec["framework"])
-    if framework is None:
-        raise Conflict(f"The {spec['framework']} framework no longer exists")
-    options = framework.check_options({k: v for k, v in spec["options"].items()
-                                       if k in {o.name for o in framework.options}}
+    harness = HARNESSES.get(spec["harness"])
+    if harness is None:
+        raise Conflict(f"The {spec['harness']} harness no longer exists")
+    options = harness.check_options({k: v for k, v in spec["options"].items()
+                                       if k in {o.name for o in harness.options}}
                                       | ({"carry_moves": True} if carry_moves else {}))
-    common = dict(framework=framework, options=options, harness=spec["harness"], model=spec["model"],
+    common = dict(harness=harness, options=options, agent=spec["agent"], model=spec["model"],
                   effort=spec["effort"] or "medium", game_id=spec["game_id"],
                   backend_url=spec["backend_url"] or default_backend_url(), output=output,
                   max_wall_seconds=spec["max_wall_seconds"] or 0, provider=spec["provider"] or "")
-    if framework.restart == "resume":
-        if not framework.artifact or path.name != framework.artifact:
-            raise ValueError(f"Only runs saved as <run>/{framework.artifact} can be resumed")
+    if harness.restart == "resume":
+        if not harness.artifact or path.name != harness.artifact:
+            raise ValueError(f"Only runs saved as <run>/{harness.artifact} can be resumed")
         if live_containers()[0].get(str(path.parent.resolve()).casefold()):
             raise Conflict("Docker reports this campaign running")
         marker = path.parent / "recovery.json"
@@ -310,7 +310,7 @@ def plan_resume(run_id: str, output: Path, root: Path = ROOT, carry_moves: bool 
         if complete:
             shutil.rmtree(output, ignore_errors=True)
             raise ValueError("This campaign already has a final result")
-        artifact = output / framework.artifact
+        artifact = output / harness.artifact
         command = launch_command(**common, optimizer_model=spec["optimizer_model"],
                                  optimizer_effort=spec["optimizer_effort"], resume=True)
     else:
@@ -323,11 +323,11 @@ def plan_resume(run_id: str, output: Path, root: Path = ROOT, carry_moves: bool 
         command = launch_command(**common, optimizer_model=spec["optimizer_model"],
                                  optimizer_effort=spec["optimizer_effort"], continue_from=path)
     row = {"id": artifact.relative_to(root).as_posix(), "launcher": "harnesses",
-           "kind": "avo" if framework.id == "avo" else "codex", "framework": framework.id, "options": options,
-           "variant": framework.variant_label(options), "harness": spec["harness"], "agent_backend": spec["harness"],
+           "kind": "avo" if harness.id == "avo" else "codex", "harness": harness.id, "options": options,
+           "variant": harness.variant_label(options), "agent": spec["agent"], "agent_backend": spec["agent"],
            "model": spec["model"], "model_provider": model_provider(spec["model"]),
-           "optimizer_model": spec["optimizer_model"] if framework.optimizer else None, "effort": spec["effort"],
-           "optimizer_effort": spec["optimizer_effort"] if framework.optimizer else None, "game_id": spec["game_id"],
+           "optimizer_model": spec["optimizer_model"] if harness.optimizer else None, "effort": spec["effort"],
+           "optimizer_effort": spec["optimizer_effort"] if harness.optimizer else None, "game_id": spec["game_id"],
            "provider": spec["provider"] or None, "repeat": 1,
            "pair_id": None, "resumed_from": run_id, "max_wall_seconds": int(spec["max_wall_seconds"] or 0),
            "output": str(output), "command": command, "status": "queued"}
