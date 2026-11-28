@@ -266,7 +266,7 @@ def _turn(session, instruction: str, timeout: float | None):
 def play(env, output_dir: Path, *, harness: str, model: str, effort: str, provider: str, max_steps: int,
          max_wall_seconds: float, harness_dir: Path | None, notes: bool = False, max_turns: int = 40,
          stop_after_levels: int = 0, start_level: int = 1, hide_budget: bool = False,
-         temperature: float | None = None, parent: Path | None = None) -> dict:
+         temperature: float | None = None, parent: Path | None = None, compact_at: int = 0) -> dict:
     """``env`` already opens at ``start_level``; ``stop_after_levels`` counts from it."""
     output_dir.mkdir(parents=True, exist_ok=True)
     workspace = Path(tempfile.mkdtemp(prefix="agent-player-"))
@@ -283,6 +283,10 @@ def play(env, output_dir: Path, *, harness: str, model: str, effort: str, provid
             if not hasattr(new, "temperature"):
                 raise ValueError(f"{harness} cannot set a temperature")
             new.temperature = temperature
+        if compact_at:
+            if not hasattr(new, "compact_at"):
+                raise ValueError(f"{harness} cannot set compact_at")
+            new.compact_at = compact_at
         new.game_tools = baseline_prompt.game_tools("agent", new, str(server.script))
         new.start(workspace, baseline_prompt.system_prompt("agent", bool(new.game_tools), str(server.script)), model,
                   effort, "player", output_dir, provider=provider)
@@ -380,6 +384,7 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--notes", action="store_true",
                         help="Recorded only: since 2 Nov 2026 the shared baseline prompt always offers the folder for notes.")
     parser.add_argument("--temperature", type=float, default=None, help="Sampling temperature; default: the harness's own.")
+    parser.add_argument("--compact-at", type=int, default=0, help="OpenCode: compact at about this many tokens (0: its own trigger).")
     parser.add_argument("--hide-budget", action="store_true",
                         help="Do not tell the player how many actions it has; the limit still applies.")
     parser.add_argument("--continue-from", type=Path, default=None,
@@ -397,6 +402,7 @@ def main(argv: list[str] | None = None) -> None:
         "backend_url": args.backend_url, "max_steps": args.max_steps, "max_wall_seconds": args.max_wall_seconds,
         "start": args.start or None, "stop_after_levels": args.stop_after_levels or None,
         "start_level": args.start_level, "hide_budget": args.hide_budget, "temperature": args.temperature,
+        "compact_at": args.compact_at or None,
         "continuation_from": str(args.continue_from.resolve()) if args.continue_from else None,
     }, indent=2), encoding="utf-8")
     try:  # a level beyond the game's last one, or a game service without start levels
@@ -405,7 +411,7 @@ def main(argv: list[str] | None = None) -> None:
                       provider=args.provider, max_steps=args.max_steps, max_wall_seconds=args.max_wall_seconds,
                       harness_dir=args.harness_dir, notes=args.notes, stop_after_levels=args.stop_after_levels,
                       start_level=args.start_level, hide_budget=args.hide_budget, temperature=args.temperature,
-                      parent=args.continue_from)
+                      parent=args.continue_from, compact_at=args.compact_at)
     except (ValueError, RuntimeError) as exc:
         raise SystemExit(f"error: {exc}") from exc
     print(f"levels_completed={result['levels_completed']} actions={result['action_count']} reason={result['reason']}")

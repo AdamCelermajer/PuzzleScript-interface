@@ -213,7 +213,7 @@ def serve(monkeypatch, served=None, error=None):
 def test_opencode_vast_declares_endpoint_limits_thinking_and_records_them(tmp_path, monkeypatch):
     monkeypatch.setenv("VAST_LLM_BASE_URL", "http://host.docker.internal:18100/v1/")
     calls = serve(monkeypatch, [{"id": "q3.8-27b-fp8", "root": "Qwen/Qwen3.8-27B-FP8", "max_model_len": 262144}])
-    session = started("opencode", tmp_path, "vast/q3.8-27b-fp8")
+    session = started("opencode", tmp_path, "vast/q3.8-27b-fp8", effort="xhigh")
     assert calls == ["http://host.docker.internal:18100/v1/models"]
     provider = json.loads(Path(session.env["OPENCODE_CONFIG"]).read_text())["provider"]["vast"]
     assert provider["npm"] == "@ai-sdk/openai-compatible"
@@ -230,6 +230,20 @@ def test_opencode_vast_declares_endpoint_limits_thinking_and_records_them(tmp_pa
     assert manifest["thinking"]["reasoning_effort"] == "xhigh" and manifest["sampling"].startswith("temperature 1.0")
     command = session.command("play", [])
     assert command[command.index("-m") + 1] == "vast/q3.8-27b-fp8"
+    assert "compaction" not in json.loads(Path(session.env["OPENCODE_CONFIG"]).read_text())  # OpenCode's own trigger
+
+
+def test_opencode_vast_effort_follows_the_run_and_compact_at_sets_reserved(tmp_path, monkeypatch):
+    serve(monkeypatch, [{"id": "q3.8-27b-fp8", "root": "Qwen/Qwen3.8-27B-FP8", "max_model_len": 262144}])
+    session = create_session("opencode")
+    session.compact_at = 48_000
+    session.start(tmp_path / "ws", "SYSTEM PROMPT", "vast/q3.8-27b-fp8", "low", "player", tmp_path / "analysis")
+    config = json.loads(Path(session.env["OPENCODE_CONFIG"]).read_text())
+    model = config["provider"]["vast"]["models"]["q3.8-27b-fp8"]
+    assert model["options"] == {"chat_template_kwargs": {"enable_thinking": True, "reasoning_effort": "low"}}
+    assert config["compaction"] == {"auto": True, "reserved": 262144 - 48_000}
+    assert model["limit"] == {"context": 262144, "output": 64000, "input": 262144}  # OpenCode reads reserved only with input
+    assert json.loads((session.analysis_dir / "session.json").read_text())["compact_at"] == 48_000
 
 
 def test_opencode_vast_fails_fast_when_the_endpoint_is_down_or_serves_another_model(tmp_path, monkeypatch):
@@ -421,3 +435,17 @@ def test_session_classes_are_registered():
     assert isinstance(create_session("claude-code"), ClaudeCodeSession)
     assert isinstance(create_session("opencode"), OpenCodeSession)
     assert isinstance(create_session("antigravity"), AntigravitySession)
+
+
+def test_opencode_lean_installs_the_game_compaction_prompt_and_plain_opencode_does_not(tmp_path, monkeypatch):
+    serve(monkeypatch, [{"id": "q3.8-27b-fp8", "root": "Qwen/Qwen3.8-27B-FP8", "max_model_len": 262144}])
+    lean = started("opencode-lean", tmp_path / "lean", "vast/q3.8-27b-fp8")
+    plugin = Path(lean.env["XDG_CONFIG_HOME"]) / "opencode" / "plugin" / "game-compaction.js"
+    source = plugin.read_text(encoding="utf-8")
+    assert '"experimental.session.compacting"' in source and "output.context.push" in source and "output.prompt" not in source
+    assert "Rules guessed, not yet tested" in source
+    assert 'input.agent === "compaction"' in source and "maxOutputTokens = 4000" in source
+    assert '"Continue playing."' in source and "Continue if you have next steps" in source
+    assert "plus ours" in json.loads((lean.analysis_dir / "session.json").read_text())["compaction_prompt"]
+    plain = started("opencode", tmp_path / "plain", "vast/q3.8-27b-fp8")
+    assert not (Path(plain.env["XDG_CONFIG_HOME"]) / "opencode" / "plugin").exists()

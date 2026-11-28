@@ -40,9 +40,10 @@ MODEL_LISTS = {"openrouter": "https://openrouter.ai/api/v1/models",
 # (from the Alibaba/Novita/Phala endpoints), so OpenCode would never compact, and a 262k host
 # rejects the request first. Declaring the real limit makes OpenCode compact near 198k instead.
 KNOWN_CONTEXT = {("openrouter", "qwen/qwen3.8-27b"): 262_144}
-# Qwen3.8's maximum thinking, asked for in every vast.ai request (the server defaults to the same).
-# OpenCode sends no effort for this provider, so --effort does not change it.
-VAST_THINKING = {"enable_thinking": True, "reasoning_effort": "xhigh"}
+# Qwen3.8's thinking, asked for in every vast.ai request through the chat template. OpenCode sends no
+# effort for this provider, so --effort is passed here (max -> xhigh, the template's ceiling).
+def vast_thinking(effort: str) -> dict[str, Any]:
+    return {"enable_thinking": True, "reasoning_effort": VARIANT.get(effort, "xhigh")}
 # OpenCode forces temperature 0.55 and top_p 1 on any id containing "qwen" and sends no top_k (the vast
 # served name has no "qwen", so vLLM used the model's own). Qwen's thinking-mode settings (model card,
 # generation_config.json) replace them; top_k goes in the request body with the model options.
@@ -50,7 +51,7 @@ QWEN_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}
 # OpenCode sends no effort for "qwen" ids either (--variant is a no-op), so OpenRouter gets it in the body.
 
 
-def vast_model(native_model: str) -> dict[str, Any]:
+def vast_model(native_model: str, effort: str = "xhigh") -> dict[str, Any]:
     """The self-hosted endpoint and the weights behind the served name (vLLM ``/v1/models``)."""
     endpoint = (os.environ.get("VAST_LLM_BASE_URL") or VAST_BASE_URL).rstrip("/")
     try:
@@ -67,7 +68,7 @@ def vast_model(native_model: str) -> dict[str, Any]:
     # Declared limits make OpenCode compact near the context end instead of overflowing it.
     limit = {"context": served[native_model].get("max_model_len"), "output": OUTPUT_TOKEN_MAX}
     return {"endpoint": endpoint, "served_model": native_model, "served_weights": served[native_model].get("root"),
-            "opencode_limit": limit, "thinking": VAST_THINKING, "sampling": sampling}
+            "opencode_limit": limit, "thinking": vast_thinking(effort), "sampling": sampling}
 
 
 @functools.lru_cache(maxsize=None)
@@ -91,7 +92,8 @@ def image_input(provider: str, native_model: str) -> bool | None:
 
 def opencode_config(provider: str, native_model: str, instructions: Path, pin_provider: str = "",
                     images: bool = True, served: dict[str, Any] | None = None, effort: str = "",
-                    base_url: str = "", lean: bool = False, temperature: float | None = None) -> dict[str, Any]:
+                    base_url: str = "", lean: bool = False, temperature: float | None = None,
+                    compact_at: int = 0) -> dict[str, Any]:
     model: dict[str, Any] = {}
     options: dict[str, Any] = {}
     if images:
@@ -144,7 +146,54 @@ def opencode_config(provider: str, native_model: str, instructions: Path, pin_pr
         config.pop("instructions")
         config["agent"].setdefault("build", {})["prompt"] = "{file:" + str(instructions) + "}"
         config["permission"].update({tool: "deny" for tool in LEAN_DENIED_TOOLS})
+    if compact_at:
+        # OpenCode 1.19.5 (session/overflow.ts) compacts at limit.input - compaction.reserved, and reads
+        # `reserved` only when limit.input is declared; otherwise at context - output (198,144 here).
+        limit = model.get("limit") or {}
+        context = limit.get("context")
+        if not context:
+            raise HarnessError(f"compact_at needs a known context limit for {provider}/{native_model}")
+        if not 0 < compact_at < context:
+            raise HarnessError(f"compact_at must be between 1 and {context - 1}")
+        model["limit"] = {**limit, "input": context}
+        config["compaction"] = {"auto": True, "reserved": context - compact_at}
     return config
+
+
+# opencode-lean adds this to OpenCode's compaction prompt (plugin hook experimental.session.compacting,
+# output.context). Replacing the prompt (output.prompt) would drop OpenCode's prior summary, so every
+# compaction would forget all before the last one; OpenCode 1.19.5 keeps it only in its own prompt.
+# Generic to any game: it names no game, object or rule.
+COMPACTION_CONTEXT = """This conversation is a game being played. In the summary:
+- Under Important Details, write two lists. "Rules confirmed": each rule the player has tested, with the observation that confirmed it. "Rules guessed, not yet tested": each belief not yet checked, with the test that would check it. Never present a guess as confirmed.
+- Under Work State, give levels completed, actions used and left, the current level, the board as last observed and the player's position.
+- Under Relevant Files, say what each file in the player's folder holds.
+- Keep the whole summary under about 2,000 words."""
+# OpenCode 1.19.5 (session/compaction.ts) adds this user message after every automatic compaction;
+# the autocontinue hook can only turn it off, so messages.transform rewrites it before each request.
+OPENCODE_CONTINUE = "Continue if you have next steps, or stop and ask for clarification if you are unsure how to proceed."
+GAME_CONTINUE = "Continue playing."
+# Output cap of the compaction call only (thinking included); the player keeps OUTPUT_TOKEN_MAX.
+COMPACTION_OUTPUT_MAX = 4_000
+
+
+def compaction_plugin(context: str) -> str:
+    """An OpenCode plugin: our instructions in the compaction prompt, a capped compaction call, and
+    "Continue playing." in place of OpenCode's message after a compaction."""
+    return f'''export const GameCompaction = async () => ({{
+  "experimental.session.compacting": async (_input, output) => {{
+    output.context.push({json.dumps(context)})
+  }},
+  "chat.params": async (input, output) => {{
+    if (input.agent === "compaction") output.maxOutputTokens = {COMPACTION_OUTPUT_MAX}
+  }},
+  "experimental.chat.messages.transform": async (_input, output) => {{
+    for (const message of output.messages)
+      for (const part of message.parts)
+        if (part.type === "text" && part.text === {json.dumps(OPENCODE_CONTINUE)}) part.text = {json.dumps(GAME_CONTINUE)}
+  }},
+}})
+'''
 
 
 def tool_source(tool: dict[str, Any], workspace: Path) -> str:
@@ -172,13 +221,14 @@ class OpenCodeSession(CliSession):
     native_tools = True
     lean = False
     temperature: float | None = None  # set by the caller before start(); None keeps QWEN_SAMPLING
+    compact_at: int = 0  # set by the caller before start(); 0 keeps OpenCode's own trigger near the context end
 
     def prepare(self) -> None:
         self.binary = shutil.which("opencode") or "opencode"
         instructions = self.private / "SYSTEM_PROMPT.md"
         instructions.write_text(self.system_prompt, encoding="utf-8")
         config = self.private / "opencode.json"
-        served = vast_model(self.native_model) if self.provider == "vast" else None
+        served = vast_model(self.native_model, self.effort) if self.provider == "vast" else None
         listed = True if served else image_input(self.provider, self.native_model)
         base_url = self.record_calls(served["endpoint"] if served else {"openrouter": OPENROUTER_BASE_URL,
                                                                         "nanogpt": NANOGPT_BASE_URL}[self.provider])
@@ -190,7 +240,8 @@ class OpenCodeSession(CliSession):
                                **(served or {})}
         config.write_text(json.dumps(opencode_config(self.provider, self.native_model, instructions, self.pin_provider,
                                                      images=listed is not False, served=served, effort=self.effort,
-                                                     base_url=base_url, lean=self.lean, temperature=self.temperature),
+                                                     base_url=base_url, lean=self.lean, temperature=self.temperature,
+                                                     compact_at=self.compact_at),
                                      indent=2), encoding="utf-8")
         if "qwen" in self.native_model.lower() and self.provider != "vast":
             shown = QWEN_SAMPLING["temperature"] if self.temperature is None else self.temperature
@@ -203,6 +254,8 @@ class OpenCodeSession(CliSession):
         # and return nothing. Harness² upstream runs every OpenCode session with 64k.
         self.env["OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX"] = str(OUTPUT_TOKEN_MAX)
         self.manifest_extra["output_token_max"] = OUTPUT_TOKEN_MAX
+        if self.compact_at:
+            self.manifest_extra["compact_at"] = self.compact_at
         if self.lean:
             self.manifest_extra["system_prompt"] = "ours only, in place of OpenCode's (agent.build.prompt)"
             self.manifest_extra["denied_tools"] = list(WEB_TOOLS + LEAN_DENIED_TOOLS)
@@ -214,6 +267,11 @@ class OpenCodeSession(CliSession):
             path = self.private / name.lower()
             path.mkdir(exist_ok=True)
             self.env[name] = str(path)
+        if self.lean:
+            plugins = self.private / "xdg_config_home" / "opencode" / "plugin"
+            plugins.mkdir(parents=True, exist_ok=True)
+            (plugins / "game-compaction.js").write_text(compaction_plugin(COMPACTION_CONTEXT), encoding="utf-8")
+            self.manifest_extra["compaction_prompt"] = "OpenCode's, plus ours (plugin experimental.session.compacting)"
         # The caller's tools, next to OpenCode's own: global custom tools in the private config,
         # out of the agent's folder.
         tools = self.private / "xdg_config_home" / "opencode" / "tools"

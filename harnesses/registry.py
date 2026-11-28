@@ -18,10 +18,10 @@ from harnesses.base import EFFORTS, CliSession, HarnessError
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = "puzzlescript-agents:local"
 AGY_VOLUME = "puzzlescript-agy-home"
-HARNESS_IDS = ("codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare")
+HARNESS_IDS = ("codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare", "my-agent")
 OPENCODE_HARNESSES = ("opencode", "opencode-lean")
 # Harnesses that call a model API with a key from .env (OpenRouter, NanoGPT, vast) rather than a login.
-API_HARNESSES = (*OPENCODE_HARNESSES, "bare")
+API_HARNESSES = (*OPENCODE_HARNESSES, "bare", "my-agent")
 
 CODEX_MODELS = ("gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-astra", "gpt-5.5", "gpt-5.3-codex-spark")
 CLAUDE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1")
@@ -38,6 +38,7 @@ EFFORT_FLAGS = {
     "opencode-lean": "--variant <effort> (max -> xhigh)",
     "antigravity": "--effort <effort>",
     "bare": "reasoning.effort=<effort> (OpenRouter: max -> xhigh)",
+    "my-agent": "reasoning.effort=<effort> (max -> xhigh)",
 }
 WEB_TOOLS = {
     "codex": 'web_search="disabled", features.browser_use/computer_use/apps/plugins=false',
@@ -46,6 +47,7 @@ WEB_TOOLS = {
     "opencode-lean": "opencode.json permission webfetch/websearch/codesearch (and skill/todowrite/task) = deny",
     "antigravity": "global PreToolUse hook denies search_web/read_url_content/browser_* (~/.gemini/config/hooks.json)",
     "bare": "no web tools exist (shell/read_file/write_file/view_image only)",
+    "my-agent": "no web tools exist (shell/read_file/write_file + game tools only)",
 }
 
 HARNESSES: dict[str, dict[str, Any]] = {
@@ -64,6 +66,10 @@ HARNESSES: dict[str, dict[str, Any]] = {
                     "models": [{"id": m, "label": m} for m in ANTIGRAVITY_MODELS]},
     "bare": {"id": "bare", "label": "Bare tool loop", "providers": ["openrouter", "nanogpt"],
              "cli": "in-process chat completions + shell/read/write/view_image tools", "models": []},
+    # Also runs OpenAI ids (gpt-...) through the Codex login; listed providers are the API-key ones.
+    "my-agent": {"id": "my-agent", "label": "My agent", "providers": ["openrouter", "nanogpt", "vast"],
+                 "cli": "in-process my_agent loop (chat completions, or Codex Responses with the ChatGPT login)",
+                 "models": []},
 }
 for _id, _entry in HARNESSES.items():
     _entry["efforts"] = list(EFFORTS)
@@ -90,11 +96,13 @@ def resolve_model_for(harness: str, model: str) -> tuple[str, str]:
         provider, native = resolve_model(model)
     except ValueError as exc:
         raise HarnessError(str(exc)) from None
+    if harness == "my-agent" and provider == "openai":
+        return "openai", native
     if harness == "codex":
         if provider != "openai" or model.startswith("claude-") or "/" in model:
             raise HarnessError("codex runs OpenAI model ids such as gpt-5.6-sol (ChatGPT login)")
         return "openai", native
-    if provider == "vast" and harness not in OPENCODE_HARNESSES:
+    if provider == "vast" and harness not in (*OPENCODE_HARNESSES, "my-agent"):
         raise HarnessError("vast/<served-model-name> (self-hosted vLLM) runs on the opencode harness")
     if provider not in API_PROVIDERS:
         raise HarnessError(f"{harness} runs openrouter/<vendor>/<model> or nanogpt/<model> ids")
@@ -114,6 +122,8 @@ def session_class(harness: str) -> type[CliSession]:
         from harnesses.antigravity import AntigravitySession as cls
     elif harness == "bare":
         from harnesses.bare import BareSession as cls
+    elif harness == "my-agent":
+        from harnesses.myagent import MyAgentSession as cls
     else:
         raise HarnessError(f"Unknown harness {harness!r}")
     return cls
@@ -124,7 +134,7 @@ def create_session(harness: str) -> CliSession:
 
 
 def credentials_for(harness: str, models: list[str]) -> list[str]:
-    """Credential names a run needs: env var names, ``codex-auth`` or ``agy-volume``."""
+    """Credential names a run needs: env var names, ``codex-auth``, ``agy-volume`` or ``bank:<name>``."""
     if harness == "codex":
         return ["codex-auth"]
     if harness == "claude-code":
@@ -132,6 +142,8 @@ def credentials_for(harness: str, models: list[str]) -> list[str]:
     if harness == "antigravity":
         return ["agy-volume"]
     providers = sorted({resolve_model_for(harness, model)[0] for model in models})
+    if harness == "my-agent":  # its own bank (my_agent/auth/bank.py) is its only source
+        return [f"bank:{bank_name(provider)}" for provider in providers]
     return [API_PROVIDERS[provider]["env_key"] for provider in providers]
 
 
@@ -144,6 +156,11 @@ def env_values(env_file: Path | None = None) -> dict[str, str]:
         values.update({key: str(value).strip() for key, value in dotenv_values(path).items() if value and str(value).strip()})
     values.update({key: value.strip() for key, value in os.environ.items() if value.strip()})
     return values
+
+
+def bank_name(provider: str) -> str:
+    """The my-agent bank entry for a provider: the ChatGPT login is "codex"."""
+    return "codex" if provider == "openai" else provider
 
 
 def codex_auth_path() -> Path:
@@ -178,7 +195,15 @@ def missing_credentials(harness: str, *, env: dict[str, str] | None = None, prov
         missing.append(f"{codex_auth_path()} with a ChatGPT login (run `codex login`)")
     if harness == "claude-code" and not values.get("CLAUDE_CODE_OAUTH_TOKEN"):
         missing.append("CLAUDE_CODE_OAUTH_TOKEN in .env (create with `claude setup-token`)")
-    if harness in API_HARNESSES:
+    if harness == "my-agent":
+        from my_agent.auth.bank import Bank
+        names = [bank_name(provider) for provider in providers or ["openrouter", "nanogpt", "openai"]]
+        connected = Bank().all()
+        present = [name for name in names if name in connected or name == "vast"]  # vast needs no entry
+        if (providers and len(present) != len(names)) or not present:
+            missing.append(" and ".join(f"{name} in the bank (python -m my_agent.auth.connect {name})"
+                                        for name in names if name not in present))
+    elif harness in API_HARNESSES:
         wanted = [API_PROVIDERS[provider] for provider in providers or HARNESSES[harness]["providers"]]
         keys = [details["env_key"] for details in wanted]
         # A provider with a default (the vast.ai endpoint) needs nothing in .env.

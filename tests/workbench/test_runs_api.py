@@ -115,7 +115,7 @@ def test_frameworks_endpoint_lists_the_registry(tmp_path):
         listing = {f["id"]: f for f in api.get("/api/workbench/frameworks").json()["frameworks"]}
     assert set(listing) == {"baseline", "avo", "harness2"}
     assert {o["name"] for o in listing["baseline"]["options"]} == {"max_steps", "driver", "memento", "restore_context", "carry_moves", "turn_timeout",
-                                                                   "temperature", "hide_budget", "start", "stop_after_levels", "start_level", "one_level"}
+                                                                   "temperature", "compact_at", "hide_budget", "start", "stop_after_levels", "start_level", "one_level"}
     assert listing["avo"]["optimizer"] is True and listing["baseline"]["optimizer"] is False
 
 

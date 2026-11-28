@@ -65,6 +65,7 @@ def main() -> None:
     parser.add_argument("--turn-timeout", type=int, default=1800,
                         help="Seconds one turn may take before the run fails.")
     parser.add_argument("--temperature", type=float, default=None, help="Sampling temperature; default: the harness's own.")
+    parser.add_argument("--compact-at", type=int, default=0, help="OpenCode: compact at about this many tokens (0: its own trigger).")
     parser.add_argument("--hide-budget", action="store_true",
                         help="Do not tell the player how many actions it has; the limit still applies.")
     parser.add_argument("--stop-after-levels", type=int, default=0,
@@ -106,6 +107,7 @@ def main() -> None:
         restored=restored,
         turn_timeout=args.turn_timeout,
         temperature=args.temperature,
+        compact_at=args.compact_at,
         model=args.model,
         effort=args.effort,
         workspace_enabled=args.notes,
@@ -121,6 +123,7 @@ def main() -> None:
                 "memento": args.memento,
                 "hide_budget": args.hide_budget,
                 "temperature": args.temperature,
+                "compact_at": args.compact_at or None,
                 "restored_from_call": restored["call"] if restored else None,
                 "turn_timeout": args.turn_timeout,
                 # Older readers group runs by condition.

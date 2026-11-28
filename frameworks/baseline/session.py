@@ -145,6 +145,7 @@ class GameSessionConfig:
     memento: bool = False  # a fresh session every turn; only the working folder carries over
     restored: dict | None = None  # continuation.last_context: carry on that recorded conversation
     temperature: float | None = None  # None keeps the harness's own
+    compact_at: int = 0  # OpenCode: compact at about this many tokens; 0 keeps its own trigger
 
     def __post_init__(self) -> None:
         if self.memento and not self.workspace_enabled:
@@ -192,6 +193,10 @@ class CliGameSession:
             if not hasattr(self.session, "temperature"):
                 raise ValueError(f"{self.config.harness} cannot set a temperature")
             self.session.temperature = self.config.temperature
+        if self.config.compact_at:
+            if not hasattr(self.session, "compact_at"):
+                raise ValueError(f"{self.config.harness} cannot set compact_at")
+            self.session.compact_at = self.config.compact_at
         tools = (baseline_prompt.game_tools("controller", self.session, str(self.act_script))
                  if self.config.workspace_enabled else [])
         self.session.game_tools = tools

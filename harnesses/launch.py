@@ -46,7 +46,7 @@ from harnesses.registry import (AGY_VOLUME, API_HARNESSES, HARNESS_IDS, IMAGE, O
 DEFAULT_ROOT = ROOT / "output"
 # Provider variables that may be unset (the vast.ai endpoint URL).
 ENV_DEFAULTS = {details["env_key"]: details["default"] for details in API_PROVIDERS.values() if details.get("default")}
-CONTROLLER_TREES = ("game", "frameworks", "harnesses")
+CONTROLLER_TREES = ("game", "frameworks", "harnesses", "my_agent")
 SKIPPED_PARTS = {"output", "outputs", "__pycache__", ".venv", "tests", "games", "docker",
                  "node_modules", "codex_request_capture"}
 SUFFIXES = {".py", ".md", ".txt", ".toml"}
@@ -130,6 +130,7 @@ def stage_credentials(harness: str, models: list[str], credentials: Path,
     values = env if env is not None else env_values()
     options: list[str] = []
     child_env: dict[str, str] = {}
+    bank_entries: dict[str, dict | None] = {}
     for need in credentials_for(harness, models):
         if need == "codex-auth":
             source = codex_auth_path()
@@ -138,6 +139,8 @@ def stage_credentials(harness: str, models: list[str], credentials: Path,
                 raise HarnessError(f"codex needs a ChatGPT login in {source} (run `codex login`)")
             shutil.copyfile(source, credentials / "auth.json")
             options += ["--mount", f"type=bind,src={credentials},dst=/credentials,readonly"]
+        elif need.startswith("bank:"):
+            bank_entries[need.removeprefix("bank:")] = None
         elif need == "agy-volume":
             # Never let `docker run` silently create an empty (logged-out) volume.
             if docker_object_exists("volume", AGY_VOLUME) is False:
@@ -150,7 +153,43 @@ def stage_credentials(harness: str, models: list[str], credentials: Path,
                 raise HarnessError(f"{harness} needs {need} in .env or the environment")
             child_env[need] = value
             options += ["--env", need]
+    if bank_entries:
+        options += stage_bank(list(bank_entries), credentials)
     return options, child_env
+
+
+def stage_bank(names: list[str], credentials: Path) -> list[str]:
+    """my-agent: copy only the bank entries a run needs to ``/credentials/bank.json`` (writable, so
+    tokens refreshed during the run can be saved back by ``save_bank``). A Codex login close to
+    expiry is refreshed here first, so the run itself rarely has to."""
+    from my_agent.auth import codex_login
+    from my_agent.auth.bank import Bank, NotConnected
+    bank, staged = Bank(), {}
+    for name in names:
+        try:
+            entry = bank.get(name)
+        except NotConnected as exc:
+            if name == "vast":  # optional: the default endpoint needs no entry
+                continue
+            raise HarnessError(str(exc.args[0])) from None
+        if entry.get("type") == "oauth" and codex_login.expires_soon(entry, 24 * 3600):
+            entry = codex_login.refresh(entry)
+            bank.set(name, entry)
+        staged[name] = entry
+    (credentials / "bank.json").write_text(json.dumps(staged, indent=2), encoding="utf-8")
+    return ["--mount", f"type=bind,src={credentials},dst=/credentials"]
+
+
+def save_bank(credentials: Path) -> None:
+    """After a my-agent run: keep OAuth tokens the run refreshed."""
+    staged = credentials / "bank.json"
+    if not staged.is_file():
+        return
+    from my_agent.auth.bank import Bank
+    bank, current = Bank(), Bank().all()
+    for name, entry in json.loads(staged.read_text(encoding="utf-8")).items():
+        if entry.get("type") == "oauth" and entry.get("expires", 0) > current.get(name, {}).get("expires", 0):
+            bank.set(name, entry)
 
 
 def docker_command(name: str, controller: Path, output: Path, extra: list[str], arguments: list[str], *,
@@ -279,7 +318,10 @@ def launch(argv: list[str]) -> int:
             framework.prepare(spec, output)
         print(f"[harnesses.launch] {framework.id} {options.harness} {options.model} -> {output} (container {name})",
               flush=True)
-        return _run_owned(command, name, child_env)
+        try:
+            return _run_owned(command, name, child_env)
+        finally:
+            save_bank(Path(credentials))
 
 
 def login(argv: list[str]) -> int:

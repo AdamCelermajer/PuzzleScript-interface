@@ -29,6 +29,8 @@ def entry(spec: dict, resume: bool, results: Path, parent: Path) -> list[str]:
     hide = ["--hide-budget"] if options.get("hide_budget") else []
     if options.get("temperature"):
         hide += ["--temperature", options["temperature"]]
+    if options.get("compact_at"):
+        hide += ["--compact-at", str(options["compact_at"])]
     if options.get("driver") == "agent":
         if spec.get("continued_from") and not options.get("carry_moves"):
             raise ValueError("Runs where the agent drives continue only with carry_moves; start a new run")
@@ -119,6 +121,8 @@ def variant(options: dict) -> str:
         label += " · resumed"
     if options.get("temperature"):
         label += f" · temperature {options['temperature']}"
+    if options.get("compact_at"):
+        label += f" · compact at {options['compact_at']:,}"
     if options.get("start"):
         label += f" · start={Path(options['start']).name}"
     start = options.get("start_level", 1)
@@ -151,6 +155,8 @@ BASELINE = Framework(
         Option("turn_timeout", "int", 1800, "controller driver: seconds one turn may take before the run fails",
                minimum=60, maximum=86_400),
         Option("temperature", "str", "", "sampling temperature (empty: the harness's own)"),
+        Option("compact_at", "int", 0, "OpenCode: compact the conversation at about this many tokens (0: near "
+               "the context end, OpenCode's own)", minimum=0, maximum=1_000_000),
         Option("hide_budget", "bool", False, "do not tell the player how many actions it has; the limit still "
                "applies"),
         Option("start", "str", "", "agent driver: a repository folder (e.g. studies/thursday/start/rules) whose "
