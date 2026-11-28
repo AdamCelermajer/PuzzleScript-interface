@@ -60,7 +60,7 @@ def test_agent_listing_reports_readiness_without_secret_values(tmp_path, monkeyp
     assert response.status_code == 200
     assert secret not in response.text
     entries = {entry["id"]: entry for entry in response.json()["agents"]}
-    assert list(entries) == ["codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare"]
+    assert list(entries) == ["codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare", "lean-loop"]
     for entry in entries.values():
         assert {"id", "label", "providers", "models", "efforts", "ready", "missing"} <= set(entry)
         assert entry["efforts"] == ["low", "medium", "high", "xhigh", "max"]
@@ -172,7 +172,7 @@ def test_options_optimizer_and_provider_pin_reach_commands(tmp_path):
     ({"optimizer_model": "gpt-5.6-sol"}, 400, "optimizer"),
     ({"harnesses": [{"id": "agentic", "options": {"max_steps": 0}}]}, 400, "--max-steps"),
     ({"harnesses": [{"id": "avo", "options": {"world_model_mode": "never"}}]}, 400, "--world-model-mode"),
-    ({"provider": "chutes"}, 400, "opencode-lean and bare"),
+    ({"provider": "chutes"}, 400, "bare and lean-loop"),
     ({"agents": ["bare"], "models": ["nanogpt/qwen/x"], "provider": "chutes"}, 400, "opencode agent only"),
     ({"agents": ["codex"], "models": ["claude-opus-5-5"]}, 400, "anthropic"),
     ({"agents": ["codex", "opencode"], "models": ["claude-opus-5-5"]}, 400, "No selected agent"),

@@ -13,6 +13,7 @@ AVO optimizer, AVO player) is one persistent session of one agent:
 | `opencode-lean` | as `opencode` | as `opencode` | our prompt **replaces** OpenCode's own (`agent.build.prompt`); only its short environment block stays | `-f file` | as `opencode`, plus `skill`, `todowrite`, `task` = `"deny"` |
 | `antigravity` | `agy -p <prompt> --output-format stream-json --dangerously-skip-permissions --model M --effort E` | `--conversation <id>` | prefixed to the first turn (no flag exists) | workspace path named in the prompt (no flag exists) | global `PreToolUse` hook in `~/.gemini/config/hooks.json` answering `{"decision":"deny"}` for `search_web`, `read_url_content`, `view_content_chunk`, `browser_*`, ... |
 | `bare` | in-process chat-completions loop (OpenRouter/NanoGPT) with `shell`, `read_file`, `write_file`, `view_image` | same message list | system message | image parts | no web tools exist |
+| `lean-loop` | our own in-process streamed loop (OpenRouter or vast) with OpenCode's `read`, `write`, `edit`, `bash` | same message list | system message, exactly the harness's | `read` of a PNG/JPEG, attached as OpenCode does | no web tools exist |
 
 Effort is one of `low|medium|high|xhigh|max` (opencode/bare send `max` as `xhigh`).
 Model ids: codex = bare OpenAI ids (`gpt-5.6-sol`); claude-code = `claude-*`;
@@ -41,6 +42,41 @@ handling: stdin closed, timeout kills the process tree), one module per agent,
 `list_agents()` for the workbench), `model_provider.py` (provider-qualified model
 ids and API keys), `launch.py` (host), `entry.py` (container), `smoke.py`,
 `docker/Dockerfile`.
+
+## lean-loop (ours)
+
+`agents/lean_loop.py` is our own stripped-down coding agent: OpenCode's skeleton (one persistent
+conversation, native tool calls, run the tools, repeat until the model stops calling tools) and
+nothing else of OpenCode's: no persona, skills, to-do list, sub-agents, LSP or compaction prompt.
+It runs `openrouter/<vendor>/<model>` (one upstream pinned with `--provider`) or `vast/<name>`
+(our vLLM), not NanoGPT. Every call is streamed through the call recorder, so `calls/` holds it.
+The OpenRouter body is the one OpenCode sends for Qwen: `max_tokens` 64000, `temperature` 1,
+`top_p` 0.95, `top_k` 20, `reasoning.effort` (max is sent as xhigh), `usage.include`, the
+provider pin, `tool_choice: auto`. vLLM gets the same without `reasoning`, `usage` and `provider`,
+plus `chat_template_kwargs.reasoning_effort` and `stream_options.include_usage`.
+
+Tools: `read` (a picture answers "Image read successfully" and is attached in a user message after
+all tool results of that reply), `write`, `edit`, `bash` and the harness's game tools. Paths stay in
+the workspace; commands run without any credential variable.
+
+Switches are class attributes, each also set by the variable `LEAN_LOOP_<NAME>` (a value the
+caller sets on the session, such as `agentic.play`'s temperature, wins):
+
+- `TEMPERATURE`, `TOP_P`, `TOP_K`, `MAX_TOKENS`: sampling (1, 0.95, 20, 64000).
+- `KEEP_THINKING`: old thinking sent back: -1 all (default, as OpenCode), 0 none, N the last N replies.
+- `KEEP_IMAGES`: -1 all pictures (default), N only the newest N; older ones become "[earlier picture omitted]".
+- `SHELL`: 0 removes the `bash` tool.
+- `CONTEXT_LIMIT`: 160000 prompt tokens (0 = off). Past it, the model summarizes its session
+  (`summary_prompt`, or a short default about rules, goal, state and current attempt), and the
+  history becomes the system prompt plus that summary. A `summary` event records each one.
+- `THINKING_FAIL_LIMIT`: 0 = off. Above it (estimated at 5 characters per token, so never early) the
+  reply is cut and the turn ends with an error starting `thinking_over_limit`.
+
+`agents.launch` does not forward these variables into the container yet.
+
+Capabilities (`CliSession.capabilities`, written to `session.json`): `after_tool` (the session's
+`after_tool(name, arguments, output)` runs after every tool call and may append text to its output)
+and `context_summary`. Other agents have none.
 
 ## Logs (every session)
 

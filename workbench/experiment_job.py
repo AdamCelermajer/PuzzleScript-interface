@@ -14,7 +14,7 @@ from workbench.experiments import write_json
 
 
 REPORT_GRACE_SECONDS = 600
-AGENT_IDS = {"codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare"}
+AGENT_IDS = {"codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare", "lean-loop"}
 LEGACY_BACKENDS = {"codex", "tools", "raw"}
 
 

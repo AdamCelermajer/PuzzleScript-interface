@@ -23,7 +23,7 @@ from workbench.catalog import (AGENT_IDS, ROOT, legacy_enqueue_backend, live_con
                                read_json, run_path)
 from workbench.agent_catalog import model_error, model_provider
 
-Agent = Literal["codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare"]
+Agent = Literal["codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare", "lean-loop"]
 Effort = Literal["low", "medium", "high", "xhigh", "max"]
 
 LAUNCH = ["uv", "run", "python", "-m", "agents.launch"]
@@ -59,7 +59,7 @@ class HarnessChoice(BaseModel):
 class RunRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     harnesses: list[HarnessChoice] = Field(min_length=1, max_length=6)
-    agents: list[Agent] = Field(min_length=1, max_length=5)
+    agents: list[Agent] = Field(min_length=1, max_length=7)
     models: list[str] = Field(min_length=1, max_length=12)
     optimizer_model: str | None = None
     optimizer_effort: Effort | None = None
@@ -151,8 +151,8 @@ def validate_request(config: RunRequest) -> tuple[list[tuple[str, str]], list[st
                 raise ValueError(f"{field} applies only to harnesses with an optimizer "
                                  f"({', '.join(f.id for f in HARNESSES.values() if f.optimizer)})")
     if config.provider:
-        if any(h not in {"opencode", "opencode-lean", "bare"} for h in config.agents):
-            raise ValueError("Provider pinning applies only to the opencode, opencode-lean and bare agents")
+        if any(h not in {"opencode", "opencode-lean", "bare", "lean-loop"} for h in config.agents):
+            raise ValueError("Provider pinning applies only to the opencode, opencode-lean, bare and lean-loop agents")
         pinned = config.models + ([config.optimizer_model] if config.optimizer_model else [])
         if any(model_provider(m) not in {"openrouter", "nanogpt"} for m in pinned):
             raise ValueError("Provider pinning is only supported for OpenRouter and NanoGPT models")

@@ -115,7 +115,7 @@ def validate(options: argparse.Namespace, harness: Harness) -> None:
         if options.provider and provider == "nanogpt" and options.agent not in OPENCODE_AGENTS:
             raise AgentError("--provider pins a NanoGPT host with the opencode agent only")
     if options.provider and options.agent not in API_AGENTS:
-        raise AgentError("--provider applies to the opencode and bare agents only")
+        raise AgentError("--provider applies to the opencode, bare and lean-loop agents only")
     if options.max_wall_seconds < 0:
         raise AgentError("--max-wall-seconds must be >= 0 (0 = unlimited)")
 

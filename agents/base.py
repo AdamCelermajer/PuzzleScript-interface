@@ -27,7 +27,8 @@ from agents.recorder import CallRecorder
 
 SCHEMA = "agent-event-v1"
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-EVENT_TYPES = ("message", "reasoning", "command", "file_change", "tool", "image", "usage", "error", "turn_end")
+EVENT_TYPES = ("message", "reasoning", "command", "file_change", "tool", "image", "usage", "error", "turn_end",
+               "summary")
 OUTPUT_LIMIT = 16_000
 # Never handed to commands the agent runs through the in-process bare agent.
 CREDENTIAL_ENV = ("OPENROUTER_API_KEY", "NANOGPT_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN",
@@ -224,6 +225,9 @@ class CliSession:
     agent_id = ""
     # Whether ``game_tools`` become real tools of this agent; otherwise the caller names its scripts.
     native_tools = False
+    # What the agent supports beyond plain tools: "after_tool" (calls ``after_tool`` after every tool
+    # call) and "context_summary" (summarizes its own history with ``summary_prompt`` when it is full).
+    capabilities: frozenset[str] = frozenset()
     # The registry fills these from the model id.
     provider = ""
     native_model = ""
@@ -257,6 +261,12 @@ class CliSession:
         # {name, description, command, argument?, argument_description?} runs ``command`` (plus the
         # argument) in the workspace and returns its output (harnesses/agentic/prompt.py).
         self.game_tools: list[dict[str, Any]] = []
+        # Used only by an agent with the matching capability, both off by default. ``after_tool(name,
+        # arguments, output)`` runs after every tool call; a returned string is appended to that tool's
+        # output after a blank line. ``summary_prompt`` is the instruction for summarizing a full
+        # context ("" = the agent's own default).
+        self.after_tool: Callable[[str, dict, str], str | None] | None = None
+        self.summary_prompt = ""
 
     # -- lifecycle -----------------------------------------------------------------
     def start(self, workspace: str | Path, system_prompt: str, model: str, effort: str, role: str,
@@ -293,6 +303,7 @@ class CliSession:
             "calls": (f"calls/: every request to {self.recorder.upstream} and its reply, as sent" if self.recorder
                       else f"not recorded: {self.unrecorded or 'the agent did not route its calls'}"),
             "game_tools": [tool["name"] for tool in self.game_tools] if self.native_tools else [],
+            "capabilities": sorted(self.capabilities),
             **getattr(self, "manifest_extra", {}),
         }
         (self.analysis_dir / "session.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")

@@ -36,9 +36,9 @@ interface RecordedRun {
   sessions: { folder: string; role: string | null; calls: number }[]
 }
 
-const AGENT: Record<string, string> = { opencode: 'OpenCode', 'opencode-lean': 'OpenCode lean', codex: 'Codex', 'claude-code': 'Claude Code', bare: 'bare', antigravity: 'Antigravity' }
+const AGENT: Record<string, string> = { opencode: 'OpenCode', 'opencode-lean': 'OpenCode lean', codex: 'Codex', 'claude-code': 'Claude Code', bare: 'bare', 'lean-loop': 'Lean loop (ours)', antigravity: 'Antigravity' }
 const agentName = (id: string | null) => (id ? AGENT[id] ?? id : 'agent')
-const AGENT_ORDER = ['opencode', 'opencode-lean', 'codex', 'claude-code', 'bare', 'antigravity']
+const AGENT_ORDER = ['opencode', 'opencode-lean', 'codex', 'claude-code', 'bare', 'lean-loop', 'antigravity']
 const when = (r: RecordedRun) => (r.modified ? new Date(r.modified).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : r.id)
 
 /** What the model was sent and what it did, as one conversation. */

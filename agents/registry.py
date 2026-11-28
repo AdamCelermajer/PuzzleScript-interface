@@ -18,10 +18,10 @@ from agents.base import EFFORTS, CliSession, AgentError
 ROOT = Path(__file__).resolve().parents[1]
 IMAGE = "puzzlescript-agents:local"
 AGY_VOLUME = "puzzlescript-agy-home"
-AGENT_IDS = ("codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare")
+AGENT_IDS = ("codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare", "lean-loop")
 OPENCODE_AGENTS = ("opencode", "opencode-lean")
 # Agents that call a model API with a key from .env (OpenRouter, NanoGPT, vast) rather than a login.
-API_AGENTS = (*OPENCODE_AGENTS, "bare")
+API_AGENTS = (*OPENCODE_AGENTS, "bare", "lean-loop")
 
 CODEX_MODELS = ("gpt-5.6-sol", "gpt-5.6-luna", "gpt-5.6-terra", "gpt-6-astra", "gpt-5.5", "gpt-5.3-codex-spark")
 CLAUDE_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-1")
@@ -38,6 +38,7 @@ EFFORT_FLAGS = {
     "opencode-lean": "--variant <effort> (max -> xhigh)",
     "antigravity": "--effort <effort>",
     "bare": "reasoning.effort=<effort> (OpenRouter: max -> xhigh)",
+    "lean-loop": "reasoning.effort=<effort> (OpenRouter) or chat_template_kwargs.reasoning_effort (vast); max -> xhigh",
 }
 WEB_TOOLS = {
     "codex": 'web_search="disabled", features.browser_use/computer_use/apps/plugins=false',
@@ -46,6 +47,7 @@ WEB_TOOLS = {
     "opencode-lean": "opencode.json permission webfetch/websearch/codesearch (and skill/todowrite/task) = deny",
     "antigravity": "global PreToolUse hook denies search_web/read_url_content/browser_* (~/.gemini/config/hooks.json)",
     "bare": "no web tools exist (shell/read_file/write_file/view_image only)",
+    "lean-loop": "no web tools exist (read/write/edit/bash and the harness's tools only)",
 }
 
 AGENTS: dict[str, dict[str, Any]] = {
@@ -64,6 +66,9 @@ AGENTS: dict[str, dict[str, Any]] = {
                     "models": [{"id": m, "label": m} for m in ANTIGRAVITY_MODELS]},
     "bare": {"id": "bare", "label": "Bare tool loop", "providers": ["openrouter", "nanogpt"],
              "cli": "in-process chat completions + shell/read/write/view_image tools", "models": []},
+    "lean-loop": {"id": "lean-loop", "label": "Lean loop (ours)", "providers": ["openrouter", "vast"],
+                  "cli": "in-process streamed chat completions + read/write/edit/bash and the harness's tools",
+                  "models": []},
 }
 for _id, _entry in AGENTS.items():
     _entry["efforts"] = list(EFFORTS)
@@ -94,8 +99,10 @@ def resolve_model_for(agent: str, model: str) -> tuple[str, str]:
         if provider != "openai" or model.startswith("claude-") or "/" in model:
             raise AgentError("codex runs OpenAI model ids such as gpt-5.6-sol (ChatGPT login)")
         return "openai", native
-    if provider == "vast" and agent not in OPENCODE_AGENTS:
-        raise AgentError("vast/<served-model-name> (self-hosted vLLM) runs on the opencode agent")
+    if provider == "vast" and agent not in (*OPENCODE_AGENTS, "lean-loop"):
+        raise AgentError("vast/<served-model-name> (self-hosted vLLM) runs on the opencode and lean-loop agents")
+    if provider == "nanogpt" and agent == "lean-loop":
+        raise AgentError("lean-loop runs openrouter/<vendor>/<model> or vast/<served-model-name> ids")
     if provider not in API_PROVIDERS:
         raise AgentError(f"{agent} runs openrouter/<vendor>/<model> or nanogpt/<model> ids")
     return provider, native
@@ -114,6 +121,8 @@ def session_class(agent: str) -> type[CliSession]:
         from agents.antigravity import AntigravitySession as cls
     elif agent == "bare":
         from agents.bare import BareSession as cls
+    elif agent == "lean-loop":
+        from agents.lean_loop import LeanLoopSession as cls
     else:
         raise AgentError(f"Unknown agent {agent!r}")
     return cls

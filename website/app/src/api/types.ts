@@ -1,6 +1,6 @@
 // Shapes returned by workbench/*.py (read from the Python source, revamp contract §4).
 
-export type AgentId = 'codex' | 'claude-code' | 'opencode' | 'opencode-lean' | 'antigravity' | 'bare'
+export type AgentId = 'codex' | 'claude-code' | 'opencode' | 'opencode-lean' | 'antigravity' | 'bare' | 'lean-loop'
 export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 /** Harness option values, keyed by option name (harnesses/base.py Option). */
 export type HarnessOptions = Record<string, number | string | boolean>

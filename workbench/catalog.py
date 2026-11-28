@@ -165,7 +165,7 @@ def agent_identity(config: dict) -> dict:
             "optimizer_model": outer, "optimizer_provider": provider(outer) if outer else None}
 
 
-AGENT_IDS = ("codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare")
+AGENT_IDS = ("codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare", "lean-loop")
 # Recorded identities of runs launched before the agents package existed.
 LEGACY_AGENTS = {"codex": "codex", "tools": "bare", "raw": "bare-raw (legacy)", "opencode": "opencode (legacy)"}
 # run_spec.json schemas: v1 named a mode (baseline, baseline-plus, campaign); v2 names a harness (then

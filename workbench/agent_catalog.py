@@ -34,9 +34,10 @@ AGENTS = {
     "opencode-lean": {"label": "OpenCode lean", "providers": ["openrouter", "nanogpt", "vast"]},
     "antigravity": {"label": "Antigravity (agy)", "providers": ["google"]},
     "bare": {"label": "Bare tool loop", "providers": ["openrouter", "nanogpt"]},
+    "lean-loop": {"label": "Lean loop (ours)", "providers": ["openrouter", "vast"]},
 }
 # Agents that call a model API with a key from .env (agents/registry.py API_AGENTS).
-API_AGENTS = {"opencode", "opencode-lean", "bare"}
+API_AGENTS = {"opencode", "opencode-lean", "bare", "lean-loop"}
 PROVIDER_KEYS = {"openrouter": "OPENROUTER_API_KEY", "nanogpt": "NANOGPT_API_KEY"}
 # Self-hosted vLLM (vast.ai): no key, no public catalog; its endpoint URL has a default.
 KEYLESS_PROVIDERS = {"vast"}

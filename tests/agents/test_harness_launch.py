@@ -29,6 +29,8 @@ def private_root(tmp_path, monkeypatch):
     ("opencode", "openrouter/qwen/qwen3.8-27b", ("openrouter", "qwen/qwen3.8-27b")),
     ("bare", "nanogpt/deepseek/deepseek-v4.1-flash", ("nanogpt", "deepseek/deepseek-v4.1-flash")),
     ("opencode", "vast/q3.8-27b-fp8", ("vast", "q3.8-27b-fp8")),
+    ("lean-loop", "openrouter/qwen/qwen3.8-27b", ("openrouter", "qwen/qwen3.8-27b")),
+    ("lean-loop", "vast/q3.8-27b-fp8", ("vast", "q3.8-27b-fp8")),
     ("antigravity", "gemini-3.8-flash-high", ("google", "gemini-3.8-flash-high")),
 ])
 def test_models_resolve_per_agent(agent, model, expected):
@@ -38,7 +40,7 @@ def test_models_resolve_per_agent(agent, model, expected):
 @pytest.mark.parametrize("agent,model", [
     ("codex", "openrouter/qwen/qwen3.8-27b"), ("codex", "claude-haiku-5-5"), ("claude-code", "gpt-5.6-sol"),
     ("opencode", "gpt-5.6-sol"), ("bare", "openrouter/qwen"), ("antigravity", "openrouter/a/b"), ("nope", "x"),
-    ("bare", "vast/q3.8-27b-fp8"), ("opencode", "vast/"),
+    ("bare", "vast/q3.8-27b-fp8"), ("opencode", "vast/"), ("lean-loop", "nanogpt/qwen/qwen3.8-27b"),
 ])
 def test_wrong_model_for_agent_is_rejected(agent, model):
     with pytest.raises(AgentError):

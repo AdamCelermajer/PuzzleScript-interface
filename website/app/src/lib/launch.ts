@@ -90,9 +90,9 @@ export function harnessChoices(form: LaunchForm, harnesses: Harness[]): RunReque
 export const usesOptimizer = (form: LaunchForm, harnesses: Harness[]) =>
   harnesses.some((harness) => harness.optimizer && form.harnesses[harness.id]?.on)
 
-/** Provider pinning only applies to OpenRouter models on opencode/bare (workbench/runs.py validate_request). */
+/** Provider pinning only applies to OpenRouter models on opencode/bare/lean-loop (workbench/runs.py validate_request). */
 export function providerPinApplies(f: Pick<LaunchForm, 'agents' | 'models'>): boolean {
-  return f.agents.length > 0 && f.agents.every((a) => a === 'opencode' || a === 'opencode-lean' || a === 'bare') && f.models.length > 0 && f.models.every((m) => m.startsWith('openrouter/'))
+  return f.agents.length > 0 && f.agents.every((a) => a === 'opencode' || a === 'opencode-lean' || a === 'bare' || a === 'lean-loop') && f.models.length > 0 && f.models.every((m) => m.startsWith('openrouter/'))
 }
 
 /** Build the RunRequest. The API rejects optimizer fields when no selected harness has an optimizer, so they are omitted. */

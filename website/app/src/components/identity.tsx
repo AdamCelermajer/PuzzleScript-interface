@@ -12,6 +12,7 @@ const AGENT_VAR: Record<string, string> = {
   'opencode-lean': 'var(--h-opencode)',
   antigravity: 'var(--h-antigravity)',
   bare: 'var(--h-bare)',
+  'lean-loop': 'var(--h-bare)',
 }
 
 export const AGENT_LABEL: Record<string, string> = {
@@ -21,6 +22,7 @@ export const AGENT_LABEL: Record<string, string> = {
   'opencode-lean': 'OpenCode lean',
   antigravity: 'Antigravity',
   bare: 'Bare loop',
+  'lean-loop': 'Lean loop (ours)',
 }
 
 export const agentColor = (agent: string | null | undefined) => AGENT_VAR[agent ?? ''] ?? 'var(--h-legacy)'
