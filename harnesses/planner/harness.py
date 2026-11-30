@@ -1,12 +1,19 @@
-"""planner: the agentic OpenCode baseline with a planner tool, to compare against the plain baseline.
+"""planner: the agent-driven baseline (``agentic --driver agent``) plus tools that run the agent's own rules.py.
 
-The same session, prompt, ``do`` tool and observations as ``agentic --driver agent``; the only
-additions are one paragraph in the system prompt and two tools, ``check`` and ``plan``, which run the
-agent's own rules.py (harnesses/planner/server.py). Plans are played with ``do``, one action per
-call, as in the baseline. No thinking limit and no cap.
+The same session, prompt, ``do`` tool and observations as the baseline, plus one paragraph in the system
+prompt and (harnesses/planner/server.py):
+
+- by default two tools, ``check`` (test rules.py on every move so far) and ``plan`` (search with it);
+  plans are played with ``do``, one action per call;
+- in auto-check mode (an agent that runs a hook after every tool call, lean-loop) no check tool: rules.py
+  is checked automatically whenever it changes; the tools are ``do``, ``plan`` (the built-in search or the
+  agent's own plan.py) and ``play`` (a list of actions in one call).
+
+No thinking limit and no cap.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from harnesses.base import Harness, Option
@@ -18,7 +25,8 @@ def entry(spec: dict, resume: bool, results: Path, parent: Path) -> list[str]:
     return ["harnesses.planner.run", "--agent", spec["agent"], "--model", spec["model"],
             "--effort", spec["effort"], "--game-id", spec["game_id"], "--backend-url", spec["backend_url"],
             "--provider", spec["provider"], "--max-steps", str(options["max_steps"]),
-            "--max-wall-seconds", str(spec["max_wall_seconds"]), "--output-dir", str(results)] + level_argv(options)
+            "--max-wall-seconds", str(spec["max_wall_seconds"]), "--output-dir", str(results)] + level_argv(options) + (
+                ["--continue-from", str(parent)] if spec.get("continued_from") else [])
 
 
 def check(options: dict) -> None:
@@ -27,7 +35,24 @@ def check(options: dict) -> None:
 
 
 def check_restart(spec: dict, parent: Path) -> None:
-    raise ValueError("planner runs cannot be continued; start a new run")
+    """``--continue-from`` extends a finished planner run of the same game from the same start level;
+    ``--max-steps`` is the new total."""
+    config = parent / "run_config.json"
+    if not config.is_file() or json.loads(config.read_text(encoding="utf-8")).get("framework") != "planner":
+        raise ValueError(f"{parent} is not a planner run (no planner run_config.json)")
+    if not (parent / "result.json").is_file():
+        raise ValueError(f"{parent} has not finished (no result.json)")
+    if not (parent / "transitions.jsonl").is_file():
+        raise ValueError(f"{parent} has no moves to continue from")
+    moves = sum(1 for line in (parent / "transitions.jsonl").read_text(encoding="utf-8").splitlines() if line.strip())
+    if spec["options"]["max_steps"] <= moves:
+        raise ValueError(f"--max-steps {spec['options']['max_steps']} leaves no new moves after the parent's {moves}")
+    parent_config = json.loads(config.read_text(encoding="utf-8"))
+    if spec["game_id"] != parent_config.get("game_id"):
+        raise ValueError(f"{parent} played another game")
+    start, parent_start = spec["options"].get("start_level", 1), parent_config.get("start_level") or 1
+    if start != parent_start:
+        raise ValueError(f"{parent} started at level {parent_start}, not {start}: use --start-level {parent_start}")
 
 
 def variant(options: dict) -> str:
@@ -42,9 +67,9 @@ def variant(options: dict) -> str:
 
 PLANNER = Harness(
     id="planner",
-    label="OpenCode + planner",
-    description="The agentic OpenCode baseline plus two tools, check and plan, that test and search with the agent's own "
-                "rules.py; plans are played with do, one action per call.",
+    label="planner",
+    description="The agent-driven baseline plus tools that test and search with the agent's own rules.py: check and "
+                "plan (plans played with do), or, for an agent with an after-tool hook, automatic checks, plan and play.",
     options=(
         Option("max_steps", "int", 800, "game actions", minimum=1, maximum=10_000),
         Option("stop_after_levels", "int", 0, "end the game once this many levels are completed (0 = play on)",

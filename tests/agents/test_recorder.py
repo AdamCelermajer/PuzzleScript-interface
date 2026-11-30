@@ -169,3 +169,47 @@ def test_opencode_lean_puts_our_prompt_in_place_of_opencodes_and_drops_coding_to
         "skill": "deny", "todowrite": "deny", "task": "deny", "webfetch": "deny"}
     plain = opencode_config("openrouter", "qwen/qwen3.8-27b", tmp_path / "SYSTEM_PROMPT.md")
     assert plain["instructions"] and "prompt" not in plain["agent"].get("build", {}) and "skill" not in plain["permission"]
+
+
+def test_recorder_numbers_past_9999(tmp_path):
+    (tmp_path / "calls").mkdir()
+    for name in ("9999.json", "10000.json", "0003.response.txt", "notes.json"):
+        (tmp_path / "calls" / name).write_text("{}", encoding="utf-8")
+    recorder = CallRecorder(tmp_path / "calls", turn=lambda: 1)
+    recorder.start()
+    recorder.stop()
+    assert recorder.count == 10000
+
+
+def test_encoded_request_bodies_are_decoded_or_kept(tmp_path):
+    import gzip
+    from backports import zstd
+    from agents.recorder import _decoded
+    body = json.dumps({"model": "m"}).encode()
+    assert _decoded(gzip.compress(body), "gzip") == body
+    assert _decoded(zstd.compress(body), "zstd") == body
+    assert _decoded(b"not gzip at all", "gzip") is None and _decoded(b"not zstd", "zstd") is None
+    assert _decoded(body, "br") is None and _decoded(body, "") == body
+
+
+def test_a_corrupt_or_zstd_request_is_still_recorded(tmp_path):
+    from backports import zstd
+    server, seen = fake_model()
+    recorder = CallRecorder(tmp_path / "calls", turn=lambda: 1, upstream=f"http://127.0.0.1:{server.server_address[1]}")
+    base = recorder.start()
+    body = json.dumps({"model": "m", "messages": []}).encode()
+    for data, encoding in ((zstd.compress(body), "zstd"), (b"broken", "gzip")):
+        request = urllib.request.Request(base + "/v1/chat/completions", data=data, headers={
+            "Content-Encoding": encoding, "chatgpt-account-id": "acct-secret", "Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(request).read()
+        except Exception:  # the fake upstream cannot read the encoded body; the record is what matters
+            pass
+    recorder.stop()
+    server.shutdown()
+    first = json.loads((tmp_path / "calls/0001.json").read_text(encoding="utf-8"))
+    second = json.loads((tmp_path / "calls/0002.json").read_text(encoding="utf-8"))
+    assert first["request"] == {"model": "m", "messages": []}
+    assert second["request"] == "[encoded request body saved as 0002.request.bin]"
+    assert (tmp_path / "calls/0002.request.bin").read_bytes() == b"broken"
+    assert "acct-secret" not in (tmp_path / "calls/0001.json").read_text(encoding="utf-8")

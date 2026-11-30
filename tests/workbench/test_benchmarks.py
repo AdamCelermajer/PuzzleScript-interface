@@ -29,7 +29,7 @@ def make_fixture(root: Path) -> None:
     write(games / "ps_alpha-v1/script.txt", script(3))
     write(games / "ps_alpha-v1/readme.txt", "Alpha readme")
     write(games / "ps_beta-v1/script.txt", script(3))
-    write(games / "ps_wide-v1/script.txt", script(20))  # above MAX_VISIBLE_SYMBOLS
+    write(games / "ps_oskars_maze-v1/script.txt", script(20))  # in KNOWN_BROKEN_GAMES: not in the ARC catalog
     (games / "ps_empty-v1").mkdir(parents=True)
     audit = [
         {"game_id": "ps_alpha-v1", "status": "parsed", "title": "Alpha", "author": "A", "homepage": "a.org",
@@ -38,7 +38,7 @@ def make_fixture(root: Path) -> None:
         {"game_id": "ps_beta-v1", "status": "parsed", "title": "Beta", "exclusion_reasons": ["random_rules"],
          "object_count": 2, "parsed_rule_groups": 1, "map_levels": 2, "max_area": 20, "features": {},
          "runtime_smoke_passed": None},
-        {"game_id": "ps_wide-v1", "status": "parsed", "title": "Wide", "exclusion_reasons": [], "map_levels": 1,
+        {"game_id": "ps_oskars_maze-v1", "status": "parsed", "title": "Wide", "exclusion_reasons": [], "map_levels": 1,
          "max_area": 10, "features": {}, "runtime_smoke_passed": True},
         {"game_id": "ps_empty-v1", "status": "no_script", "runtime_smoke_passed": None},
     ]
@@ -81,19 +81,19 @@ class BuildTests(unittest.TestCase):
         data = builder.build(self.root)
         self.assertEqual(data["schema"], "games-v1")
         games = data["games"]
-        self.assertEqual(set(games), {"ps_alpha-v1", "ps_beta-v1", "ps_wide-v1", "ps_empty-v1"})
+        self.assertEqual(set(games), {"ps_alpha-v1", "ps_beta-v1", "ps_oskars_maze-v1", "ps_empty-v1"})
         alpha, beta = games["ps_alpha-v1"], games["ps_beta-v1"]
         self.assertEqual((alpha["tier"], alpha["tier_source"]), ("easy", "selection-20"))
         self.assertEqual((beta["tier"], beta["tier_source"]), ("hard", "selection-v0"))
-        self.assertIsNone(games["ps_wide-v1"]["tier_source"])
+        self.assertIsNone(games["ps_oskars_maze-v1"]["tier_source"])
         self.assertEqual(alpha["title"], "Alpha!")
         self.assertEqual(alpha["levels"], 12)
         self.assertEqual(alpha["collections"], ["selection-20", "selection-v0"])
         self.assertEqual(beta["collections"], ["selection-v0", "reference"])
         self.assertEqual(alpha["status"], "playable")
         self.assertEqual((beta["status"], beta["exclusion_reasons"]), ("excluded", ["random_rules"]))
-        self.assertEqual(games["ps_wide-v1"]["exclusion_reasons"], ["not_in_arc_catalog"])
-        self.assertFalse(games["ps_wide-v1"]["arc_catalog"])
+        self.assertEqual(games["ps_oskars_maze-v1"]["exclusion_reasons"], ["not_in_arc_catalog"])
+        self.assertFalse(games["ps_oskars_maze-v1"]["arc_catalog"])
         self.assertEqual(games["ps_empty-v1"]["exclusion_reasons"], ["no_script"])
         self.assertEqual(beta["bfs"]["depth"], 11)
         self.assertEqual(beta["bfs"]["level"], 1)
@@ -140,7 +140,7 @@ class BuildTests(unittest.TestCase):
 
         with mock.patch.object(drafter, "draft_one", fake), mock.patch.object(drafter, "env_token", lambda root: "t"):
             self.assertEqual(drafter.main(["--root", str(self.root)]), 0)
-            self.assertEqual(sorted(calls), ["ps_alpha-v1", "ps_wide-v1"])
+            self.assertEqual(sorted(calls), ["ps_alpha-v1", "ps_oskars_maze-v1"])
             calls.clear()
             self.assertEqual(drafter.main(["--root", str(self.root)]), 0)  # resumable: nothing left
             self.assertEqual(calls, [])
@@ -149,7 +149,7 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(alpha["tags_status"], "draft")
         self.assertEqual(alpha["tags"]["properties"], ["irreversible", "action-button", "many-levels", "large-maps"])
         self.assertEqual(alpha["summary"], "Old summary.")  # curated summary kept
-        self.assertEqual(games["ps_wide-v1"]["summary"], "ps_wide-v1 summary")
+        self.assertEqual(games["ps_oskars_maze-v1"]["summary"], "ps_oskars_maze-v1 summary")
         self.assertEqual(games["ps_beta-v1"]["tags_status"], "reviewed")
 
     def test_prompt_contains_vocabulary_but_not_derived_properties(self):
@@ -201,9 +201,9 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(next(g for g in body["games"] if g["game_id"] == "ps_beta-v1")["measured"]["runs"], 0)
         ids = lambda **params: [g["game_id"] for g in self.client.get(url, params=params).json()["games"]]
         self.assertEqual(ids(tier="easy"), ["ps_alpha-v1"])
-        self.assertEqual(ids(tier="none"), ["ps_empty-v1", "ps_wide-v1"])
+        self.assertEqual(ids(tier="none"), ["ps_empty-v1", "ps_oskars_maze-v1"])
         self.assertEqual(ids(collection="reference"), ["ps_beta-v1"])
-        self.assertEqual(ids(status="excluded"), ["ps_beta-v1", "ps_empty-v1", "ps_wide-v1"])
+        self.assertEqual(ids(status="excluded"), ["ps_beta-v1", "ps_empty-v1", "ps_oskars_maze-v1"])
         self.assertEqual(ids(tag="randomness"), ["ps_beta-v1"])
         self.assertEqual(ids(q="old summ"), ["ps_alpha-v1"])
 
@@ -222,7 +222,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.client.get("/api/workbench/benchmarks/..%2Fx").status_code, 404)
 
     def test_patch_validates_and_marks_curation(self):
-        url = "/api/workbench/benchmarks/ps_wide-v1"
+        url = "/api/workbench/benchmarks/ps_oskars_maze-v1"
         bad = self.client.patch(url, json={"tags": {"mechanics": ["teleportation"], "properties": []}})
         self.assertEqual(bad.status_code, 422)
         self.assertEqual(self.client.patch(url, json={"tier": "extreme"}).status_code, 422)
@@ -230,12 +230,12 @@ class ApiTests(unittest.TestCase):
         response = self.client.patch(url, json={"tier": "medium", "notes": " note ", "summary": "A  game.",
                                                 "tags": {"mechanics": ["slide", "push"], "properties": []}})
         self.assertEqual(response.status_code, 200, response.text)
-        saved = json.loads((self.root / builder.GAMES_JSON).read_text(encoding="utf-8"))["games"]["ps_wide-v1"]
+        saved = json.loads((self.root / builder.GAMES_JSON).read_text(encoding="utf-8"))["games"]["ps_oskars_maze-v1"]
         self.assertEqual((saved["tier"], saved["tier_source"]), ("medium", "manual"))
         self.assertEqual((saved["tags"]["mechanics"], saved["tags_status"]), (["push", "slide"], "reviewed"))
         self.assertEqual((saved["notes"], saved["summary"], saved["summary_source"]), ("note", "A game.", "manual"))
         builder.main(["--root", str(self.root)])
-        rebuilt = json.loads((self.root / builder.GAMES_JSON).read_text(encoding="utf-8"))["games"]["ps_wide-v1"]
+        rebuilt = json.loads((self.root / builder.GAMES_JSON).read_text(encoding="utf-8"))["games"]["ps_oskars_maze-v1"]
         self.assertEqual({k: rebuilt[k] for k in saved}, saved)
         cleared = self.client.patch(url, json={"tier": None}).json()
         self.assertEqual((cleared["tier"], cleared["tier_source"]), (None, "manual"))
@@ -253,7 +253,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(self.calls[-1][1]["guid"], "guid-1")
         self.assertEqual(self.client.post(f"/api/workbench/benchmarks/play/{session}/ACTION6").status_code, 400)
         self.assertEqual(self.client.post("/api/workbench/benchmarks/play/nope/ACTION1").status_code, 404)
-        self.assertEqual(self.client.post("/api/workbench/benchmarks/ps_wide-v1/play").status_code, 404)
+        self.assertEqual(self.client.post("/api/workbench/benchmarks/ps_oskars_maze-v1/play").status_code, 404)
         self.assertEqual(self.client.post("/api/workbench/benchmarks/ps_alpha-v1/play", json={"level": 99}).status_code, 400)
         self.assertEqual(self.client.delete(f"/api/workbench/benchmarks/play/{session}").json(), {"closed": True})
         self.assertEqual(self.calls[-1], ("/api/scorecard/close", {"card_id": "card-1"}))

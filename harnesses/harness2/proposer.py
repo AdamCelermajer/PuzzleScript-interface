@@ -29,7 +29,8 @@ class InstalledProposer(Proposer):
                                      "optimizer", analysis, provider=self.pin_provider) as session:
             config_path = Path(session.env["OPENCODE_CONFIG"])
             config = json.loads(config_path.read_text(encoding="utf-8"))
-            config["agent"] = {"build": {"steps": self.spec.steps}}
+            # Merge: the session's agent block also holds title.disable and the sampling settings.
+            config.setdefault("agent", {}).setdefault("build", {})["steps"] = self.spec.steps
             config_path.write_text(json.dumps(config), encoding="utf-8")
             reply = session.turn("Read MISSION.md first. Do what it asks. Edit context/harness/ in place. "
                                  "Save your final response to output/answer.md and return it.", timeout=wall)

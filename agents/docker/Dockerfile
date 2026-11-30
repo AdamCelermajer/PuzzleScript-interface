@@ -14,9 +14,11 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git procps ripgrep less \
  && rm -rf /var/lib/apt/lists/*
 
-# Python controller dependencies (subset of pyproject.toml actually used in the container).
+# Python controller dependencies (subset of pyproject.toml actually used in the container), pinned to
+# the versions uv.lock resolves for Python 3.12 (their own dependencies are not pinned).
 RUN python -m venv /opt/venv \
- && /opt/venv/bin/pip install --no-cache-dir requests arc-agi python-dotenv fastapi uvicorn backports.zstd pillow numpy
+ && /opt/venv/bin/pip install --no-cache-dir requests==2.34.2 arc-agi==0.9.9 python-dotenv==1.2.2 \
+      fastapi==0.137.1 uvicorn==0.49.0 backports.zstd==1.7.0 pillow==12.2.0 numpy==2.4.6
 
 # Harness² method only; player and improver use the installed OpenCode binary below.
 RUN /opt/venv/bin/pip install --no-cache-dir "harness2 @ git+https://github.com/google-research/harness2.git@1cfe254e8d25b15f37048c3730134686abe60335"
@@ -36,7 +38,8 @@ RUN npm install -g --no-fund --no-audit \
 RUN mkdir -p /opt/opencode-plugin && cd /opt/opencode-plugin \
  && echo "{\"dependencies\":{\"@opencode-ai/plugin\":\"${OPENCODE_VERSION}\"}}" > package.json \
  && npm install --no-fund --no-audit && npm cache clean --force
-# Antigravity CLI (official bootstrapper; flat native binary).
+# Antigravity CLI (official bootstrapper; flat native binary). Not pinned: the installer always fetches
+# the latest release and has no version option (1.3.5 when the image was first built, 2026-10-15).
 RUN curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin \
  && /usr/local/bin/agy --version
 

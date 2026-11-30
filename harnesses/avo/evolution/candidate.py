@@ -9,22 +9,30 @@ from typing import Any, Mapping
 from harnesses.avo.core.framework import JsonValue, _jsonable
 
 
-_CANDIDATE_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}")
-_RESERVED_WORKSPACE_PARTS = {".avo_rpc", "__pycache__", ".codex", ".agents"}
-_RESERVED_WORKSPACE_FILES = {
-    "AGENT_INTERFACE.md",
-    "MISSION.md",
-    "agent_transcript.jsonl",
-    "avo_tool.py",
-    "AGENTS.md",
-    "AGENTS.override.md",
-}
+# Every candidate is x_<name>: the prefix keeps ids apart from the campaign's own files and folders
+# (evolution_summary.json, world_model.md, optimizer_analysis/, outer/, orphans/, ...), and no dot is allowed.
+_CANDIDATE_ID = re.compile(r"x_[A-Za-z0-9_-]{1,78}")
+# Agent configuration a seed must not carry into the player's workspace, at any depth and in any case:
+# Codex (.codex, .agents, AGENTS.md), Claude Code (.claude, CLAUDE.md, .mcp.json), OpenCode (.opencode,
+# opencode.json), Antigravity (.gemini, GEMINI.md), and the framework's own RPC folder.
+RESERVED_DIRS = frozenset({".avo_rpc", "__pycache__", ".codex", ".agents", ".claude", ".opencode", ".gemini"})
+RESERVED_FILES = frozenset({"agents.md", "agents.override.md", "claude.md", "claude.local.md", ".mcp.json",
+                            "opencode.json", "opencode.jsonc", "gemini.md"})
+# Framework files written at the workspace root of every session.
+_FRAMEWORK_FILES = frozenset({"agent_interface.md", "mission.md", "agent_transcript.jsonl", "avo_tool.py"})
+
+
+def reserved_seed_path(relative: Path) -> bool:
+    """Whether a seed path (relative to the seed) is agent configuration or a framework file."""
+    parts = [part.casefold() for part in relative.parts]
+    return (any(part in RESERVED_DIRS for part in parts) or parts[-1] in RESERVED_FILES
+            or (len(parts) == 1 and parts[0] in _FRAMEWORK_FILES))
 
 
 def validate_candidate_id(candidate_id: str) -> str:
     value = candidate_id.strip()
     if not _CANDIDATE_ID.fullmatch(value):
-        raise ValueError("candidate_id must be a safe 1-80 character identifier")
+        raise ValueError("candidate_id must be x_ followed by 1-78 letters, digits, _ or - (for example x_0002)")
     return value
 
 
@@ -61,17 +69,16 @@ class RunCandidate:
             raise ValueError("A run candidate cannot be its own parent")
 
         workspace = resolved / ("seed" if (resolved / "seed").exists() else "workspace")
-        if workspace.exists() and (not workspace.is_dir() or workspace.is_symlink()):
+        junction = getattr(workspace, "is_junction", lambda: False)()  # Path.is_junction: Python 3.12+
+        if workspace.exists() and (not workspace.is_dir() or workspace.is_symlink() or junction):
             raise ValueError("workspace must be a regular directory")
         if workspace.is_dir():
             for path in workspace.rglob("*"):
                 relative = path.relative_to(workspace)
                 if path.is_symlink() or path.is_junction():
                     raise ValueError(f"Candidate workspace cannot contain symlinks: {relative}")
-                if any(part.casefold() in {v.casefold() for v in _RESERVED_WORKSPACE_PARTS} for part in relative.parts):
+                if reserved_seed_path(relative):
                     raise ValueError(f"Candidate workspace contains reserved path: {relative}")
-                if relative.name.casefold() in {"agents.md", "agents.override.md"} or (len(relative.parts) == 1 and relative.name in _RESERVED_WORKSPACE_FILES):
-                    raise ValueError(f"Candidate workspace contains reserved file: {relative}")
         return cls(candidate_id=candidate_id, parent_ids=parent_ids, root=resolved)
 
     @property

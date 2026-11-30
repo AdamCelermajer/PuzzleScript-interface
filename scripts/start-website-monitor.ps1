@@ -1,3 +1,7 @@
+# Extra host names (comma-separated) the workbench API accepts changes from. start-workbench.ps1 already
+# adds this machine's Tailscale DNS name; pass -AllowedHosts or set WORKBENCH_ALLOWED_HOSTS for others.
+param([string]$AllowedHosts = $env:WORKBENCH_ALLOWED_HOSTS)
+
 $ErrorActionPreference = "Continue"
 
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
@@ -8,7 +12,7 @@ if (-not (Test-Path -LiteralPath $workbenchPath)) {
 }
 
 Set-Location -LiteralPath $repoRoot
-$env:WORKBENCH_ALLOWED_HOSTS = "adampalace-pc.tail65f3f9.ts.net"
+if ($AllowedHosts) { $env:WORKBENCH_ALLOWED_HOSTS = $AllowedHosts }
 $Host.UI.RawUI.WindowTitle = "PuzzleScript Workbench - keep this terminal open"
 
 # Replace the temporary hidden scheduled instance when this visible launcher starts.

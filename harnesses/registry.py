@@ -12,6 +12,17 @@ HARNESS_IDS = tuple(HARNESSES)
 SPEC_SCHEMA = "run-spec-v3"
 # Harness ids before run-spec-v3.
 OLD_HARNESS_IDS = {"baseline": "agentic", "oc_planner": "planner"}
+# Flags of saved commands that today's entries no longer take: the old direct entries' window switch, and
+# the launcher's --notes (the agentic harness always gives the notes folder since 21 Oct 2026; the
+# controller entry, harnesses.agentic.run, still takes --notes).
+DROPPED_FLAGS = {"--no-window"}
+DROPPED_LAUNCH_FLAGS = {"--notes"}
+
+
+def v1_harness(mode: str | None) -> str:
+    """The harness of a run-spec-v1 ``mode`` (baseline, baseline-plus, campaign), as workbench/catalog.py's
+    ``mode_identity`` reads it."""
+    return "avo" if mode == "campaign" else "agentic"
 
 
 def get_harness(harness_id: str) -> Harness:
@@ -28,12 +39,16 @@ def list_harnesses() -> list[dict]:
 def current_names(record: dict) -> dict:
     """A run spec or batch row with today's names: ``harness`` = harness id, ``agent`` = agent id.
 
-    run-spec-v3 and newer batch rows already say so. Older ones (run-spec-v1/v2, rows without an
+    run-spec-v3 and newer batch rows already say so. Older ones (run-spec-v2, rows without an
     ``agent`` key) called the harness ``framework`` and the agent ``harness``, and used the harness
-    ids ``baseline`` and ``oc_planner``.
+    ids ``baseline`` and ``oc_planner``. run-spec-v1 named a ``mode`` instead of a harness (``v1_harness``).
+    Batch rows have no schema; a row without ``framework`` or ``agent`` keeps harness None (the catalog
+    reads its kind and condition).
     """
     if record.get("schema") == SPEC_SCHEMA or "agent" in record:
         harness, agent = record.get("harness"), record.get("agent")
+    elif record.get("schema") == "run-spec-v1":
+        harness, agent = v1_harness(record.get("mode")), record.get("harness")
     else:
         harness, agent = record.get("framework"), record.get("harness")
     renamed = {key: value for key, value in record.items() if key != "framework"}
@@ -46,10 +61,13 @@ def current_command(argv: list[str]) -> list[str]:
 
     Old: ``-m harnesses.launch --framework <harness id> --harness <agent id>``.
     New: ``-m agents.launch --harness <harness id> --agent <agent id>``. Older direct commands
-    (``-m frameworks.baseline.run``) get today's module path.
+    (``-m frameworks.baseline.run``) get today's module path. Flags today's entries no longer take are left out.
+    Commands of the host-run players before the launcher (``studies.codex_agent.run``,
+    ``avo.docker.launch``) are returned unchanged: they had other options and no Docker container.
     """
     if "--framework" not in argv and not any(str(word).startswith("frameworks.") for word in argv):
         return list(argv)
+    dropped = DROPPED_FLAGS | (DROPPED_LAUNCH_FLAGS if "harnesses.launch" in argv else set())
     out, i = [], 0
     while i < len(argv):
         word = argv[i]
@@ -63,6 +81,8 @@ def current_command(argv: list[str]) -> list[str]:
             i += 1
         elif word == "--harness":
             out.append("--agent")
+        elif word in dropped:
+            pass
         else:
             out.append(word)
         i += 1

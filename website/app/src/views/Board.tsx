@@ -6,10 +6,12 @@ import { ArtifactView } from '../components/BoardArtifacts'
 import { Markdown } from '../components/Markdown'
 import { Button, Card, Empty, ErrorBox, Input, Loading, Notice, Tag, cx } from '../components/ui'
 import {
-  BOARD_STATUSES, MEETING_DATE, STATUS_LABEL, bullets, cardText, countdownText, fileUrl, isUrl, newCardText, oneLine, slugify,
+  BOARD_STATUSES, STATUS_LABEL, bullets, cardText, countdownText, fileUrl, isUrl, newCardText, oneLine, slugify,
   type BoardCard, type BoardLink, type BoardStatus,
 } from '../lib/board'
 import { runHref } from '../lib/runs'
+import { today } from '../lib/diary'
+import { useUnsavedGuard } from '../lib/unsaved'
 
 interface BoardList {
   cards: BoardCard[]
@@ -42,14 +44,26 @@ export function StatusBadge({ status }: { status: BoardStatus }) {
   )
 }
 
+/** Date of the latest diary entry tagged `meetings` (workbench/diary.py MEETING_THREAD) up to today, or null. */
+function useLastMeeting(): string | null {
+  const meetings = useQuery({
+    queryKey: ['diary', 'meetings'],
+    queryFn: ({ signal }) => api.get<{ entries: { date: string }[] }>('/diary?thread=meetings', signal),
+    staleTime: 60_000,
+  })
+  const now = today()
+  return (meetings.data?.entries ?? []).reduce<string | null>((last, e) => (e.date <= now && (!last || e.date > last) ? e.date : last), null)
+}
+
 function MeetingChip() {
-  const date = new Date(`${MEETING_DATE}T12:00:00`)
-  const label = date.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+  const last = useLastMeeting()
+  if (!last) return null
+  const label = new Date(`${last}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
   return (
     <span className="inline-flex items-center gap-2 rounded-lg border border-line bg-panel px-3 py-1.5 text-[13px] shadow-[var(--shadow)]">
-      <span className="section-label !text-[10.5px]">Meeting</span>
+      <span className="section-label !text-[10.5px]">Last meeting</span>
       <span className="font-semibold">{label}</span>
-      <span className="text-muted">· {countdownText(MEETING_DATE)}</span>
+      <span className="text-muted">· {countdownText(last)}</span>
     </span>
   )
 }
@@ -236,6 +250,9 @@ function CardEditor({ slug, initial, onDone }: { slug?: string; initial: string;
   const [text, setText] = useState(initial)
   const [newSlug, setNewSlug] = useState('')
   const target = slug ?? (newSlug || slugify(/^title:\s*"?(.*?)"?\s*$/m.exec(text)?.[1] ?? 'card'))
+  // The first text is the baseline: a board refetch that changes `initial` does not make the card dirty.
+  const [baseline] = useState(initial)
+  useUnsavedGuard(text !== baseline)
   const save = useMutation({
     mutationFn: () => api.put<{ created: boolean; card: BoardCard }>(`/board/${encodeURIComponent(target)}`, { text }),
     onSuccess: (result) => {
@@ -319,7 +336,7 @@ export function BoardPresentView() {
   return (
     <div className="present-root fixed inset-0 z-50 flex flex-col bg-bg text-fg">
       <div className="present-chrome flex items-center justify-between gap-3 border-b border-line px-8 py-3 text-[13px] text-muted">
-        <span><span className="font-semibold text-fg">Research proposal progress</span> · Meeting {new Date(`${MEETING_DATE}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+        <span><span className="font-semibold text-fg">Research proposal progress</span></span>
         <span className="flex items-center gap-2">
           <span className="tabular-nums">{cards.length ? index + 1 : 0} / {cards.length}</span>
           <Button size="sm" variant="ghost" onClick={() => setIndex(Math.max(0, index - 1))} disabled={index === 0}>←</Button>

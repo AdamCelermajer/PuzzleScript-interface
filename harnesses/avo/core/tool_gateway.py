@@ -11,6 +11,7 @@ from typing import Any, Callable, Mapping
 from harnesses.avo.core import player_view
 from harnesses.avo.core.framework import Action, AvoLaboratory, Observation, _jsonable
 from harnesses.avo.core.profile import EnvironmentProfile, TaskEvaluation
+from harnesses.avo.isolation import IsolationError
 
 
 @dataclass(frozen=True)
@@ -45,11 +46,13 @@ class AvoToolGateway:
         self._supervisor_attention: list[dict[str, Any]] = []
         self._checkpoints: dict[str, str] = {}
         self._lock = threading.Lock()
+        # An infrastructure failure (game backend down): the run ends and the agent re-raises it.
+        self.fatal: IsolationError | None = None
 
     def finalization_instruction(self) -> str | None:
         """The end-of-attempt world-model report, asked once after the run is finished."""
         report, self.final_report = self.final_report, None
-        return report
+        return None if self.fatal is not None else report
 
     def initialize(self) -> Observation:
         if self.laboratory.current is None:
@@ -319,48 +322,57 @@ class AvoToolGateway:
         }
 
     def handle(self, method: str, params: Mapping[str, Any] | None = None) -> Any:
-        params = params or {}
         with self._lock:
-            if method == "observe":
-                return self._observation_payload()
-            if method == "image":
-                return self._image_payload()
-            if method == "mission":
-                self.initialize()
-                return self._task_payload()
-            if method == "history":
-                return self._history_payload(params)
-            if method == "archive":
-                return self._archive_workspace(params)
-            if method == "probe":
-                return self._probe(params)
-            if method == "reset":
-                return self._reset(params)
-            if method == "checkpoint":
-                return self._save_checkpoint(params)
-            if method == "restore":
-                return self._restore_checkpoint(params)
-            if method == "acknowledge_supervisor":
-                return self._acknowledge_supervisor(params)
-            if method == "status":
-                return {
-                    "finished": self.finished,
-                    "finish_reason": self.finish_reason,
-                    "task": self._task_payload(),
-                    "budgets": self._budget_payload(),
-                    "episode": self.laboratory.episode,
-                    "supervisor": self._supervisor_payload(),
-                }
-            if method == "finish":
+            try:
+                return self._dispatch(method, params or {})
+            except IsolationError as exc:
+                # Not an experimental outcome: stop the run instead of handing the agent error text.
+                self.fatal = exc
                 self.finished = True
-                self.finish_reason = str(params.get("reason", "agent requested stop"))
-                task = self._task_payload()
-                self.laboratory.store.append(
-                    "agent_finished",
-                    {"reason": self.finish_reason, "task": task},
-                )
-                return {"finished": True, "reason": self.finish_reason, "task": task}
-            raise ValueError(f"Unknown AVO tool: {method}")
+                self.finish_reason = f"infrastructure failure: {exc}"
+                raise
+
+    def _dispatch(self, method: str, params: Mapping[str, Any]) -> Any:
+        if method == "observe":
+            return self._observation_payload()
+        if method == "image":
+            return self._image_payload()
+        if method == "mission":
+            self.initialize()
+            return self._task_payload()
+        if method == "history":
+            return self._history_payload(params)
+        if method == "archive":
+            return self._archive_workspace(params)
+        if method == "probe":
+            return self._probe(params)
+        if method == "reset":
+            return self._reset(params)
+        if method == "checkpoint":
+            return self._save_checkpoint(params)
+        if method == "restore":
+            return self._restore_checkpoint(params)
+        if method == "acknowledge_supervisor":
+            return self._acknowledge_supervisor(params)
+        if method == "status":
+            return {
+                "finished": self.finished,
+                "finish_reason": self.finish_reason,
+                "task": self._task_payload(),
+                "budgets": self._budget_payload(),
+                "episode": self.laboratory.episode,
+                "supervisor": self._supervisor_payload(),
+            }
+        if method == "finish":
+            self.finished = True
+            self.finish_reason = str(params.get("reason", "agent requested stop"))
+            task = self._task_payload()
+            self.laboratory.store.append(
+                "agent_finished",
+                {"reason": self.finish_reason, "task": task},
+            )
+            return {"finished": True, "reason": self.finish_reason, "task": task}
+        raise ValueError(f"Unknown AVO tool: {method}")
 
 
 AGENT_INTERFACE = """# Agent interface

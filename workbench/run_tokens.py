@@ -76,6 +76,28 @@ def _sources(run_dir: Path) -> list[os.DirEntry]:
     return found
 
 
+def call_usage(usage: dict) -> dict:
+    """One API reply's `usage` in this module's convention, whatever the dialect:
+    - Chat Completions (OpenAI, OpenRouter): `prompt_tokens` include cache hits (`prompt_tokens_details`).
+    - Responses (OpenAI, Codex): `input_tokens` include cache hits; details under `input_tokens_details`
+      and `output_tokens_details`.
+    - Anthropic Messages: `input_tokens` exclude cache reads and cache writes, which are added back.
+    """
+    if not isinstance(usage, dict):
+        return _record()
+    if "prompt_tokens" in usage or "completion_tokens" in usage:
+        return _record(usage.get("prompt_tokens"), usage.get("completion_tokens"),
+                       (usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),
+                       (usage.get("prompt_tokens_details") or {}).get("cached_tokens"))
+    if "cache_read_input_tokens" in usage or "cache_creation_input_tokens" in usage:
+        read = _number(usage.get("cache_read_input_tokens"))
+        return _record(_number(usage.get("input_tokens")) + read + _number(usage.get("cache_creation_input_tokens")),
+                       usage.get("output_tokens"), 0, read)
+    return _record(usage.get("input_tokens"), usage.get("output_tokens"),
+                   (usage.get("output_tokens_details") or {}).get("reasoning_tokens"),
+                   (usage.get("input_tokens_details") or {}).get("cached_tokens"))
+
+
 def _opencode(tokens: dict) -> dict:
     cache = tokens.get("cache") or {}
     return _record(_number(tokens.get("input")) + _number(cache.get("read")) + _number(cache.get("write")),
@@ -133,9 +155,7 @@ def _read(path: str, counted: dict, running: dict) -> None:
                     previous = record["input"] + record["output"]
                     _keep_largest(running, segment, record)
                 elif isinstance(usage, dict) and "prompt_tokens" in usage:
-                    record = _record(usage.get("prompt_tokens"), usage.get("completion_tokens"),
-                                     (usage.get("completion_tokens_details") or {}).get("reasoning_tokens"),
-                                     (usage.get("prompt_tokens_details") or {}).get("cached_tokens"))
+                    record = call_usage(usage)
                     reply = (event.get("timestamp"), event.get("sequence"), turn)
                     counted[("reply", *(reply if any(reply) else (path, number)))] = record
     except OSError:

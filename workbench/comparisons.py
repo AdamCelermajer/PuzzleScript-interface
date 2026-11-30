@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from pathlib import Path
 
-from workbench.catalog import ROOT, read_json, run_path, snapshot
+from workbench.catalog import ROOT, read_json, recent_snapshot, run_path
 
 
 def number(value):
@@ -19,7 +19,7 @@ def comparison(job_id: str, root: Path = ROOT, live: dict | None = None) -> dict
     config = job.get("config", {})
     if not config.get("comparison"):
         raise ValueError("This batch is not a matched comparison")
-    live = live if live is not None else snapshot(root)
+    live = live if live is not None else recent_snapshot(root)
     statuses = {row["id"]: row for row in live["runs"]}
     pairs = {}
     for row in job.get("runs", []):

@@ -13,7 +13,7 @@ from harnesses.avo.harness import AVO
 from harnesses.agentic.harness import AGENTIC
 from harnesses.harness2.harness import HARNESS2
 from harnesses.registry import HARNESSES, current_command, current_names, list_harnesses
-from agents.registry import AGENT_IDS, AGENTS, credentials_for, list_agents, resolve_model_for
+from agents.registry import AGENT_IDS, AGENTS, credentials_for, list_agents, missing_credentials, resolve_model_for
 
 
 @pytest.fixture(autouse=True)
@@ -76,7 +76,11 @@ def test_vast_endpoint_is_staged_with_its_default_and_never_the_account_key(tmp_
     _, child = launch.stage_credentials("opencode", ["vast/q3.8-27b-fp8"], tmp_path,
                                         env={"VAST_LLM_BASE_URL": "http://other:1/v1", "VAST_API_KEY": "account-secret"})
     assert child == {"VAST_LLM_BASE_URL": "http://other:1/v1"}
-    assert list_agents(env={})[AGENT_IDS.index("opencode")]["ready"]  # no key needed
+    # A vast run needs no key, but the endpoint's default alone does not make the agent ready in general.
+    opencode = list_agents(env={})[AGENT_IDS.index("opencode")]
+    assert not opencode["ready"] and "vast/... models need no key" in opencode["missing"][0]
+    assert opencode["providers_ready"] == {"openrouter": False, "nanogpt": False, "vast": True}
+    assert missing_credentials("lean-loop", env={}, providers=["vast"]) == []
     with pytest.raises(AgentError):
         launch.validate(options(agent="opencode", model="vast/q3.8-27b-fp8", provider="deepinfra"), AGENTIC)
 
@@ -160,7 +164,8 @@ def test_current_names_maps_old_run_specs():
     v1 = {"schema": "run-spec-v1", "mode": "baseline-plus", "harness": "codex"}
     v2 = {"schema": "run-spec-v2", "framework": "baseline", "harness": "opencode", "model": "m"}
     v3 = {"schema": "run-spec-v3", "harness": "planner", "agent": "opencode"}
-    assert (current_names(v1)["harness"], current_names(v1)["agent"]) == (None, "codex")
+    # run-spec-v1 named a mode: baseline/baseline-plus are agentic, campaign is avo (harnesses/registry.py v1_harness)
+    assert (current_names(v1)["harness"], current_names(v1)["agent"]) == ("agentic", "codex")
     assert current_names(v2) == {"schema": "run-spec-v2", "harness": "agentic", "agent": "opencode", "model": "m"}
     assert current_names({**v2, "framework": "oc_planner"})["harness"] == "planner"
     assert current_names(v3) == v3
@@ -172,6 +177,7 @@ def test_current_names_maps_old_run_specs():
 def test_docker_command_is_plain_non_root_container(tmp_path):
     command = launch.docker_command("ps-agent-x", tmp_path / "c", tmp_path / "o", ["--env", "K"], ["-m", "agents.entry"])
     assert command[:5] == ["docker", "run", "--name", "ps-agent-x", "--rm"]
+    assert f"{launch.CONTAINER_LABEL}=1" in command  # an orphan is found by its label
     joined = " ".join(command)
     assert "--cap-drop ALL" in joined and "no-new-privileges" in joined and "--cap-add" not in joined
     assert "--privileged" not in joined and "seccomp" not in joined
@@ -372,7 +378,7 @@ class ScriptedChat:
     def __init__(self, *args, **kwargs):
         self.calls = []
 
-    def complete(self, messages, tools=None, tool_choice=None):
+    def complete(self, messages, tools=None, tool_choice=None, deadline=None):
         self.calls.append([dict(m) for m in messages])
         return ScriptedChat.replies.pop(0), {"usage": {"prompt_tokens": 5, "completion_tokens": 1}}
 
@@ -398,6 +404,19 @@ def test_bare_loop_runs_tools_without_credentials(tmp_path, monkeypatch):
     assert result.events[2]["exit_code"] == 1 and result.usage["input"] == 10
     assert session.messages[0]["content"].startswith("S") and (tmp_path / "analysis/raw/turn-1.jsonl").is_file()
     assert json.loads((tmp_path / "analysis/sent.jsonl").read_text())["instruction"] == "go"
+
+
+def test_bare_stop_check_ends_the_turn_after_the_step(tmp_path, monkeypatch):
+    from agents.bare import BareSession
+    step = {"role": "assistant", "content": "", "tool_calls": [
+        {"id": "1", "function": {"name": "write_file", "arguments": json.dumps({"path": "x.txt", "content": "1"})}}]}
+    ScriptedChat.replies = [dict(step), dict(step), {"role": "assistant", "content": "never"}]
+    monkeypatch.setattr(BareSession, "chat_factory", ScriptedChat)
+    session = BareSession().start(tmp_path / "ws", "S", "openrouter/a/b", "low", "player", tmp_path / "analysis")
+    session.stop_check = lambda: (tmp_path / "ws/x.txt").is_file()
+    result = session.turn("go")
+    assert len(session.chat.calls) == 1 and not result.error and not result.timed_out
+    assert len(ScriptedChat.replies) == 2
 
 
 # ---------------------------------------------------------------- direct player session

@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from agents.base import CREDENTIAL_ENV, CliSession, TurnResult, add_usage, kill_tree, usage_record
-from agents.chat import OpenRouterChat, image_part
+from agents.chat import ChatTimeout, OpenRouterChat, image_part
 
 MAX_STEPS_PER_TURN = 300
 CONTEXT_CHARS = int(os.environ.get("HARNESS_BARE_CONTEXT_CHARS", "400000"))
@@ -25,6 +25,7 @@ DEFAULT_COMMAND_SECONDS = 600
 OUTPUT_HEAD, OUTPUT_TAIL = 4_000, 12_000
 # Candidate evaluation blocks until a whole run finishes.
 _LONG_COMMAND = re.compile(r"avo_evolve_tool\.py\s+evaluate\b")
+# AVO's RPC folders: write_file refuses them, against accidents only (the shell can still write there).
 PROTECTED_DIRS = {".avo_rpc", ".avo_evolution_rpc"}
 
 TOOLS_PROTOCOL = """
@@ -107,7 +108,8 @@ class BareSession(CliSession):
                 if time.monotonic() >= deadline:
                     timed_out = True
                     break
-                reply, record = self.chat.complete(self.messages, tools=FUNCTION_TOOLS)
+                reply, record = self.chat.complete(self.messages, tools=FUNCTION_TOOLS,
+                                                   deadline=None if timeout is None else deadline)
                 self.messages.append(reply)
                 with raw.open("a", encoding="utf-8") as stream:
                     stream.write(json.dumps({"reply": reply, "usage": record.get("usage"),
@@ -137,6 +139,10 @@ class BareSession(CliSession):
                 if pending:
                     self.messages.append({"role": "user", "content": [
                         {"type": "text", "text": "Requested image(s):"}, *pending]})
+                if self.stop_check is not None and self.stop_check():  # the caller's goal is met (as in base.py)
+                    break
+        except ChatTimeout:
+            timed_out = True
         except Exception as exc:
             error = f"{type(exc).__name__}: {exc}"
             self._turn_errors.append(error)

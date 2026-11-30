@@ -1,7 +1,13 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-const selected = require('../output/game-selection-20/engine-metadata.json');
+// Usage: node scripts/build_benchmark_texture_gallery.cjs [engine-metadata.json]
+const metadataPath = path.resolve(process.argv[2] || path.join(root, 'output/game-selection-20/engine-metadata.json'));
+if (!fs.existsSync(metadataPath)) {
+    console.error(`Missing engine metadata ${metadataPath} (local output, not in git); pass its path as the first argument.`);
+    process.exit(1);
+}
+const selected = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
 const output = path.join(root, 'output/game-selection-20/live-texture-gallery');
 const publicDir = path.join(root, 'website/public/benchmark-textures');
 const api = 'http://127.0.0.1:8000';

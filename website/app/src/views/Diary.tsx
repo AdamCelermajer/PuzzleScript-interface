@@ -7,6 +7,7 @@ import { Markdown } from '../components/Markdown'
 import { Button, Card, Empty, ErrorBox, Field, Input, Loading, Notice, PageHeader, Pill, Tag, cx } from '../components/ui'
 import { SECTIONS, entrySlug, entryText, newEntryText, previewParts, today } from '../lib/diary'
 import { runHref } from '../lib/runs'
+import { useUnsavedGuard } from '../lib/unsaved'
 
 function useThreads() {
   return useQuery({ queryKey: ['diary-threads'], queryFn: ({ signal }) => api.get<{ threads: DiaryThread[] }>('/diary/threads', signal), staleTime: 60_000 })
@@ -143,12 +144,20 @@ export function DiaryEditView() {
     queryFn: ({ signal }) => api.get<DiaryEntry>(`/diary/${encodeURIComponent(slug!)}`, signal),
   })
   const threads = useThreads()
+  // A new entry must not overwrite an existing file with the same date-title slug.
+  const entries = useQuery({
+    queryKey: ['diary', ''],
+    enabled: creating,
+    queryFn: ({ signal }) => api.get<{ entries: DiaryEntry[]; errors: { file?: string; error?: string }[] }>('/diary', signal),
+  })
+  // null while loading; an unreadable list does not block saving (the old behaviour).
+  const taken = useMemo(() => (entries.data ? new Set([...entries.data.entries.map((e) => e.slug), ...(entries.data.errors ?? []).map((e) => (e.file ?? '').replace(/^.*[\\/]/, '').replace(/\.md$/, ''))]) : entries.error ? new Set<string>() : null), [entries.data, entries.error])
   if (!creating && existing.isLoading) return <Loading />
   if (!creating && existing.error) return <ErrorBox error={existing.error} />
-  return <Editor key={slug ?? 'new'} slug={slug} initial={existing.data ? entryText(existing.data) : null} threads={threads.data?.threads ?? []} />
+  return <Editor key={slug ?? 'new'} slug={slug} initial={existing.data ? entryText(existing.data) : null} threads={threads.data?.threads ?? []} taken={taken} />
 }
 
-function Editor({ slug, initial, threads }: { slug?: string; initial: string | null; threads: DiaryThread[] }) {
+function Editor({ slug, initial, threads, taken }: { slug?: string; initial: string | null; threads: DiaryThread[]; taken: Set<string> | null }) {
   const navigate = useNavigate()
   const client = useQueryClient()
   const [date, setDate] = useState(today())
@@ -158,6 +167,9 @@ function Editor({ slug, initial, threads }: { slug?: string; initial: string | n
   const creating = !slug
   const started = Boolean(text)
   const targetSlug = slug ?? entrySlug(date, title)
+  // New entries wait for the entry list, then refuse a slug that already exists.
+  const clash = creating && (taken === null || taken.has(targetSlug))
+  useUnsavedGuard(text !== (initial ?? ''))
   const save = useMutation({
     mutationFn: () => api.put<{ created: boolean; entry: DiaryEntry; warnings: string[] }>(`/diary/${encodeURIComponent(targetSlug)}`, { text }),
     onSuccess: (result) => {
@@ -168,13 +180,14 @@ function Editor({ slug, initial, threads }: { slug?: string; initial: string | n
     },
   })
   const preview = previewParts(text)
+  const submit = () => { if (!save.isPending && !clash) save.mutate() }
   return (
     <div className="flex flex-col gap-4">
       <Link to={slug ? `/diary/${slug}` : '/diary'} className="text-[12px] text-muted">← {slug ? 'Entry' : 'Diary'}</Link>
       <PageHeader
         title={creating ? 'New diary entry' : `Edit · ${slug}`}
         subtitle="Raw markdown with front matter. The body must contain exactly ## Did, ## Found, ## Decided, ## Next."
-        actions={started && <Button variant="primary" disabled={save.isPending || (creating && !title.trim())} onClick={() => save.mutate()}>{save.isPending ? 'Saving…' : 'Save'}</Button>}
+        actions={started && <Button variant="primary" disabled={save.isPending || clash || (creating && !title.trim())} onClick={submit}>{save.isPending ? 'Saving…' : 'Save'}</Button>}
       />
       {creating && !started && (
         <Card title="Start from the template">
@@ -186,18 +199,19 @@ function Editor({ slug, initial, threads }: { slug?: string; initial: string | n
             {threads.map((t) => <Tag key={t.id} title={t.description} active={chosen.includes(t.id)} onClick={() => setChosen(chosen.includes(t.id) ? chosen.filter((x) => x !== t.id) : [...chosen, t.id])}>{t.id}</Tag>)}
           </div>
           <div className="mt-3 flex items-center gap-2">
-            <Button variant="primary" disabled={!title.trim() || !chosen.length} onClick={() => setText(newEntryText(date, title.trim(), chosen))}>Use template</Button>
+            <Button variant="primary" disabled={!title.trim() || !chosen.length || Boolean(taken?.has(targetSlug))} onClick={() => setText(newEntryText(date, title.trim(), chosen))}>Use template</Button>
             <span className="font-mono text-[11.5px] text-faint">{entrySlug(date, title || 'title')}.md</span>
           </div>
         </Card>
       )}
+      {creating && taken?.has(targetSlug) && <Notice tone="warn">docs/diary/{targetSlug}.md already exists. Change the date or title, or <Link to={`/diary/${targetSlug}/edit`}>edit that entry</Link>.</Notice>}
       {save.error && <ErrorBox error={save.error} />}
       {started && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); save.mutate() } }}
+            onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submit() } }}
             spellCheck
             className={cx('min-h-[65vh] rounded-lg border border-line-strong bg-panel p-3 font-mono text-[12.5px] leading-[1.55] focus:border-accent focus:outline-none')}
           />

@@ -11,4 +11,7 @@ from puzzlescript_interface.api.app import app
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("ARC_PROXY_PORT", "8000")))
+    # All interfaces by default: agent containers reach a host-run service via host.docker.internal.
+    # The service has no authentication; ARC_PROXY_HOST=127.0.0.1 keeps it on this machine only.
+    host = os.getenv("ARC_PROXY_HOST", "0.0.0.0")
+    uvicorn.run(app, host=host, port=int(os.getenv("ARC_PROXY_PORT", "8000")))

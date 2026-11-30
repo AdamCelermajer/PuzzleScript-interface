@@ -12,7 +12,8 @@ from workbench.catalog import run_path
 
 
 def add_routes(router: APIRouter, root: Path, catalog_runs) -> None:
-    call_rows: dict[tuple[str, int], dict] = {}  # (path, mtime) -> list row; call files never change once written
+    from workbench.record_routes import LRU
+    call_rows = LRU(20_000)  # (path, mtime) -> list row; call files never change once written
 
     def calls_folder(run: str, folder: str) -> Path:
         """A calls/ folder of the run: the player's (calls) or another session's (e.g. improver/sessions/x/calls)."""
@@ -55,10 +56,11 @@ def add_routes(router: APIRouter, root: Path, catalog_runs) -> None:
         rows = []
         for item in sorted(calls_folder(run, folder).glob("[0-9][0-9][0-9][0-9].json")):
             key = (str(item), item.stat().st_mtime_ns)
-            if key not in call_rows:
+            row = call_rows.get(key)
+            if row is None:
                 record = read_call(item)
                 response = record.get("response") or {}
-                call_rows[key] = {
+                row = {
                     "call": record.get("call"), "turn": record.get("turn"), "started": record.get("started"),
                     "seconds": record.get("seconds"), "method": record.get("method"), "url": record.get("url"),
                     "status": record.get("status"), "error": record.get("error"),
@@ -66,7 +68,8 @@ def add_routes(router: APIRouter, root: Path, catalog_runs) -> None:
                     "bytes": item.stat().st_size, "usage": response.get("usage") or None,
                     "tool_calls": [c.get("name") for c in response.get("tool_calls") or []],
                     "replied": bool(response.get("content"))}
-            rows.append(call_rows[key])
+                call_rows.put(key, row)
+            rows.append(row)
         return {"calls": rows}
 
     @router.get("/record/calls/one")

@@ -23,7 +23,10 @@ After that, for each candidate:
 4. Choose one concrete, falsifiable hypothesis.
 5. Fork the best parent and write the experiment and evidence criteria in STRATEGY.md.
    Prescribe a change to the player's strategy only when existing evidence already establishes it.
-6. Evaluate the child.
+6. Evaluate the child. `evaluate` returns only when the whole research session has ended; run it
+   with the longest command timeout your shell allows. If your shell stops waiting, the evaluation
+   keeps running and is recorded: never evaluate it again, but run `status` (it waits for the
+   running evaluation; repeat it if your shell stops waiting again) and then inspect the result.
 
 When MISSION.md requests a world model between hypotheses, write
 drafts/CANDIDATE_ID/seed/world_model.md before registering each candidate, including

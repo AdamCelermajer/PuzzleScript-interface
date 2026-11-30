@@ -19,7 +19,7 @@ from pathlib import Path
 from fastapi import APIRouter, Body, HTTPException, Query, Response
 
 from harnesses.registry import current_names
-from workbench.catalog import read_json, snapshot
+from workbench.catalog import read_json, recent_snapshot
 from workbench.run_tokens import run_tokens
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -372,7 +372,7 @@ def run_index() -> list[dict]:
 
 def _build_run_index(root: Path) -> list[dict]:
     try:
-        rows = snapshot(root, {})["runs"]
+        rows = recent_snapshot(root, RUN_CACHE_SECONDS)["runs"]
     except Exception:  # The diary stays usable when a run archive is unreadable.
         rows = []
     summaries = []
@@ -514,7 +514,7 @@ def export_markdown(entries: list[dict], start: str, end: str, thread: str | Non
 
 
 def _inline(text: str) -> str:
-    text = html.escape(text, quote=False)
+    text = html.escape(text)  # quotes too: a link URL below lands inside href="..."
     text = re.sub(r"`([^`]+)`", r"<code>\1</code>", text)
     text = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", text)
     text = re.sub(r"(?<![\w*])_([^_]+)_(?!\w)", r"<em>\1</em>", text)

@@ -694,8 +694,35 @@ def request_events(path: Path, actor: str) -> list[dict]:
                        "summary": " · ".join(s for s in (f"reasoning {effort}" if effort else "", f"{stat.st_size} bytes",
                                                          f"{tools} tool items" if tools else "") if s),
                        "body": entry.name,
-                       "raw": {**event, "raw_body_base64": "[recorded on disk; omitted from duplicate UI view]"}})
+                       # Metadata only: request bodies (raw_body_utf8, input, instructions) stay on disk,
+                       # as on every other route.
+                       "raw": {"file": entry.name, "size": stat.st_size,
+                               **{key: event.get(key) for key in REQUEST_METADATA if key in event},
+                               "model": request.get("model"), "reasoning_effort": effort, "tool_items": tools}})
     return result
+
+
+REQUEST_METADATA = ("recorded_at", "sequence", "method", "url", "path", "status", "status_code", "turn", "actor")
+LOG_CACHE_SIZE = 16
+_log_cache: "OrderedDict[tuple, tuple[tuple, list[dict]]]" = OrderedDict()
+_log_cache_lock = threading.Lock()
+
+
+def _signature(paths: list[Path]) -> tuple:
+    """(mtime, size) of every source a log page reads; directories by their listing."""
+    result = []
+    for path in paths:
+        try:
+            stat = path.stat()
+            result.append((str(path), stat.st_mtime_ns, stat.st_size))
+        except OSError:
+            result.append((str(path), None, None))
+        if path.is_dir():
+            try:
+                result.extend((entry.name, entry.stat().st_mtime_ns, entry.stat().st_size) for entry in os.scandir(path))
+            except OSError:
+                pass
+    return tuple(sorted(result, key=str))
 
 
 def avo_logs(root: Path, run_id, scope, stream, page, limit, search) -> dict:
@@ -714,10 +741,49 @@ def avo_logs(root: Path, run_id, scope, stream, page, limit, search) -> dict:
     open_code = session.get("backend") == "opencode"
     agent_events = analysis / "agent_events.jsonl"
     use_agent_events = agent_events.is_file() and not (analysis / "conversation.jsonl").is_file()
+    sources = [analysis / name for name in ("session.json", "agent_events.jsonl", "conversation.jsonl",
+                                             "opencode_events.jsonl", "workspace_changes.jsonl",
+                                             "app_server_events.jsonl", "model_requests", "raw")]
+    if candidate_root:
+        sources += [candidate_root / "research/evidence.jsonl", candidate_root / "evaluation/evidence.jsonl"]
+    key, signature = (str(analysis), selected), _signature(sources)
+    with _log_cache_lock:
+        cached = _log_cache.get(key)
+    if cached and cached[0] == signature:
+        entries = cached[1]
+    else:
+        entries = _log_entries(selected, use_agent_events, analysis, actor, open_code, candidate_root)
+    with _log_cache_lock:
+        _log_cache[key] = (signature, entries)
+        _log_cache.move_to_end(key)
+        while len(_log_cache) > LOG_CACHE_SIZE:
+            _log_cache.popitem(last=False)
+    needle = str(search or "").strip().lower()
+    if needle:
+        entries = [e for e in entries if needle in " ".join(_js(e.get(k)) for k in
+                                                             ("title", "summary", "meta", "input", "body", "kind")).lower()]
+
+    def number(value, default):
+        try:
+            parsed = float(value)
+            return parsed if parsed == parsed else default
+        except (TypeError, ValueError):
+            return default
+    safe_limit = int(max(10, min(number(limit, 60) or 60, 120)))
+    safe_page = int(max(0, number(page, 0) or 0))
+    end = max(0, len(entries) - safe_page * safe_limit)
+    start = max(0, end - safe_limit)
+    return {"actor": actor, "stream": selected, "page": safe_page, "total": len(entries), "has_more": start > 0,
+            "entries": entries[start:end]}
+
+
+def _log_entries(selected, use_agent_events, analysis, actor, open_code, candidate_root) -> list[dict]:
+    """Every entry of one actor's stream, sorted; avo_logs caches it until a source file changes."""
+    import re
     entries: list[dict] = []
     if selected in {"all", "session", "conversation", "reasoning", "tools"}:
         if use_agent_events:
-            mapped = (agent_event_entry(e, i, actor) for i, e in enumerate(read_json_lines(agent_events)))
+            mapped = (agent_event_entry(e, i, actor) for i, e in enumerate(read_json_lines(analysis / "agent_events.jsonl")))
             entries += [e for e in mapped if e]
         else:
             events = read_json_lines(analysis / "conversation.jsonl")
@@ -746,24 +812,8 @@ def avo_logs(root: Path, run_id, scope, stream, page, limit, search) -> dict:
         entries = [e for e in entries if e["category"] in {"conversation", "tools"}]
     elif selected in {"conversation", "reasoning", "tools", "workspace", "environment", "requests"}:
         entries = [e for e in entries if e["category"] == selected]
-    needle = str(search or "").strip().lower()
-    if needle:
-        entries = [e for e in entries if needle in " ".join(_js(e.get(k)) for k in
-                                                             ("title", "summary", "meta", "input", "body", "kind")).lower()]
     entries.sort(key=lambda e: (_js(e.get("recorded_at")), e["id"]))
-
-    def number(value, default):
-        try:
-            parsed = float(value)
-            return parsed if parsed == parsed else default
-        except (TypeError, ValueError):
-            return default
-    safe_limit = int(max(10, min(number(limit, 60) or 60, 120)))
-    safe_page = int(max(0, number(page, 0) or 0))
-    end = max(0, len(entries) - safe_page * safe_limit)
-    start = max(0, end - safe_limit)
-    return {"actor": actor, "stream": selected, "page": safe_page, "total": len(entries), "has_more": start > 0,
-            "entries": entries[start:end]}
+    return entries
 
 
 # ------------------------------------------------------------------ artifacts
@@ -861,6 +911,7 @@ def write_markdown(base: Path, file: str, markdown: str, label: str) -> None:
 
 def add_routes(router: APIRouter, root: Path, catalog_runs: Callable[[], list[dict]]) -> ReplayWorker:
     worker = ReplayWorker(root)
+    router.on_shutdown.append(worker.close)  # no orphaned Node replay process after the API stops
 
     @router.get("/avo/runs")
     def runs():

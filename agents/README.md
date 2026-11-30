@@ -15,14 +15,16 @@ AVO optimizer, AVO player) is one persistent session of one agent:
 | `bare` | in-process chat-completions loop (OpenRouter/NanoGPT) with `shell`, `read_file`, `write_file`, `view_image` | same message list | system message | image parts | no web tools exist |
 | `lean-loop` | our own in-process streamed loop (OpenRouter or vast) with OpenCode's `read`, `write`, `edit`, `bash` | same message list | system message, exactly the harness's | `read` of a PNG/JPEG, attached as OpenCode does | no web tools exist |
 
-Effort is one of `low|medium|high|xhigh|max` (opencode/bare send `max` as `xhigh`).
+Effort is one of `low|medium|high|xhigh|max` (opencode, bare and lean-loop send `max` as `xhigh`).
 Model ids: codex = bare OpenAI ids (`gpt-5.6-sol`); claude-code = `claude-*`;
 opencode/bare = `openrouter/<vendor>/<model>` or `nanogpt/<model>` (opencode declares
-the model in its config, NanoGPT as an OpenAI-compatible provider); antigravity =
+the model in its config, NanoGPT as an OpenAI-compatible provider); lean-loop =
+`openrouter/<vendor>/<model>` or `vast/<served-name>`; antigravity =
 ids from `agy models` (`gemini-3.8-flash-high`). `--provider SLUG` pins one
-OpenRouter upstream (opencode/bare) or one NanoGPT host (opencode; sent as
-`provider.only`, because NanoGPT's `X-Provider` header silently falls back on an unknown id).
-opencode also runs `vast/<served-name>`: the self-hosted vLLM on vast.ai behind an SSH
+OpenRouter upstream (opencode, opencode-lean, bare, lean-loop) or one NanoGPT host (opencode,
+opencode-lean; sent as `provider.only`, because NanoGPT's `X-Provider` header silently falls back on
+an unknown id).
+opencode (and lean-loop, below) also runs `vast/<served-name>`: the self-hosted vLLM on vast.ai behind an SSH
 tunnel (`VAST_LLM_BASE_URL`, default `http://host.docker.internal:18100/v1`, no key). The
 session reads `/v1/models`, declares the server's context as OpenCode's `limit`, so OpenCode
 compacts, asks for xhigh thinking, and records endpoint, weights, limit, thinking and sampling
@@ -38,7 +40,10 @@ image is visible" even to a direct API call, while NanoGPT's `qwen/qwen3.8-27b` 
 
 Code: `base.py` (`CliSession.start/turn/close`, `TurnResult`, event log, subprocess
 handling: stdin closed, timeout kills the process tree), one module per agent,
-`chat.py` (bare transport), `registry.py` (ids, model validation, credentials,
+`lean_loop.py` (our own agent, below), `chat.py` (bare transport; helpers shared with
+lean-loop), `recorder.py` (the call recorder every session sends its model calls through, and
+the one view of a saved request for the workbench), `opencode_restore.py` (a recorded
+conversation as an `opencode import` session), `registry.py` (ids, model validation, credentials,
 `list_agents()` for the workbench), `model_provider.py` (provider-qualified model
 ids and API keys), `launch.py` (host), `entry.py` (container), `smoke.py`,
 `docker/Dockerfile`.
@@ -57,7 +62,23 @@ plus `chat_template_kwargs.reasoning_effort` and `stream_options.include_usage`.
 
 Tools: `read` (a picture answers "Image read successfully" and is attached in a user message after
 all tool results of that reply), `write`, `edit`, `bash` and the harness's game tools. Paths stay in
-the workspace; commands run without any credential variable.
+the workspace; commands run without any credential variable. Every tool result is cut to 50,000
+characters, head and tail kept (`bash` output to 16,000), and so is an `after_tool` text, separately.
+A game tool that times out has its whole process group killed, as `bash` has.
+
+Replies: a streamed reply counts only when it ends with `[DONE]` or a finish reason; a stream that
+stops without either is retried like a dropped connection. A provider error chunk with a transient
+code (429, 5xx) before any content is retried; after content, or with another code, the turn ends
+with the error. A reply cut at `max_tokens` (finish reason `length`) is kept as it is and an `error`
+event says so (the turn goes on or ends as with any reply). The socket timeout is the request timeout
+or the time left to the turn, whichever is shorter. A request refused with HTTP 400 because it is
+over the model's context is followed by a summary (when `CONTEXT_LIMIT` is on), made from the newer
+half of the history if the whole one is too long as well.
+
+Usage: replies cut on our side (thinking limit, timeout, broken stream) are billed but carry no usage
+(it comes in the last chunk); they are counted as `cut_replies` and `cut_reply_chars` in the turn's
+usage, with their tokens when the provider had sent them. codex and claude-code report usage only in
+their final event of a turn, so a turn that is killed (timeout, stop) has none.
 
 Switches are class attributes, each also set by the variable `LEAN_LOOP_<NAME>` (a value the
 caller sets on the session, such as `agentic.play`'s temperature, wins):
@@ -68,21 +89,36 @@ caller sets on the session, such as `agentic.play`'s temperature, wins):
 - `SHELL`: 0 removes the `bash` tool.
 - `CONTEXT_LIMIT`: 160000 prompt tokens (0 = off). Past it, the model summarizes its session
   (`summary_prompt`, or a short default about rules, goal, state and current attempt), and the
-  history becomes the system prompt plus that summary. A `summary` event records each one.
+  history becomes the system prompt plus that summary. A `summary` event records each one (with its
+  `reason`: `context_limit`, `context_error` or `requested`). A failed summary never ends the turn:
+  an `error` event records it, it is tried again before the next call, and after 2 failures in a
+  row it is dropped and the session goes on without it (a context-limit summary is next tried once
+  the prompt has grown by a tenth of the limit).
 - `THINKING_FAIL_LIMIT`: 0 = off. Above it (estimated at 5 characters per token, so never early) the
   reply is cut and the turn ends with an error starting `thinking_over_limit`.
 
 `agents.launch` does not forward these variables into the container yet.
 
 Capabilities (`CliSession.capabilities`, written to `session.json`): `after_tool` (the session's
-`after_tool(name, arguments, output)` runs after every tool call and may append text to its output)
-and `context_summary`. Other agents have none.
+`after_tool(name, arguments, output)` runs after every tool call and may append text to its output),
+`context_summary` (it summarizes its own history when the context is full, and before its next call
+when asked through `request_summary(prompt, then)`; `then()` is read just before the summary call and
+its text follows the summary) and `restore_context` (it goes on from a recorded conversation of an
+earlier run: `restore_conversation(messages, images)` after `start()`, with `messages` as one saved
+request in `calls/NNNN.json` sent them and `images` that `calls/` folder; vLLM's `reasoning_content`
+becomes `reasoning`, and the prompt size is estimated so an over-limit history is summarized before
+the first call). All three are lean-loop's; other agents declare none. OpenCode has its own
+`restore_context(messages, images, usage)` method (used by `harnesses/agentic/session.py` through
+`hasattr`) without declaring the capability; the planner harness checks the capability and calls
+`restore_conversation`.
 
 ## Logs (every session)
 
 `<analysis>/agent_events.jsonl` (schema `agent-event-v1`: message, reasoning,
-command, file_change, tool, image, usage, error, turn_end), `<analysis>/raw/turn-<n>.jsonl`
-(raw CLI stdout) and `.stderr.txt`, `session.json`, `system_prompt.txt`. Direct
+command, file_change, tool, image, usage, error, turn_end, summary), `<analysis>/raw/turn-<n>.jsonl`
+(raw CLI stdout) and `.stderr.txt`, `<analysis>/calls/` (every model call as sent and received,
+`agents/recorder.py`; numbered `0001` on, five digits past 9999), `sent.jsonl`, `session.json`,
+`system_prompt.txt`. Direct
 runs use the run directory as `<analysis>`; campaigns use
 `campaign/optimizer_analysis/` and `campaign/x_*/research/analysis/`.
 
@@ -117,13 +153,22 @@ Runs default to `output/<harness>/<id>/`; AVO keeps the campaign in
 The launcher writes `<dir>/run_spec.json` (schema `run-spec-v3` with `harness` and `agent`;
 v1/v2 specs said `framework` for the harness and `harness` for the agent and are still read
 through `current_names` in `harnesses/registry.py`; the entry also copies it to `<dir>/campaign/` for avo) and `<dir>/launcher.json` (`{"container": ...}`), and runs
-`docker rm -f <container>` on exit.
+`docker rm -f <container>` on exit (also on SIGTERM, Ctrl+C and, on Windows, Ctrl+Break). A hard
+kill of the launcher (Task Manager, `taskkill /F`, a closed console on Windows) skips that and leaves
+the container running. Every container the launcher starts carries the labels
+`puzzlescript-agents=1` and `puzzlescript-agents.launcher-pid=<pid>`: `docker ps -a --filter
+label=puzzlescript-agents` lists them, and one whose launcher pid is gone is an orphan to remove with
+`docker rm -f <name>` (the name is also in `launcher.json`).
 
 ## The container
 
 Image `puzzlescript-agents:local` (`agents/docker/Dockerfile`, self-contained:
-python 3.12 venv with the controller deps, node 22, `@openai/codex` 0.162.1,
-`@anthropic-ai/claude-code` 2.1.299, `opencode-ai` 1.19.5 (1.14.19 until 2 Nov 2026), `agy` 1.3.5). Per run:
+python 3.12 venv with the controller deps (pinned to the versions in `uv.lock` since 29 Nov 2026;
+an image built before installed the latest of each), node 22, `@openai/codex` 0.162.1,
+`@anthropic-ai/claude-code` 2.1.299, `opencode-ai` 1.19.5 (1.14.19 until 2 Nov 2026), and `agy`:
+the latest at build time, since Google's installer has no version option (1.3.5 in the image built on
+15 Oct 2026; `docker run --rm --entrypoint agy puzzlescript-agents:local --version` shows the one
+you have)). Per run:
 
 - controller source staged read-only at `/controller` (`game`, `harnesses`,
   `agents`; only .py/.md/.txt/.toml; no games, no `.env`, no outputs, no tests);
@@ -133,9 +178,17 @@ python 3.12 venv with the controller deps, node 22, `@openai/codex` 0.162.1,
 - only the chosen agent's credentials: codex copies `~/.codex/auth.json` (ChatGPT
   login) through a temporary read-only `/credentials` mount into a writable
   `$CODEX_HOME`; claude-code gets `CLAUDE_CODE_OAUTH_TOKEN`, opencode/bare get
-  `OPENROUTER_API_KEY` / `NANOGPT_API_KEY`, all as `--env NAME` so values never
+  `OPENROUTER_API_KEY` / `NANOGPT_API_KEY`, lean-loop `OPENROUTER_API_KEY`, and a
+  `vast/...` model on opencode or lean-loop `VAST_LLM_BASE_URL` (an endpoint, not a
+  secret; it has a default), all as `--env NAME` so values never
   appear in the command or `launcher.json`; antigravity mounts the volume
   `puzzlescript-agy-home` at `/home/agent/.gemini`.
+
+Readiness (`list_agents()`, `launch check`): an API agent is ready when one of its
+providers' variables is set; the vast endpoint's default alone does not count. Each API
+agent also lists `providers_ready` (vast is always true there: it needs no key, and its
+tunnel is not checked). The workbench's Launch page computes its own readiness
+(`workbench/agent_catalog.py`).
 
 Permission prompts are disabled in every CLI: the container is the sandbox, so
 `CliSession.start` refuses to run outside a container (`HARNESS_CONTAINER=1`, set by
@@ -152,10 +205,23 @@ is no Codex sandbox, request proxy, request guard or ACL handling any more.
   shell has normal network access, so `curl` to the internet works.
 - Containers can reach host services through `host.docker.internal` (on Docker
   Desktop even services bound to 127.0.0.1), e.g. the workbench API on 8010 or the
-  Vite server on 5173. This is accepted for simplicity; nothing blocks it.
-- `bare` keeps the API key in the controller process and strips credentials from
-  its shell commands, but the same container also holds the key in the
-  controller's environment.
+  Vite server on 5173. The workbench API's Host/Origin checks stop browser pages, not a container:
+  it can still read and change the API unless `WORKBENCH_TOKEN` is set (then its changes are refused).
+- `bare` and `lean-loop` keep the API key in the controller process and strip credentials from
+  their shell and game-tool commands, but the same container also holds the key in the
+  controller's environment, and the agent runs as the same user: `/proc/<controller pid>/environ`
+  (and `/proc/<pid>/cmdline`) are readable from its shell.
+- `/results` is writable by the agent, not only readable: its shell can change or delete its own
+  run's outputs (events, `calls/`, the harness's result files) while the run goes on.
+- The Antigravity web deny hook lives in `~/.gemini/config/hooks.json`, inside the shared
+  `puzzlescript-agy-home` volume. An agent can edit or remove it, and that change reaches every
+  concurrent and later Antigravity run until the next session reinstalls it (`install_web_deny_hook`
+  runs at every start and only adds the hook back).
+- Codex refreshes its ChatGPT token inside the container (a writable copy of `auth.json`); the copy
+  is dropped when the container exits and never written back to `~/.codex/auth.json`. If OpenAI
+  rotates the refresh token on use, the host copy can go stale after a run; `codex login` on the host
+  fixes it. (Not fixed: writing back means overwriting the host login from inside a container, and
+  the login does not live in the repo.)
 
 ## Antigravity login
 

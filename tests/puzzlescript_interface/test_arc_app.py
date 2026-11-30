@@ -19,10 +19,13 @@ from puzzlescript_interface.api.catalog import (  # type: ignore[import-not-foun
 
 class FakePuzzleScriptClient:
     def __init__(self) -> None:
+        self.supports_action_seq = True  # a runtime that detects repeated seqs
         self.started_games: list[str] = []
         self.started_levels: list[int | None] = []
         self.started_playable_levels: list[int | None] = []
         self.actions: list[tuple[str, str]] = []
+        self.seqs: list[int | None] = []
+        self.closed_sessions: list[str] = []
         self.fail_next_start: tuple[int, str] | None = None
 
     def start_game(
@@ -62,7 +65,8 @@ class FakePuzzleScriptClient:
             ],
         }
 
-    def reset_session(self, session_id: str) -> dict:
+    def reset_session(self, session_id: str, *, seq: int | None = None) -> dict:
+        self.seqs.append(seq)
         return {
             "frame": [[[0, 1], [1, 0]]],
             "state": "PLAYING",
@@ -79,8 +83,9 @@ class FakePuzzleScriptClient:
             ],
         }
 
-    def apply_action(self, session_id: str, action_name: str) -> dict:
+    def apply_action(self, session_id: str, action_name: str, *, seq: int | None = None) -> dict:
         self.actions.append((session_id, action_name))
+        self.seqs.append(seq)
         return {
             "frame": [[[1, 0], [0, 1]]],
             "state": "PLAYING",
@@ -96,6 +101,17 @@ class FakePuzzleScriptClient:
                 "ACTION7",
             ],
         }
+
+    def close_session(self, session_id: str) -> dict:
+        self.closed_sessions.append(session_id)
+        return {"closed": True}
+
+    def save_state(self, session_id: str) -> dict:
+        return {"snapshotId": "snap-1"}
+
+    def restore_state(self, session_id: str, snapshot_id: str) -> dict:
+        return {"frame": [[[0, 1], [1, 0]]], "state": "WIN", "levels_completed": 2, "win_levels": 2,
+                "available_actions": ["ACTION1"]}
 
     def observe(self, session_id: str) -> dict:
         return {
@@ -463,7 +479,7 @@ class ArcServiceTests(unittest.TestCase):
             json={"card_id": card_id, "game_id": "ps_sokoban_basic-v1"},
         )
         guid = reset_response.json()["guid"]
-        self.fake_client.apply_action = lambda session_id, action_name: {
+        self.fake_client.apply_action = lambda session_id, action_name, **kwargs: {
             "frame": [[[1, 0], [0, 1]]],
             "state": "GAME_OVER",
             "levels_completed": 0,
@@ -481,6 +497,116 @@ class ArcServiceTests(unittest.TestCase):
         scorecard_body = scorecard_response.json()
         self.assertEqual(scorecard_body["total_environments_completed"], 0)
         self.assertEqual(scorecard_body["total_levels_completed"], 0)
+
+    def _start(self, **extra) -> tuple[str, str]:
+        card_id = self.client.post("/api/scorecard/open", json={}).json()["card_id"]
+        response = self.client.post(
+            "/api/cmd/RESET", json={"card_id": card_id, "game_id": "ps_sokoban_basic-v1", **extra}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers["X-Action-Seq"], "0")
+        return card_id, response.json()["guid"]
+
+    def test_a_win_survives_a_later_reset_on_the_scorecard(self) -> None:
+        card_id, guid = self._start()
+        self.fake_client.apply_action = lambda session_id, action_name, **kwargs: {
+            "frame": [[[1]]], "state": "WIN", "levels_completed": 2, "win_levels": 2,
+            "available_actions": ["ACTION1"],
+        }
+        self.client.post("/api/cmd/ACTION1", json={"game_id": "ps_sokoban_basic-v1", "guid": guid})
+        reset = self.client.post(
+            "/api/cmd/RESET", json={"card_id": card_id, "game_id": "ps_sokoban_basic-v1", "guid": guid}
+        )
+        self.assertEqual(reset.json()["levels_completed"], 0)  # the frame itself is not changed
+        summary = self.client.get(f"/api/scorecard/{card_id}").json()
+        self.assertEqual(summary["total_environments_completed"], 1)
+        self.assertEqual(summary["total_levels_completed"], 2)
+        run = summary["environments"][0]["runs"][0]
+        self.assertEqual((run["completed"], run["levels_completed"], run["state"]), (True, 2, "NOT_FINISHED"))
+
+    def test_restore_updates_the_scorecard(self) -> None:
+        card_id, guid = self._start()
+        snapshot = self.client.post("/api/state/save", json={"game_id": "ps_sokoban_basic-v1", "guid": guid})
+        restored = self.client.post(
+            "/api/state/restore",
+            json={"game_id": "ps_sokoban_basic-v1", "guid": guid, **snapshot.json()},
+        )
+        self.assertEqual(restored.status_code, 200)
+        summary = self.client.get(f"/api/scorecard/{card_id}").json()
+        self.assertEqual(summary["total_levels_completed"], 2)
+        self.assertEqual(summary["total_environments_completed"], 1)
+
+    def test_closing_a_scorecard_frees_its_sessions(self) -> None:
+        card_id, guid = self._start()
+        self.assertEqual(self.client.post("/api/scorecard/close", json={"card_id": card_id}).status_code, 200)
+        self.assertEqual(self.fake_client.closed_sessions, ["ps-session-1"])
+        action = self.client.post("/api/cmd/ACTION1", json={"game_id": "ps_sokoban_basic-v1", "guid": guid})
+        self.assertEqual(action.status_code, 404)
+        self.assertEqual(self.client.get(f"/api/scorecard/{card_id}").status_code, 200)
+
+    def test_close_succeeds_when_the_runtime_cannot_free_sessions(self) -> None:
+        card_id, _guid = self._start()
+
+        def refuse(session_id: str) -> dict:
+            raise HTTPException(status_code=404, detail="Cannot POST /session/close")
+
+        self.fake_client.close_session = refuse
+        self.assertEqual(self.client.post("/api/scorecard/close", json={"card_id": card_id}).status_code, 200)
+
+    def test_guid_reset_rejects_a_different_start_level(self) -> None:
+        card_id, guid = self._start(level_index=2)
+        body = {"card_id": card_id, "game_id": "ps_sokoban_basic-v1", "guid": guid}
+        self.assertEqual(self.client.post("/api/cmd/RESET", json={**body, "level_index": 2}).status_code, 200)
+        self.assertEqual(self.client.post("/api/cmd/RESET", json={**body, "level_index": 3}).status_code, 400)
+        self.assertEqual(self.client.post("/api/cmd/RESET", json={**body, "level": 2}).status_code, 400)
+        self.assertEqual(self.client.post("/api/cmd/RESET", json=body).status_code, 200)
+
+    def test_a_repeated_seq_is_answered_without_acting_twice(self) -> None:
+        _card_id, guid = self._start()
+        body = {"game_id": "ps_sokoban_basic-v1", "guid": guid}
+        first = self.client.post("/api/cmd/ACTION1", json={**body, "seq": 0})
+        again = self.client.post("/api/cmd/ACTION1", json={**body, "seq": 0})
+        self.assertEqual(first.json(), again.json())
+        self.assertEqual((first.headers["X-Action-Seq"], again.headers["X-Action-Seq"]), ("1", "1"))
+        self.assertEqual(len(self.fake_client.actions), 1)
+        self.assertEqual(self.client.post("/api/cmd/ACTION2", json={**body, "seq": 0}).status_code, 409)
+        self.assertEqual(self.client.post("/api/cmd/ACTION2", json={**body, "seq": 5}).status_code, 409)
+        self.assertEqual(self.client.post("/api/cmd/ACTION2", json={**body, "seq": 1}).status_code, 200)
+        self.assertEqual(self.fake_client.seqs, [0, 1])  # runtime sequence numbers
+        summary = self.client.get(f"/api/scorecard/{_card_id}").json()
+        self.assertEqual(summary["total_actions"], 2)
+
+    def test_no_seq_header_in_front_of_a_runtime_without_seq_support(self) -> None:
+        self.fake_client.supports_action_seq = False
+        card_id = self.client.post("/api/scorecard/open", json={}).json()["card_id"]
+        reset = self.client.post("/api/cmd/RESET", json={"card_id": card_id, "game_id": "ps_sokoban_basic-v1"})
+        action = self.client.post(
+            "/api/cmd/ACTION1", json={"game_id": "ps_sokoban_basic-v1", "guid": reset.json()["guid"]}
+        )
+        self.assertNotIn("X-Action-Seq", reset.headers)
+        self.assertNotIn("X-Action-Seq", action.headers)
+
+    def test_an_expired_runtime_session_drops_the_guid_with_a_clear_error(self) -> None:
+        _card_id, guid = self._start()
+
+        def gone(session_id, action_name, **kwargs):
+            raise HTTPException(status_code=404, detail="Session not found (closed, or idle longer than ...)")
+
+        self.fake_client.apply_action = gone
+        body = {"game_id": "ps_sokoban_basic-v1", "guid": guid}
+        first = self.client.post("/api/cmd/ACTION1", json=body)
+        self.assertEqual(first.status_code, 404)
+        self.assertIn("PUZZLESCRIPT_SESSION_TTL_HOURS", first.json()["detail"])
+        second = self.client.post("/api/cmd/ACTION1", json=body)
+        self.assertEqual(second.json()["detail"], "Session guid not found")
+
+    def test_truncated_again_chains_are_reported(self) -> None:
+        _card_id, guid = self._start()
+        self.fake_client.apply_action = lambda session_id, action_name, **kwargs: {
+            "frame": [[[1]]], "state": "PLAYING", "levels_completed": 0, "again_truncated": True,
+        }
+        body = self.client.post("/api/cmd/ACTION1", json={"game_id": "ps_sokoban_basic-v1", "guid": guid}).json()
+        self.assertTrue(body["again_truncated"])
 
 
 if __name__ == "__main__":

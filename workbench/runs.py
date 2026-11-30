@@ -266,7 +266,8 @@ def find_owner(run_id: str, root: Path) -> tuple[Path, dict, dict, bool] | None:
     return None
 
 
-def plan_resume(run_id: str, output: Path, root: Path = ROOT, carry_moves: bool = False) -> tuple[dict, Path]:
+def plan_resume(run_id: str, output: Path, root: Path = ROOT, carry_moves: bool = False,
+                mounts: dict[str, str] | None = None) -> tuple[dict, Path]:
     """Prepare one restarted run in `output`; returns its manifest row and the source
     marker path. Harnesses that resume (AVO) copy the saved run and pass `--resume`;
     harnesses that continue (agentic) replay the parent with `--continue-from`."""
@@ -293,11 +294,13 @@ def plan_resume(run_id: str, output: Path, root: Path = ROOT, carry_moves: bool 
                   effort=spec["effort"] or "medium", game_id=spec["game_id"],
                   backend_url=spec["backend_url"] or default_backend_url(), output=output,
                   max_wall_seconds=spec["max_wall_seconds"] or 0, provider=spec["provider"] or "")
+    # The container mounts the run output folder (the parent of an artifact subfolder such as campaign/).
+    folder = path.parent if harness.artifact and path.name == harness.artifact else path
+    if (mounts if mounts is not None else live_containers()[0]).get(str(folder.resolve()).casefold()):
+        raise Conflict("Docker reports this run still running")
     if harness.restart == "resume":
         if not harness.artifact or path.name != harness.artifact:
             raise ValueError(f"Only runs saved as <run>/{harness.artifact} can be resumed")
-        if live_containers()[0].get(str(path.parent.resolve()).casefold()):
-            raise Conflict("Docker reports this campaign running")
         marker = path.parent / "recovery.json"
         if read_json(marker).get("resumed_as"):
             raise Conflict("This run already has a recovery")
@@ -342,11 +345,12 @@ def resume_runs(run_ids: list[str], root: Path = ROOT, recovery_of: str | None =
     if not directory.resolve().is_relative_to((root / "output/workbench").resolve()):
         raise ValueError("Recovery output is outside Workbench")
     rows, markers, skipped = [], [], []
+    mounts = live_containers()[0]  # one Docker probe for the whole selection
     try:
         for run_id in run_ids:
             output = directory / f"run-{len(rows) + 1:04d}"
             try:
-                row, marker = plan_resume(run_id, output, root, carry_moves)
+                row, marker = plan_resume(run_id, output, root, carry_moves, mounts)
             except ValueError as exc:
                 if not skip_unavailable:
                     raise

@@ -9,12 +9,8 @@ the real endpoint and streamed back. Each call is saved in ``<analysis>/calls/``
 - ``NNNN.response.txt``: the reply bytes as received;
 - ``NNNN-image-K.png``: each image in the request, replaced in the saved copy by its file name.
 
-Optional hooks (used by the archived lean_oc for the 15k-thinking rule): ``watch``, a factory called
-with each request body that returns an object with ``feed(chunk) -> (bytes to forward, stop reason)``
-and ``finish() -> (bytes to forward, stop reason)``, so a reply can be held back or cut while it
-streams; and ``blocked``, a reason to refuse every later call without contacting the upstream.
-
-Credentials (authorization, API-key, cookie headers) are never saved. ``view`` turns a saved request
+``NNNN`` has at least four digits (``10000.json`` follows ``9999.json``). Credentials
+(authorization, API-key, cookie, account-id headers) are never saved. ``view`` turns a saved request
 of any of the three API dialects (Chat Completions, Anthropic Messages, OpenAI Responses) into one
 shape for the workbench: system text, messages made of parts, tools, settings.
 """
@@ -22,6 +18,7 @@ from __future__ import annotations
 
 import base64
 import gzip
+import importlib
 import json
 import threading
 import time
@@ -34,24 +31,42 @@ from pathlib import Path
 from typing import Any, Callable
 
 HOP_HEADERS = {"host", "content-length", "connection", "accept-encoding", "transfer-encoding", "keep-alive"}
-SECRET_HEADERS = ("authorization", "api-key", "x-api-key", "cookie", "token", "secret")
+SECRET_HEADERS = ("authorization", "api-key", "x-api-key", "cookie", "token", "secret", "chatgpt-account-id")
 IMAGE_NOTE = "[image saved as {}]"
 
 
-def _decoded(body: bytes, encoding: str) -> bytes | None:
-    """The request body without its content encoding; None when it cannot be decoded here."""
-    encoding = encoding.strip().lower()
-    if encoding in ("", "identity"):
-        return body
-    if encoding == "gzip":
-        return gzip.decompress(body)
-    if encoding == "deflate":
-        return zlib.decompress(body)
+def _zstd_decompress(body: bytes) -> bytes | None:
+    """zstd without a hard dependency: backports.zstd (pyproject, Dockerfile), Python 3.14's
+    compression.zstd, or zstandard; None when none is installed."""
+    for name in ("backports.zstd", "compression.zstd"):
+        try:
+            module = importlib.import_module(name)
+        except ImportError:
+            continue
+        return module.decompress(body)
     try:
         import zstandard
     except ImportError:
         return None
-    return zstandard.ZstdDecompressor().decompressobj().decompress(body) if encoding == "zstd" else None
+    return zstandard.ZstdDecompressor().decompressobj().decompress(body)
+
+
+def _decoded(body: bytes, encoding: str) -> bytes | None:
+    """The request body without its content encoding; None when it cannot be decoded here (unknown
+    encoding, no zstd module, or a corrupt body)."""
+    encoding = encoding.strip().lower()
+    if encoding in ("", "identity"):
+        return body
+    try:
+        if encoding == "gzip":
+            return gzip.decompress(body)
+        if encoding == "deflate":
+            return zlib.decompress(body)
+        if encoding == "zstd":
+            return _zstd_decompress(body)
+    except Exception:  # a corrupt body is kept as sent (request.bin), never loses the record
+        return None
+    return None
 
 
 def _save_images(value: Any, save: Callable[[bytes, str], str]) -> Any:
@@ -177,13 +192,11 @@ class CallRecorder:
         self.count = 0
         self._lock = threading.Lock()
         self._server: ThreadingHTTPServer | None = None
-        self.watch: Callable[[bytes | None], Any] | None = None  # see the module docstring
-        self.blocked = ""  # set: every later call is refused with this reason (HTTP 400)
 
     def start(self) -> str:
         self.directory.mkdir(parents=True, exist_ok=True)
         # Continue numbering after calls an earlier session of this run already saved.
-        self.count = max((int(p.name[:4]) for p in self.directory.glob("[0-9][0-9][0-9][0-9].json")), default=0)
+        self.count = max((int(p.stem) for p in self.directory.glob("*.json") if p.stem.isdigit()), default=0)
         recorder = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -218,15 +231,6 @@ class CallRecorder:
         received = bytearray()
         status, error = 0, ""
         response = None
-        if self.blocked:  # the run has ended (e.g. a reply over the thinking limit): no more paid calls
-            try:
-                handler.send_error(400, self.blocked[:200])
-            except OSError:
-                pass
-            self._save(number, handler, headers, body, b"", 400, f"refused: {self.blocked}", started,
-                       time.monotonic() - clock)
-            return
-        watch = self.watch(body) if self.watch is not None else None
         try:
             request = urllib.request.Request(self.upstream.rstrip("/") + handler.path, data=body, headers=headers,
                                              method=handler.command)
@@ -244,23 +248,10 @@ class CallRecorder:
             while True:
                 chunk = response.read1(65536) if hasattr(response, "read1") else response.read(65536)
                 if not chunk:
-                    if watch is not None:  # what the watch held back, unless it stops the reply here
-                        tail, stop = watch.finish()
-                        if stop:
-                            error = f"stopped: {stop}"
-                            break
-                        if tail:
-                            handler.wfile.write(tail)
-                            handler.wfile.flush()
                     break
                 received += chunk
-                out, stop = (chunk, None) if watch is None else watch.feed(chunk)
-                if out:
-                    handler.wfile.write(out)
-                    handler.wfile.flush()
-                if stop:  # cut: the upstream is closed below, the client sees an incomplete reply
-                    error = f"stopped: {stop}"
-                    break
+                handler.wfile.write(chunk)
+                handler.wfile.flush()
         except Exception as exc:  # the CLI sees a failed call (or closed it early); the record says why
             error = f"{type(exc).__name__}: {exc}"
             if not status:

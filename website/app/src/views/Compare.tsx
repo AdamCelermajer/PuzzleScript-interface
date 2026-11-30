@@ -8,7 +8,7 @@ import { LineChart, MAX_SERIES, seriesColor, type Series } from '../components/L
 import { GameThumb, AgentChip, RunId } from '../components/identity'
 import { OutcomeCell, ProcessPill } from '../components/status'
 import { Button, Card, Empty, ErrorBox, Input, Loading, Notice, PageHeader, Pill, Select, cx } from '../components/ui'
-import { bestSoFar, firstSuccess, levelCurve } from '../lib/compare'
+import { bestSoFar, firstSuccess, lastLevelAction, levelCurve } from '../lib/compare'
 import { dateTime, duration, gameName, shortId } from '../lib/format'
 import { distinct, jobLabel, levelScoreText, levelText, runHref, unitLabel, type RunView } from '../lib/runs'
 
@@ -159,6 +159,9 @@ function Comparison({ runs, job }: { runs: RunView[]; job: string }) {
                 const first = r.kind === 'avo' ? firstSuccess(evaluations) : null
                 const firstEval = first ? evaluations[first - 1] : null
                 const lastEval = evaluations.at(-1)
+                // Direct play: the solving action from transitions.jsonl; without it, only the total used is known.
+                const curve = r.kind === 'avo' || r.harness === 'harness2' ? null : transitions[baselines.indexOf(r)]?.data
+                const solvedAt = curve ? lastLevelAction(curve.points) : null
                 return (
                   <tr key={r.id}>
                     <td>{i < MAX_SERIES && <span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: seriesColor(i) }} />}</td>
@@ -169,7 +172,7 @@ function Comparison({ runs, job }: { runs: RunView[]; job: string }) {
                     <td><OutcomeCell outcome={r.outcome} campaign={r.kind === 'avo'} />{r.raw.level_score && <div className="text-[11px] text-faint">{levelScoreText(r.raw.level_score)}</div>}</td>
                     <td><ProcessPill status={r.process} /></td>
                     <td className="whitespace-nowrap text-[12.5px] tabular-nums text-muted">{r.progress.used ?? '—'}{r.progress.budget ? ` / ${r.progress.budget}` : ''} {unitLabel(r.progress.unit, true)}</td>
-                    <td className="text-[12px]">{r.kind === 'avo' ? (first ? `eval ${first}` : '—') : r.outcome.tone === 'solved' ? `${r.progress.used ?? '—'} act` : '—'}</td>
+                    <td className="text-[12px]">{r.kind === 'avo' ? (first ? `eval ${first}` : '—') : r.outcome.tone === 'solved' ? (solvedAt !== null ? `action ${solvedAt}` : `solved · ${r.progress.used ?? '—'} ${unitLabel(r.progress.unit, true)} used in all`) : '—'}</td>
                     <td className="text-[12px] text-muted">{r.kind === 'avo' ? duration(firstEval?.score.search_session_elapsed_seconds ?? lastEval?.score.search_session_elapsed_seconds) : '—'}</td>
                   </tr>
                 )

@@ -1,6 +1,7 @@
 """Claude Code agent: ``claude -p --output-format stream-json --verbose``.
 
-The first turn creates the session with ``--session-id <uuid>``; later turns use
+A turn creates the session with ``--session-id <uuid>`` (a fresh uuid each time) until the CLI has
+answered in it (an ``assistant`` or ``result`` event, so the session was saved); later turns use
 ``--resume <uuid>``. The system prompt is passed with ``--append-system-prompt`` on
 every process. Images are sent as base64 content blocks through
 ``--input-format stream-json`` on stdin. Claude Code refuses
@@ -36,6 +37,7 @@ class ClaudeCodeSession(CliSession):
         self.env.setdefault("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
         self.env["ANTHROPIC_BASE_URL"] = self.record_calls(ANTHROPIC_API)
         self._pending: dict[str, dict[str, Any]] = {}
+        self._resumable = False  # the CLI reported the session: it exists and can be resumed
 
     def command(self, instruction: str, images: Sequence[Path]) -> list[str]:
         command = [self.binary, "-p"]
@@ -46,9 +48,9 @@ class ClaudeCodeSession(CliSession):
                     "--append-system-prompt", self.system_prompt]
         if images:
             command += ["--input-format", "stream-json"]
-        if self.session_id:
+        if self.session_id and self._resumable:
             command += ["--resume", self.session_id]
-        else:
+        else:  # a fresh id: one a failed earlier attempt may have created half-way would be refused
             self.session_id = str(uuid4())
             command += ["--session-id", self.session_id]
         command += ["--disallowedTools", *DISALLOWED_TOOLS]
@@ -73,6 +75,8 @@ class ClaudeCodeSession(CliSession):
         kind = event.get("type")
         if event.get("session_id"):
             self.session_id = str(event["session_id"])
+            # The init event comes before the first API call; an answer means the session was saved.
+            self._resumable = self._resumable or kind in ("assistant", "result")
         if kind == "assistant":
             out = []
             for block in (event.get("message") or {}).get("content") or []:

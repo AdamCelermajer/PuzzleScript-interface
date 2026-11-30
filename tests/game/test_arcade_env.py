@@ -3,6 +3,9 @@ import sys
 import unittest
 from dataclasses import dataclass
 from types import SimpleNamespace
+from unittest.mock import patch
+
+import requests
 
 from arcengine import GameAction as ArcGameAction, GameState as ArcGameState
 import numpy as np
@@ -12,7 +15,7 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
-from game.arcade_env import ArcadeEnv  # type: ignore[import-not-found]
+from game.arcade_env import ArcadeEnv, _is_official_arc_url  # type: ignore[import-not-found]
 from game.types import GameAction, GameState  # type: ignore[import-not-found]
 
 
@@ -309,6 +312,103 @@ class ArcadeEnvTests(unittest.TestCase):
     def test_official_arc_has_no_start_level(self) -> None:
         with self.assertRaisesRegex(ValueError, "only for local PuzzleScript"):
             ArcadeEnv(game_id="ls20", arcade_factory=FakeArcade, start_level=2)
+
+
+
+class SequencedHttpSession:
+    """A local service; `seq_header` mimics one that answers X-Action-Seq."""
+
+    def __init__(self, seq_header: bool = True, fail_steps: int = 0) -> None:
+        self.requests: list[tuple[str, str, dict]] = []
+        self.seq_header = seq_header
+        self.fail_steps = fail_steps
+        self.applied = 0
+
+    def request(self, method: str, url: str, **kwargs):
+        self.requests.append((method, url, kwargs))
+        if url.endswith("/api/scorecard/open"):
+            return FakeHttpResponse({"card_id": "card-1"})
+        if url.endswith("/api/scorecard/close"):
+            return FakeHttpResponse({"card_id": "card-1"})
+        if "/api/cmd/" in url and not url.endswith("/RESET"):
+            if self.fail_steps:
+                self.fail_steps -= 1
+                self.applied += 1  # the service acted, the answer was lost
+                raise requests.Timeout("slow")
+            body = kwargs["json"]
+            if body.get("seq") != self.applied:  # a retry of the command that was applied
+                self.applied = body["seq"] + 1
+            else:
+                self.applied += 1
+        response = FakeHttpResponse({
+            "game_id": "ps_sokoban_basic-v1", "guid": "guid-1", "frame": [[[0]]], "state": "NOT_FINISHED",
+            "levels_completed": 0, "win_levels": 1, "action_input": {"id": 0, "data": {}},
+            "available_actions": [1],
+        })
+        response.headers = {"X-Action-Seq": str(self.applied)} if self.seq_header else {}
+        return response
+
+
+class LocalServiceSafetyTests(unittest.TestCase):
+    def _env(self, session) -> ArcadeEnv:
+        return ArcadeEnv(game_id="ps_sokoban_basic-v1", backend_url="http://127.0.0.1:8601", http_session=session)
+
+    def test_no_api_key_is_sent_to_a_local_service(self) -> None:
+        session = FakeHttpSession()
+        with patch.dict(os.environ, {"ARC_API_KEY": "secret"}):
+            env = self._env(session)
+            env.reset()
+        self.assertEqual(env.api_key, "")
+        self.assertTrue(all("X-API-Key" not in kwargs["headers"] for _m, _u, kwargs in session.requests))
+
+    def test_only_the_official_host_counts_as_official_arc(self) -> None:
+        self.assertTrue(_is_official_arc_url("https://three.arcprize.org"))
+        self.assertTrue(_is_official_arc_url("https://THREE.arcprize.org/api"))
+        self.assertFalse(_is_official_arc_url("http://evil.test/three.arcprize.org"))
+        self.assertFalse(_is_official_arc_url("http://three.arcprize.org.evil.test"))
+
+    def test_a_timed_out_action_is_retried_with_the_same_seq(self) -> None:
+        session = SequencedHttpSession(fail_steps=1)
+        env = self._env(session)
+        env.reset()
+        with patch("game.arcade_env.time.sleep"):
+            env.step(GameAction.ACTION1)
+        steps = [kwargs["json"] for _m, url, kwargs in session.requests if url.endswith("/ACTION1")]
+        self.assertEqual([step["seq"] for step in steps], [0, 0])
+        self.assertEqual(session.applied, 1)
+        env.step(GameAction.ACTION2)
+        last = session.requests[-1][2]["json"]
+        self.assertEqual(last["seq"], 1)
+
+    def test_an_old_service_gets_no_seq_and_no_retry(self) -> None:
+        session = SequencedHttpSession(seq_header=False, fail_steps=1)
+        env = self._env(session)
+        env.reset()
+        with self.assertRaises(requests.Timeout):
+            env.step(GameAction.ACTION1)
+        steps = [kwargs["json"] for _m, url, kwargs in session.requests if url.endswith("/ACTION1")]
+        self.assertEqual(len(steps), 1)
+        self.assertNotIn("seq", steps[0])
+
+    def test_close_closes_the_scorecard_once(self) -> None:
+        session = SequencedHttpSession()
+        env = self._env(session)
+        env.reset()
+        env.close()
+        env.close()
+        closes = [kwargs["json"] for _m, url, kwargs in session.requests if url.endswith("/api/scorecard/close")]
+        self.assertEqual(closes, [{"card_id": "card-1"}])
+
+    def test_action_input_data_from_json_becomes_a_plain_dict(self) -> None:
+        env = ArcadeEnv.__new__(ArcadeEnv)
+        env.game_id = "demo"
+        for data, expected in ((SimpleNamespace(), {}), (SimpleNamespace(x=1, y=2), {"x": 1, "y": 2})):
+            converted = env._convert_frame(SimpleNamespace(
+                frame=[[[0]]], state="NOT_FINISHED", levels_completed=0, game_id="demo", win_levels=1,
+                guid="g", full_reset=False, available_actions=[1],
+                action_input=SimpleNamespace(id=1, data=data), legend={}, projection={}, rendered_frame=None,
+            ))
+            self.assertEqual(converted.action_input.data, expected)
 
 
 if __name__ == "__main__":

@@ -1,4 +1,5 @@
 import json
+import time
 from unittest.mock import patch
 
 import pytest
@@ -96,25 +97,20 @@ def test_catalog_failure_is_explicit_and_does_not_replace_cached_values():
     _cache.clear()
 
 
-def test_comparison_preview_is_read_only_and_returns_pairs(tmp_path):
+def test_comparison_of_a_saved_batch_returns_pairs(tmp_path):
     app=FastAPI();app.include_router(create_router(tmp_path))
     with TestClient(app) as client, patch("workbench.experiments.subprocess.Popen") as popen:
+        # The legacy launcher is retired; saved comparison batches stay readable.
         response=client.post("/api/workbench/experiments/preview",json={"kind":"avo","game_ids":["a"],"comparison":True,"parallel":2})
-        assert response.status_code == 200
-        data=response.json();assert data["count"]==2 and data["comparison"]
-        assert data["campaigns"][0]["pair_id"]==data["campaigns"][1]["pair_id"]
+        assert response.status_code == 410
         popen.assert_not_called()
         assert not (tmp_path/"output").exists()
         assert client.get("/api/workbench/comparison",params={"job":"output/workbench/missing"}).status_code==400
-        launched=client.post("/api/workbench/experiments",json={"kind":"avo","game_ids":["a"],"comparison":True,"parallel":2})
-        assert launched.status_code==202
-        job_id=launched.json()["id"]
-        manifest=json.loads((tmp_path/job_id/"job.json").read_text())
-        assert manifest["config"]["comparison"]
-        assert len(manifest["runs"])==2
-        assert len({row["pair_id"] for row in manifest["runs"]})==1
-        assert len({row["output"] for row in manifest["runs"]})==2
-        popen.assert_called_once()
+        config=ExperimentRequest(kind="avo",game_ids=["a"],comparison=True,parallel=2)
+        job_id="output/workbench/job"
+        rows=plan_runs(config,tmp_path/job_id,tmp_path)
+        (tmp_path/job_id).mkdir(parents=True)
+        (tmp_path/job_id/"job.json").write_text(json.dumps({"config":config.model_dump(),"runs":rows,"status":"starting","heartbeat":time.time()}))
         with patch("workbench.catalog.live_containers",return_value=({},None)):
             record=client.get("/api/workbench/comparison",params={"job":job_id})
         assert record.status_code==200

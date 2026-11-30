@@ -47,11 +47,13 @@ export function PromptBuildView() {
     queryKey: ['prompt-builds'],
     queryFn: ({ signal }) => api.get<{ runs: RecordedRun[] }>('/prompt-builds', signal),
   })
-  const [agent, setAgent] = useState('opencode')
+  const [picked, setAgent] = useState('')
   const [mode, setMode] = useState('')
   const [folder, setFolder] = useState('')
   const list = runs.data?.runs ?? []  // harness mode first, newest first within it
   const agents = AGENT_ORDER.filter((h) => list.some((r) => r.agent === h))
+  // Until one is picked, the first agent that has recorded runs.
+  const agent = agents.includes(picked) ? picked : agents[0] ?? 'opencode'
   const ofAgent = list.filter((r) => r.agent === agent)
   const modes = [...new Set(ofAgent.map((r) => r.mode))]
   const shownMode = modes.includes(mode) ? mode : modes[0]

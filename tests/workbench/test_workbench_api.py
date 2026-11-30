@@ -5,7 +5,12 @@ from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
+from functools import partial
+
+from fastapi.testclient import TestClient as _TestClient
+
+# The API answers only trusted Host names (workbench/security.py), not TestClient's "testserver".
+TestClient = partial(_TestClient, base_url="http://127.0.0.1")
 from pypdf import PdfWriter
 
 from workbench.app import create_app
@@ -151,7 +156,9 @@ class WorkbenchApiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             library = PaperLibrary(Path(tmpdir) / "papers")
             client = TestClient(create_app(paper_library=library))
-            with patch.object(library, "_download_pdf", return_value=self.sample_pdf("Linked paper")):
+            public = [(2, 1, 6, "", ("151.101.3.42", 443))]  # offline: arxiv.org resolves to a public address
+            with patch.object(library, "_download_pdf", return_value=self.sample_pdf("Linked paper")), \
+                    patch("workbench.paper_library.socket.getaddrinfo", return_value=public):
                 response = client.post(
                     "/api/workbench/paper-investigation/papers/import",
                     json={"url": "https://arxiv.org/abs/2603.99999"},

@@ -15,21 +15,12 @@ if __package__ in {None, ""}:
 from game.arcade_env import ArcadeEnv
 
 from agents.registry import AGENT_IDS
+from harnesses.agentic.continuation import LEGACY_AGENT, check_parent_config, recorded_notes, recorded_parent  # noqa: F401
 from harnesses.agentic.turn_based import TurnBasedRunner
 from harnesses.agentic.session import CliGameSession, GameSessionConfig
 
-# Recorded agent names of runs launched before the agents package.
-LEGACY_AGENT = {"tools": "bare"}
-
 
 DEFAULT_OUTPUT_ROOT = Path(__file__).resolve().parents[2] / "output" / "agentic"
-
-
-def recorded_notes(config: dict) -> bool:
-    """Runs recorded before the notes option name it through their condition."""
-    if "notes" in config:
-        return bool(config["notes"])
-    return str(config.get("condition", "")).startswith("baseline-plus")
 
 
 def _run_id() -> str:
@@ -90,13 +81,10 @@ def main() -> None:
     if args.continue_from:
         from harnesses.agentic.continuation import load_moves, load_parent
         (load_moves if args.carry_moves else load_parent)(args.continue_from)
-        parent_config = json.loads((Path(args.continue_from) / "run_config.json").read_text(encoding="utf-8"))
-        if any(parent_config[key] != value for key, value in {
+        check_parent_config(args.continue_from, output_dir, {
             "model": args.model, "reasoning_effort": args.effort, "game_id": args.game_id,
-        }.items()) or parent_config.get("start_level", 1) != args.start_level or recorded_notes(parent_config) != args.notes or bool(parent_config.get("memento")) != args.memento or LEGACY_AGENT.get(parent_config.get("harness", "codex"), parent_config.get("harness", "codex")) != args.agent or parent_config.get("provider", "") != args.provider:
-            raise ValueError("Continuation must preserve the parent model, effort, notes, memento, agent, game and start level")
-        if output_dir.resolve() == Path(args.continue_from).resolve() or (output_dir / "run_config.json").exists():
-            raise ValueError("Continuation requires a fresh separate output directory")
+            "start_level": args.start_level, "notes": args.notes, "memento": args.memento, "agent": args.agent,
+            "provider": args.provider, "driver": "controller"})
     env = ArcadeEnv(game_id=args.game_id, backend_url=args.backend_url, start_level=args.start_level)
     restored = None
     if args.restore_context:
@@ -136,7 +124,7 @@ def main() -> None:
                 "max_wall_seconds": args.max_wall_seconds,
                 "stop_after_levels": args.stop_after_levels,
                 "start_level": args.start_level,
-                "continuation_from": str(Path(args.continue_from).resolve()) if args.continue_from else None,
+                "continuation_from": recorded_parent(output_dir, args.continue_from) if args.continue_from else None,
             },
             indent=2,
         ),
@@ -179,13 +167,15 @@ def main() -> None:
                     max_wall_seconds=args.max_wall_seconds,
                     stop_after_levels=args.stop_after_levels,
                     start_level=args.start_level,
-                    memento=args.memento,
                     hide_budget=args.hide_budget,
                     restored_call=restored["call"] if restored else None,
                     carry_moves=args.carry_moves,
                 )
                 result_holder["result"] = runner.run()
         except BaseException as exc:
+            if "result" in result_holder:  # result.json is written: a late failure is not the run's outcome
+                print(f"After the run: {type(exc).__name__}: {exc}", file=sys.stderr)
+                return
             (output_dir / "error.json").write_text(
                 json.dumps(
                     {
@@ -201,12 +191,7 @@ def main() -> None:
 
     run_agent()
 
-    result = result_holder.get("result")
-    if result is None:
-        print("Agent run interrupted before completion.")
-        print(f"output_dir={output_dir}")
-        return
-
+    result = result_holder["result"]
     print(f"solved={result.solved}")
     print(f"status={result.status}")
     print(f"reason={result.reason}")

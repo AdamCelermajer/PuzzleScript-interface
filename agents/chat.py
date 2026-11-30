@@ -1,7 +1,9 @@
 """Plain chat-completions transport (OpenRouter or NanoGPT) for the ``bare`` agent.
 
-Retry policy, request recording and the context-window policy live here; the
-tool-calling loop lives in ``agents/bare.py``.
+Retry policy and the context-window policy live here; the tool-calling loop lives in
+``agents/bare.py``. Requests are recorded by the session's call recorder (agents/recorder.py),
+which ``bare`` points ``api_url`` at. Also shared with ``lean-loop``: effort mapping, transient
+HTTP codes, provider pinning, image placeholders and image types.
 """
 from __future__ import annotations
 
@@ -22,10 +24,15 @@ EFFORT_SENT = {"none": "none", "minimal": "minimal", "low": "low", "medium": "me
                "high": "high", "xhigh": "xhigh", "max": "xhigh"}
 TRANSIENT_STATUS = {408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529}
 DEFAULT_CONTEXT_CHARS = int(os.environ.get("HARNESS_CONTEXT_CHARS", "240000"))
+IMAGE_TYPES = ((b"\x89PNG\r\n\x1a\n", "image/png", ".png"), (b"\xff\xd8\xff", "image/jpeg", ".jpg"))
 
 
 class ProviderError(RuntimeError):
     """Non-retryable provider failure (auth, credits, invalid request)."""
+
+
+class ChatTimeout(RuntimeError):
+    """The turn deadline passed before the call could complete."""
 
 
 def provider_routing(provider: str) -> dict[str, Any] | None:
@@ -33,25 +40,25 @@ def provider_routing(provider: str) -> dict[str, Any] | None:
     return {"order": [provider], "allow_fallbacks": False} if provider else None
 
 
-def openrouter_key() -> str:
-    key_file = os.environ.get("AVO_OPENROUTER_KEY_FILE", "")
-    if key_file:
-        key = Path(key_file).read_text(encoding="utf-8").strip()
-    else:
-        key = ""
-        env_file = Path(__file__).resolve().parents[1] / ".env"
-        if env_file.is_file():
-            from dotenv import dotenv_values
-            key = str(dotenv_values(env_file).get("OPENROUTER_API_KEY") or "").strip()
-        key = key or os.environ.get("OPENROUTER_API_KEY", "").strip()
-    if not key:
-        raise ProviderError("OpenRouter requires OPENROUTER_API_KEY or AVO_OPENROUTER_KEY_FILE")
-    return key
+def provider_key(provider: str) -> str:
+    """The API key of ``provider`` (``AVO_<P>_KEY_FILE``, the project .env, then the environment)."""
+    try:
+        return api_key(provider, env_file=Path(__file__).resolve().parents[1] / ".env")
+    except RuntimeError as exc:
+        raise ProviderError(str(exc)) from None
 
 
 def image_part(path: str | Path) -> dict[str, Any]:
     """History placeholder; only the newest image is materialized when sending."""
     return {"type": "image_path", "path": str(Path(path).resolve())}
+
+
+def image_type(data: bytes) -> tuple[str, str] | None:
+    """(mime type, suffix) of a PNG or JPEG, else None."""
+    for magic, mime, suffix in IMAGE_TYPES:
+        if data.startswith(magic):
+            return mime, suffix
+    return None
 
 
 class OpenRouterChat:
@@ -73,20 +80,15 @@ class OpenRouterChat:
         self.context_chars = context_chars
         self.max_attempts = max_attempts
         self.request_timeout = request_timeout
-        if model_provider == "openrouter":
-            self._key = openrouter_key()
-        else:
-            try:
-                self._key = api_key(model_provider, env_file=Path(__file__).resolve().parents[1] / ".env")
-            except RuntimeError as exc:
-                raise ProviderError(str(exc)) from None
+        self._key = provider_key(model_provider)
         self._sequence = 0
         self.usage_totals: dict[str, float] = {}
         self.elided_messages = 0
 
     def complete(self, messages: list[dict[str, Any]], tools: list[dict] | None = None,
-                 tool_choice: str | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
-        """Return (assistant_message, call_record). Retries transient failures."""
+                 tool_choice: str | None = None, *, deadline: float | None = None) -> tuple[dict[str, Any], dict[str, Any]]:
+        """Return (assistant_message, call_record). Retries transient failures. ``deadline`` (time.monotonic())
+        bounds each request and the waits between retries; past it ``ChatTimeout`` is raised."""
         view = self._view(messages)
         body: dict[str, Any] = {"model": self.model, "messages": view,
                                 "reasoning": {"effort": self.effort_sent}}
@@ -104,8 +106,12 @@ class OpenRouterChat:
         attempts: list[str] = []
         response: dict[str, Any] | None = None
         for attempt in range(1, self.max_attempts + 1):
+            remaining = float("inf") if deadline is None else deadline - time.monotonic()
+            if remaining <= 0:
+                self._record(body, None, attempts, started)
+                raise ChatTimeout(f"{self.label} call stopped at the turn deadline after {attempt - 1} attempts")
             try:
-                response = self._post(payload)
+                response = self._post(payload, min(self.request_timeout, max(1.0, remaining)))
                 choices = response.get("choices") or []
                 if response.get("error") or not choices or not isinstance(choices[0].get("message"), dict):
                     raise _Transient(f"provider returned no message: {json.dumps(response.get('error') or response)[:500]}")
@@ -115,7 +121,8 @@ class OpenRouterChat:
                 if attempt == self.max_attempts:
                     self._record(body, None, attempts, started)
                     raise RuntimeError(f"{self.label} failed after {attempt} attempts: {exc}") from None
-                time.sleep(min(60.0, 2.0 ** attempt))
+                time.sleep(max(0.0, min(60.0, 2.0 ** attempt,
+                                        float("inf") if deadline is None else deadline - time.monotonic())))
             except ProviderError as exc:
                 attempts.append(str(exc))
                 self._record(body, None, attempts, started)
@@ -135,12 +142,12 @@ class OpenRouterChat:
         record["reasoning"] = message.get("reasoning") or ""
         return assistant, record
 
-    def _post(self, payload: bytes) -> dict[str, Any]:
+    def _post(self, payload: bytes, timeout: float | None = None) -> dict[str, Any]:
         request = urllib.request.Request(self.api_url, data=payload, method="POST", headers={
             "Authorization": f"Bearer {self._key}", "Content-Type": "application/json",
             "X-Title": "PuzzleScript harness ladder"})
         try:
-            with urllib.request.urlopen(request, timeout=self.request_timeout) as stream:
+            with urllib.request.urlopen(request, timeout=timeout or self.request_timeout) as stream:
                 return json.loads(stream.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")[:1000]
@@ -173,8 +180,10 @@ class OpenRouterChat:
                     if part.get("type") != "image_path":
                         parts.append(part)
                     elif index == latest_image:
-                        data = base64.b64encode(Path(part["path"]).read_bytes()).decode("ascii")
-                        parts.append({"type": "image_url", "image_url": {"url": "data:image/png;base64," + data}})
+                        raw = Path(part["path"]).read_bytes()
+                        mime = (image_type(raw) or ("image/png", ""))[0]
+                        data = base64.b64encode(raw).decode("ascii")
+                        parts.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64," + data}})
                     else:
                         parts.append({"type": "text", "text": "[earlier frame image omitted]"})
                 message = {**message, "content": parts}

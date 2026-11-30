@@ -29,12 +29,33 @@ export function errorMessage(status: number, body: unknown, fallback: string): s
   return `${fallback} (HTTP ${status})`
 }
 
+/** Optional API token (sent as X-Workbench-Token when the API runs with WORKBENCH_TOKEN), set on the Tools page. */
+const TOKEN_KEY = 'workbenchToken'
+
+export function workbenchToken(): string {
+  try { return localStorage.getItem(TOKEN_KEY) ?? '' } catch { return '' }
+}
+
+export function setWorkbenchToken(token: string): void {
+  try {
+    if (token) localStorage.setItem(TOKEN_KEY, token)
+    else localStorage.removeItem(TOKEN_KEY)
+  } catch { /* storage unavailable: the token is simply not kept */ }
+}
+
+/** Headers every state-changing request carries: the token, when one is set. */
+export function writeHeaders(headers: Record<string, string> = {}): Record<string, string> {
+  const token = workbenchToken()
+  return token ? { ...headers, 'X-Workbench-Token': token } : headers
+}
+
 async function request<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const json: Record<string, string> = body === undefined ? {} : { 'Content-Type': 'application/json' }
   const response = await fetch(path.startsWith('/api/') ? path : API + path, {
     method,
     cache: 'no-store',
     signal,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    headers: method === 'GET' ? json : writeHeaders(json),
     body: body === undefined ? undefined : JSON.stringify(body),
   })
   const text = await response.text()

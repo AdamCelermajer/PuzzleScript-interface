@@ -70,14 +70,32 @@ def loaded_profile(root: Path) -> LoadedProfile:
                          manifest_path=root / "profile.toml", prompt_path=prompt, manifest_hash="m", prompt_hash="p")
 
 
-def transitions(*levels: int) -> list[SimpleNamespace]:
-    return [SimpleNamespace(after=observation(level)) for level in levels]
+def transitions(*levels: int, start: int = 0) -> list[SimpleNamespace]:
+    """A session's moves as the laboratory records them: each move's board before and after."""
+    boards = [observation(start), *(observation(level) for level in levels)]
+    return [SimpleNamespace(before=before, after=after) for before, after in zip(boards, boards[1:])]
 
 
 def test_best_progress_is_the_most_levels_reached_even_after_a_reset() -> None:
     assert research_score.best_progress(transitions(1, 2, 0, 1)) == {
-        "best_levels_completed": 2, "actions_to_best": 2, "win_levels": 3}
-    assert research_score.best_progress([]) == {"best_levels_completed": 0, "actions_to_best": 0, "win_levels": 0}
+        "best_levels_completed": 2, "actions_to_best": 2, "win_levels": 3, "levels_gained": 2}
+    assert research_score.best_progress([]) == {"best_levels_completed": 0, "actions_to_best": 0, "win_levels": 0,
+                                                "levels_gained": 0}
+
+
+def test_a_session_opened_at_a_later_level_counts_only_the_levels_it_gains() -> None:
+    # continue_levels opens level 3: the game already shows 2 levels completed before the first move.
+    idle = research_score.best_progress(transitions(2, 2, 2, start=2))
+    assert idle == {"best_levels_completed": 2, "actions_to_best": 0, "win_levels": 3, "levels_gained": 0}
+    assert research_score.best_progress(transitions(2, 3, 2, start=2)) == {
+        "best_levels_completed": 3, "actions_to_best": 2, "win_levels": 3, "levels_gained": 1}
+    # No move at all: the opening board is the baseline.
+    assert research_score.best_progress([], observation(2))["best_levels_completed"] == 2
+    # Ranked against a session that reached the same level itself, the idle one loses the tie.
+    reached = {"id": "reached", "fitness": 2.0, "score": {"actions_to_best": 40, "levels_gained": 2}}
+    stayed = {"id": "stayed", "fitness": 2.0, "score": {"actions_to_best": 0, "levels_gained": 0}}
+    assert max([stayed, reached], key=research_score.rank)["id"] == "reached"
+    assert max([reached, stayed], key=research_score.rank)["id"] == "reached"
 
 
 def test_rank_breaks_fitness_ties_by_fewer_actions_and_keeps_archived_solver_order() -> None:
@@ -249,7 +267,6 @@ def test_campaign_records_the_research_score_and_resumes(tmp_path, monkeypatch) 
     argv = ["evolve", "--output-dir", str(output), "--agent", "opencode"]
     monkeypatch.setattr(sys, "argv", argv)
     with patch("harnesses.avo.evolve.load_profile", return_value=profile), \
-            patch("harnesses.avo.evolve.new_workspace", return_value=tmp_path / "optimizer"), \
             patch("harnesses.avo.evolve.CliAgent", ResearchOptimizer):
         evolve.main()
 
@@ -263,10 +280,16 @@ def test_campaign_records_the_research_score_and_resumes(tmp_path, monkeypatch) 
     assert "research_success" in json.loads((output / "evolution_summary.json").read_text(encoding="utf-8"))
     monkeypatch.setattr(sys, "argv", [*argv, "--resume-saved-campaign"])
     with patch("harnesses.avo.evolve.load_profile", return_value=profile), \
-            patch("harnesses.avo.evolve.new_workspace", return_value=tmp_path / "optimizer-2"), \
             patch("harnesses.avo.evolve.CliAgent", ResearchOptimizer):
         evolve.main()
     assert ResearchOptimizer.seen["prompt"] == evolve.OUTER_PROMPT
+    # The optimizer's workspace is part of the campaign; this session wrote its own report beside the last one.
+    assert (output / "outer" / "world_model.previous.md").read_text(encoding="utf-8") == "rules"
+    assert (output / "wall_clock.json").is_file()
+    monkeypatch.setattr(sys, "argv", [*argv, "--resume-saved-campaign", "--player-effort", "low"])
+    with patch("harnesses.avo.evolve.load_profile", return_value=profile), \
+            patch("harnesses.avo.evolve.CliAgent", ResearchOptimizer), pytest.raises(ValueError, match="player effort"):
+        evolve.main()
 
 
 def test_a_solver_score_campaign_cannot_resume(tmp_path, monkeypatch) -> None:
@@ -279,6 +302,6 @@ def test_a_solver_score_campaign_cannot_resume(tmp_path, monkeypatch) -> None:
         monkeypatch.setattr(sys, "argv", ["evolve", "--output-dir", str(output), "--agent", "opencode",
                                           "--resume-saved-campaign"])
         with patch("harnesses.avo.evolve.load_profile", return_value=loaded_profile(tmp_path)), \
-                patch("harnesses.avo.evolve.new_workspace", return_value=tmp_path / "optimizer"), \
+    \
                 pytest.raises(ValueError, match="archived on 2 Nov 2026"):
             evolve.main()

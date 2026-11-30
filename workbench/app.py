@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import threading
 from typing import Literal
 
 import requests
@@ -11,10 +12,26 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from agents.codex import codex_oauth_status
 from workbench.paper_investigation import CodexPaperAssistant, PaperAssistant
-from workbench.paper_library import PaperLibrary
+from workbench.paper_library import MAX_PDF_BYTES, PaperLibrary
+from workbench.security import OriginGuard
 from workbench.experiments import create_router as create_experiments_router
 from experiement.bfs_solver.web_api import create_optimal_path_router
 from experiement.bfs_solver.web_manager import OptimalPathManager
+
+
+class LazyPaperLibrary:
+    """Creates paper_library/ and its seed papers on first use, not when the app is imported."""
+
+    def __init__(self) -> None:
+        self._library: PaperLibrary | None = None
+        self._lock = threading.Lock()
+
+    def __getattr__(self, name: str):
+        if self._library is None:
+            with self._lock:
+                if self._library is None:
+                    self._library = PaperLibrary()
+        return getattr(self._library, name)
 
 
 class PaperChatTurn(BaseModel):
@@ -96,17 +113,19 @@ def create_app(
 ) -> FastAPI:
     path_manager = optimal_path_manager or OptimalPathManager()
     research_assistant = paper_assistant or CodexPaperAssistant()
-    library = paper_library or PaperLibrary()
+    library = paper_library or LazyPaperLibrary()
     app = FastAPI(
         title="PuzzleScript Workbench",
         version="1.0.0",
     )
     # Run catalogs and submissions are large JSON; compress them for remote (Tailscale) viewers.
     app.add_middleware(GZipMiddleware, minimum_size=4096)
+    # Origin / Sec-Fetch-Site / content-type checks on every change (workbench/security.py).
+    app.add_middleware(OriginGuard)
     app.state.optimal_path_manager = path_manager
     app.state.paper_assistant = research_assistant
     app.state.paper_library = library
-    from workbench.benchmarks import router as benchmarks_router
+    from workbench.benchmarks import arc_base_url, router as benchmarks_router
     from workbench.diary import router as diary_router
     from workbench.results import router as results_router
     from workbench.board import router as board_router
@@ -128,7 +147,7 @@ def create_app(
         if backend == "arc":
             return {"backend": backend, "games": []}
         try:
-            response = requests.get("http://127.0.0.1:8000/api/games", timeout=10)
+            response = requests.get(arc_base_url() + "/api/games", timeout=10)
             response.raise_for_status()
             catalog = response.json() if isinstance(response.json(), list) else []
         except Exception as exc:
@@ -166,9 +185,21 @@ def create_app(
         title: str = Query("", max_length=500),
         authors: str = Query("", max_length=1_000),
     ) -> dict:
+        # Stop reading at the size limit instead of buffering an arbitrarily large body.
+        try:
+            declared = int(request.headers.get("content-length") or 0)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length") from exc
+        if declared > MAX_PDF_BYTES:
+            raise HTTPException(status_code=413, detail="PDF is larger than 50 MB")
+        body = bytearray()
+        async for chunk in request.stream():
+            body += chunk
+            if len(body) > MAX_PDF_BYTES:
+                raise HTTPException(status_code=413, detail="PDF is larger than 50 MB")
         try:
             return {"paper": library.upload_pdf(
-                await request.body(), filename=filename, title=title, authors=authors
+                bytes(body), filename=filename, title=title, authors=authors
             )}
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

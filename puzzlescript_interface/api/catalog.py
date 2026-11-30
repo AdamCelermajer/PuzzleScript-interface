@@ -4,8 +4,12 @@ import re
 
 
 DEFAULT_GAME_VERSION = "v1"
-MAX_VISIBLE_SYMBOLS = 15
 PUBLIC_GAME_ID_RE = re.compile(r"^(ps_[a-z0-9_]+)-v(\d+)$")
+# Games the installed engine cannot run; kept on disk, left out of the ARC catalog.
+KNOWN_BROKEN_GAMES = {
+    "ps_oskars_maze-v1": "the engine fails to load the first level (/init: BUG: Unreachable code)",
+    "ps_world_generation-v1": "the engine fails to load the first level (/init: BUG: Unreachable code)",
+}
 
 
 @dataclass(frozen=True)
@@ -39,27 +43,12 @@ def _public_id_stem(game_id: str) -> str:
     return match.group(1)
 
 
-def _visible_symbol_count(file_path: Path) -> int:
-    in_legend = False
-    visible_symbols = 0
-    for raw_line in file_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if line == "LEGEND":
-            in_legend = True
-            continue
-        if in_legend and line == "COLLISIONLAYERS":
-            break
-        if in_legend and re.match(r"^[A-Za-z0-9.\-]\s*=\s*", line):
-            visible_symbols += 1
-    return visible_symbols
-
-
 def build_catalog(games_dir: str | Path) -> list[GameCatalogEntry]:
     base_path = Path(games_dir)
     catalog: list[GameCatalogEntry] = []
     for file_path in sorted(base_path.glob("*/script.txt")):
         game_id = file_path.parent.name
-        if _visible_symbol_count(file_path) > MAX_VISIBLE_SYMBOLS:
+        if game_id in KNOWN_BROKEN_GAMES:
             continue
         catalog.append(
             GameCatalogEntry(

@@ -14,7 +14,7 @@ const STATUS_OPTIONS: [string, string][] = [
   ['finished', 'Finished'], ['stopped', 'Stopped'], ['failed', 'Failed'], ['attention', 'Needs assistance'], ['unconfirmed', 'Unconfirmed'],
   ['solved', 'Solved'],
 ]
-/** With no status in the URL the page shows active runs; "Any status" is `status=any`. */
+/** With no status in the URL the page shows active runs (any status with job= or q=); "Any status" is `status=any`. */
 const DEFAULT_STATUS = 'active'
 const ARCHIVE_PAGE = 40
 const FILTER_SELECT = 'h-8 min-w-0 max-w-44 shrink text-[12.5px]'
@@ -53,7 +53,9 @@ export function useJobActions() {
 
 export function RunsView() {
   const [params, setParams] = useSearchParams()
-  const filters: RunFilters = { ...EMPTY_FILTERS, status: DEFAULT_STATUS, ...Object.fromEntries([...params.entries()].filter(([k]) => k in EMPTY_FILTERS)) }
+  // A batch link or a search looks for finished runs too, so it starts from every status.
+  const defaultStatus = params.get('job') || params.get('q') ? 'any' : DEFAULT_STATUS
+  const filters: RunFilters = { ...EMPTY_FILTERS, status: defaultStatus, ...Object.fromEntries([...params.entries()].filter(([k]) => k in EMPTY_FILTERS)) }
   const catalog = useCatalog(5000)
   const navigate = useNavigate()
   const actions = useJobActions()
@@ -86,7 +88,7 @@ export function RunsView() {
   const archivedByHand = archive.reduce((n, l) => n + l.runs.filter((r) => r.archived).length, 0)
   const selectedRuns = runs.filter((r) => selected.has(r.id))
   const options = useMemo(() => ({ variant: distinct(runs, (r) => r.variant), agent: distinct(runs, (r) => r.agent), model: distinct(runs, (r) => r.model), game: distinct(runs, (r) => r.game) }), [runs])
-  const anyFilter = Object.entries(filters).some(([key, value]) => value && !(key === 'status' && value === DEFAULT_STATUS))
+  const anyFilter = Object.entries(filters).some(([key, value]) => value && !(key === 'status' && value === defaultStatus))
   const showArchive = archiveOpen || Boolean(filters.job)
   const listProps = {
     selectable: true,

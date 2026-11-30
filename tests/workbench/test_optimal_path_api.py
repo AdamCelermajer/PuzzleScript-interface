@@ -1,7 +1,12 @@
 import time
 import unittest
 
-from fastapi.testclient import TestClient
+from functools import partial
+
+from fastapi.testclient import TestClient as _TestClient
+
+# The API answers only trusted Host names (workbench/security.py), not TestClient's "testserver".
+TestClient = partial(_TestClient, base_url="http://127.0.0.1")
 
 from experiement.bfs_solver.web_manager import ACTIVE_STATUSES, OptimalPathManager
 from workbench.app import create_app

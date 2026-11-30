@@ -8,6 +8,7 @@ if ROOT not in sys.path:
     sys.path.insert(0, ROOT)
 
 from puzzlescript_interface.api.catalog import (  # type: ignore[import-not-found]
+    KNOWN_BROKEN_GAMES,
     build_catalog,
     resolve_game_entry,
 )
@@ -47,12 +48,13 @@ class CatalogTests(unittest.TestCase):
 
         self.assertEqual(entry.game_id, "ps_sokoban_basic-v1")
 
-    def test_build_catalog_excludes_games_over_visible_symbol_budget(self) -> None:
-        catalog = build_catalog(self.games_dir)
+    def test_build_catalog_leaves_out_known_broken_games(self) -> None:
+        game_ids = {entry.game_id for entry in build_catalog(self.games_dir)}
 
-        game_ids = {entry.game_id for entry in catalog}
-
-        self.assertNotIn("ps_bouncers-v1", game_ids)
+        for game_id in KNOWN_BROKEN_GAMES:
+            self.assertTrue(os.path.exists(os.path.join(self.games_dir, game_id, "script.txt")))
+            self.assertNotIn(game_id, game_ids)
+        self.assertIn("ps_mc_escher_s_equestrian_armageddon-v1", game_ids)
 
 
 if __name__ == "__main__":

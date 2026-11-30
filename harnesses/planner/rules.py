@@ -22,8 +22,9 @@ def worker_env() -> dict[str, str]:
     return {name: value for name, value in os.environ.items() if name in KEEP_ENV}
 
 
-def run(code: str, task: str, seconds: float = 10, **job) -> dict:
-    """Run one task of the worker on ``code``; always returns a dict with ``ok``."""
+def run(code: str, task: str, seconds: float = 10, what: str = "rules.py", **job) -> dict:
+    """Run one task of the worker on ``code``; always returns a dict with ``ok``. ``what`` names the code
+    that ran too long in the error."""
     payload = json.dumps({"code": code, "task": task, "seconds": seconds, **job})
     try:
         with tempfile.TemporaryDirectory(prefix="rules-") as folder:
@@ -31,7 +32,7 @@ def run(code: str, task: str, seconds: float = 10, **job) -> dict:
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=seconds + 10,
                                   env=worker_env(), cwd=folder)
     except subprocess.TimeoutExpired:
-        return {"ok": False, "error": f"rules.py did not finish within {int(seconds + 10)} s"}
+        return {"ok": False, "error": f"{what} did not finish within {int(seconds + 10)} s"}
     try:
         return json.loads(done.stdout.decode("utf-8"))
     except ValueError:
@@ -47,8 +48,15 @@ def check(code: str, moves: list[dict], seconds: float = 20) -> dict:
     return run(code, "check", seconds, moves=moves)
 
 
-def plan(code: str, board: list[list[int]], actions: list[str], max_states: int, seconds: float) -> dict:
-    return run(code, "plan", seconds, board=board, actions=actions, max_states=max_states)
+def plan(code: str, board: list[list[int]], actions: list[str], max_states: int, seconds: float,
+         plan_code: str | None = None, reset_board: list[list[int]] | None = None) -> dict:
+    """The built-in search, or the model's own ``plan(board)`` from ``plan_code`` (its plan.py; a RESET in the
+    plan it returns is replayed as ``reset_board``, the board the level started on)."""
+    if plan_code is None:
+        return run(code, "plan", seconds, board=board, actions=actions, max_states=max_states)
+    result = run(code, "plan", seconds, what="plan(board) in plan.py", board=board, actions=actions,
+                 max_states=max_states, plan_code=plan_code, reset_board=reset_board)
+    return {"custom": True, **result}  # also when the worker did not answer (a timeout): it was plan.py's run
 
 
 def predict(code: str, board: list[list[int]], actions: list[str], seconds: float = 10) -> dict:

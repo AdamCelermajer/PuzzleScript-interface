@@ -9,26 +9,90 @@ const {
     countCompletedPlayableLevels,
     playableLevelIndex,
 } = require('./arc_projection');
-const { renderSessionFrame, renderSessionVisualGrid } = require('./rendered_frame');
+const { renderSessionFrame, renderSessionVisualGrid, visibleScene } = require('./rendered_frame');
+const psUtil = require('puzzlescript/lib/util');
 
 const GRID_ENCODING = process.env.PUZZLESCRIPT_GRID_ENCODING || 'visible-cell-v1';
 if (!['visible-cell-v1', 'visible-cell-hex-v2'].includes(GRID_ENCODING)) {
     throw new Error('Unsupported PUZZLESCRIPT_GRID_ENCODING: ' + GRID_ENCODING);
 }
 const app = express();
-const port = Number(process.env.PORT || 3543);
-const runtimeDir = path.join(__dirname, '..', '.runtime');
+const port = Number(process.env.PUZZLESCRIPT_RUNTIME_PORT || process.env.PORT || 3543);
+// Loopback unless told otherwise; the Docker image sets PUZZLESCRIPT_RUNTIME_HOST=0.0.0.0.
+const host = process.env.PUZZLESCRIPT_RUNTIME_HOST || '127.0.0.1';
+const gamesDir = path.resolve(__dirname, '..', 'games');
+const runtimeDir = process.env.PUZZLESCRIPT_RUNTIME_DIR || path.join(__dirname, '..', '.runtime');
 const historyPath = path.join(runtimeDir, 'game_history.jsonl');
+// Off by default: the history file grew without bound and was written synchronously on every action.
+const HISTORY_ENABLED = process.env.PUZZLESCRIPT_GAME_HISTORY === '1';
+const CONSOLE_BOARD = process.env.PUZZLESCRIPT_CONSOLE_BOARD === '1';
+// Raw game scripts in /init run arbitrary source in this process; only catalog names by default.
+const ALLOW_GAME_SOURCE = process.env.PUZZLESCRIPT_ALLOW_GAME_SOURCE === '1';
+// Idle sessions are freed after this long; 0, a negative or a non-numeric value turns the sweep off.
+const SESSION_TTL_HOURS = Number(process.env.PUZZLESCRIPT_SESSION_TTL_HOURS ?? 24);
+const SESSION_TTL_MS = SESSION_TTL_HOURS > 0 ? SESSION_TTL_HOURS * 3600 * 1000 : 0;
+const GAME_NAME_RE = /^[a-zA-Z0-9_.-]+$/;
+// Starts with "Session not found", which the ARC service matches to drop its guid binding.
+const SESSION_NOT_FOUND = 'Session not found (closed, or idle longer than PUZZLESCRIPT_SESSION_TTL_HOURS)';
 
-app.use(express.json({ limit: '50mb' }));
-app.use((req, res, next) => {
-    res.header('Access-Control-Allow-Origin', '*');
-    res.header('Access-Control-Allow-Headers', 'Content-Type');
-    next();
-});
+app.use(express.json({ limit: ALLOW_GAME_SOURCE ? '50mb' : '1mb' }));
 
 const gameSessions = new Map();
-const savedStates = new Map();
+
+// The engine keeps one module-global random seed (lib/util.js) and resets it on every map load, so
+// sessions sharing this process drew from one sequence and random games diverged when another session
+// ran. The engine looks both functions up on the module at call time, so they are replaced by versions
+// that read the active session's seed, with the library's own formula: a lone session sees the same
+// random choices as before. Every engine call for a session runs after useSessionRng(session).
+const defaultRng = { seed: 1 };
+let activeRng = defaultRng;
+function nextRandom(maxNonInclusive) {
+    const x = Math.sin(activeRng.seed++) * 10000;
+    return Math.round((x - Math.floor(x)) * (maxNonInclusive - 1));
+}
+function resetRandomSeed() {
+    activeRng.seed = 1;
+}
+psUtil.nextRandom = nextRandom;
+psUtil.resetRandomSeed = resetRandomSeed;
+psUtil.getRandomSeed = () => activeRng.seed;
+if (psUtil.nextRandom !== nextRandom || psUtil.resetRandomSeed !== resetRandomSeed) {
+    throw new Error('Could not install per-session random seeds into puzzlescript/lib/util');
+}
+function useSessionRng(session) {
+    activeRng = session ? session.rng : defaultRng;
+}
+
+class HttpError extends Error {
+    constructor(status, message) {
+        super(message);
+        this.status = status;
+    }
+}
+
+// One promise chain per session: requests for the same session run one after another.
+function runExclusive(session, fn) {
+    const run = session.queue.then(fn, fn);
+    session.queue = run.catch(() => {});
+    return run;
+}
+
+function getSession(sessionId) {
+    const session = gameSessions.get(sessionId);
+    if (session) session.lastUsed = Date.now();
+    return session;
+}
+
+function sweepIdleSessions(now = Date.now(), ttlMs = SESSION_TTL_MS) {
+    let removed = 0;
+    for (const [id, session] of gameSessions) {
+        if (now - session.lastUsed > ttlMs) {
+            gameSessions.delete(id);
+            removed++;
+        }
+    }
+    return removed;
+}
 
 app.get('/health', (_req, res) => {
     res.json({ ok: true, service: 'puzzlescript-runtime' });
@@ -47,6 +111,7 @@ function getAvailableActions(gameData) {
 
 // Logging Helper
 function logHistory(sessionId, level, action, board, boardJSON) {
+    if (!HISTORY_ENABLED) return;
     try {
         fs.mkdirSync(runtimeDir, { recursive: true });
         const entry = JSON.stringify({
@@ -117,6 +182,13 @@ class Session {
     constructor(id, gameData, levelIndex = 0) {
         this.id = id;
         this.gameData = gameData;
+        this.rng = { seed: 1 };
+        this.queue = Promise.resolve();
+        this.lastUsed = Date.now();
+        this.snapshots = new Map();
+        this.actionCount = 0;
+        this.lastAction = null;
+        useSessionRng(this);
         this.handler = new SessionHandler();
         this.engine = new GameEngine(gameData, this.handler);
         this.renderList = this.buildRenderList(gameData);
@@ -129,6 +201,7 @@ class Session {
         this.levelActionHistory = [];
         this.buildIntMapping();
         // Start directly
+        // The seed stays active afterwards, so scripts that drive session.engine directly use it too.
         this.engine.setLevel(levelIndex);
         this.skipMessageLevels();
     }
@@ -413,9 +486,14 @@ function newId(prefix) {
     return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function isValidGameName(gameName) {
+    return typeof gameName === 'string' && GAME_NAME_RE.test(gameName) && gameName !== '.' && gameName !== '..';
+}
+
 function loadGameSourceByName(gameName) {
-    const gamePath = path.join(__dirname, '..', 'games', gameName, 'script.txt');
-    if (!fs.existsSync(gamePath)) {
+    if (!isValidGameName(gameName)) return null;
+    const gamePath = path.resolve(gamesDir, gameName, 'script.txt');
+    if (path.dirname(path.dirname(gamePath)) !== gamesDir || !fs.existsSync(gamePath)) {
         return null;
     }
     return fs.readFileSync(gamePath, 'utf8');
@@ -435,6 +513,9 @@ function createSessionFromSource(gameSource, levelIndex = 0, level = null) {
         }
     } else if (levelIndex >= levels.length) {
         throw new LevelRangeError(`levelIndex must be below ${levels.length}, not ${levelIndex}.`);
+    } else if (!levels.slice(levelIndex).some(item => item.type === 'LEVEL_MAP')) {
+        // A trailing message screen would otherwise open as an already won game.
+        throw new LevelRangeError(`levelIndex ${levelIndex} has no playable level at or after it.`);
     }
     const sessionId = newId("ps");
     const session = new Session(sessionId, data, levelIndex);
@@ -454,16 +535,45 @@ function mapActionToButton(action) {
     return null;
 }
 
+// `captureFrames`: true returns every intermediate grid; 'camera' renders nothing but still moves the
+// viewport at the same points (zoomscreen panning depends on the path, so silent replays need it);
+// false returns only the final grid.
 async function executeAction(session, action, {
     silent = false,
     captureFrames = true,
     includeRenderedFrame = true,
 } = {}) {
     const dir = mapActionToButton(action);
+    if (session.handler.won && dir !== INPUT_BUTTON.RESTART) {
+        // The game is over: only RESET reaches the engine.
+        return {
+            frame: captureFrames === 'camera' ? null : [session.renderIntGrid()],
+            rendered_frame: includeRenderedFrame ? renderSessionFrame(session) : null,
+            state: "WIN",
+            levels_completed: session.completedLevels(),
+            message: "YOU WIN THE GAME!"
+        };
+    }
+    useSessionRng(session);
+    return applyAction(session, action, dir, { silent, captureFrames, includeRenderedFrame });
+}
+
+async function applyAction(session, action, dir, { silent, captureFrames, includeRenderedFrame }) {
     const startingLevel = session.engine.currentLevelNum;
-    const framesList = captureFrames ? [session.renderIntGrid()] : [];
+    const framesList = [];
+    const capture = () => {
+        if (captureFrames === 'camera') visibleScene(session);
+        else if (captureFrames) framesList.push(session.renderIntGrid());
+    };
+    try {
+        capture();
+    } catch (e) {
+        // A board that cannot be rendered (e.g. a ragged map) must not block RESET; later renders still report it.
+        if (dir !== INPUT_BUTTON.RESTART) throw e;
+    }
     let message = "";
     let arcState = "PLAYING";
+    let againTruncated = false;
 
     if (dir) {
         session.handler.messages = [];
@@ -472,15 +582,17 @@ async function executeAction(session, action, {
             session.pixelUI = null;
             session.skipMessageLevels();
             session.levelActionHistory = [];
-            if (captureFrames) framesList.push(session.renderIntGrid());
+            capture();
         } else {
             session.engine.press(dir);
             let ticks = 0;
             const maxTicks = 50;
             do {
+                useSessionRng(session);
                 const tickResult = await session.engine.tick();
+                useSessionRng(session);
                 session.skipMessageLevels();
-                if (captureFrames) framesList.push(session.renderIntGrid());
+                capture();
                 if (tickResult.didWinGame) {
                     message = "YOU WIN!";
                     arcState = "WIN";
@@ -492,6 +604,7 @@ async function executeAction(session, action, {
                 }
                 ticks++;
             } while (session.engine.hasAgain() && ticks < maxTicks);
+            againTruncated = ticks >= maxTicks && session.engine.hasAgain();
         }
     }
 
@@ -514,36 +627,70 @@ async function executeAction(session, action, {
 
     const currentLevelInfo = session.engine.currentLevelNum + 1;
     const levelsCompleted = session.completedLevels();
-    if (!silent) {
+    if (!silent && (HISTORY_ENABLED || CONSOLE_BOARD)) {
         const boardRender = session.render();
         logHistory(session.id, currentLevelInfo, String(action || ""), boardRender, session.renderJSON());
-        console.clear();
-        console.log(`Action: ${String(action || "").toUpperCase()}`);
-        if (message) console.log(`📢 ${message}`);
-        console.log(`Level ${currentLevelInfo}`);
-        console.log(formatSideBySide(boardRender, session.renderIntGrid()));
-        console.log('='.repeat(40));
+        if (CONSOLE_BOARD) {
+            console.log(`Action: ${String(action || "").toUpperCase()}`);
+            if (message) console.log(`📢 ${message}`);
+            console.log(`Level ${currentLevelInfo}`);
+            console.log(formatSideBySide(boardRender, session.renderIntGrid()));
+            console.log('='.repeat(40));
+        }
     }
 
-    return {
-        frame: captureFrames ? framesList : [session.renderIntGrid()],
+    const result = {
+        frame: captureFrames === true ? framesList : (captureFrames ? null : [session.renderIntGrid()]),
         rendered_frame: includeRenderedFrame ? renderSessionFrame(session) : null,
         state: arcState,
         levels_completed: levelsCompleted,
         message
     };
+    // The tick loop stops an AGAIN chain after 50 ticks; say so instead of silently returning a mid-chain board.
+    if (againTruncated) result.again_truncated = true;
+    return result;
+}
+
+// `renderedFrame: false` (body) or `renderedFrame=0` (query) skips the PNG for callers that do not use it.
+function wantsRenderedFrame(value) {
+    return !(value === false || value === 0 || value === '0' || value === 'false');
+}
+
+function sendError(res, e) {
+    if (e instanceof HttpError) return res.status(e.status).json({ error: e.message });
+    if (e instanceof LevelRangeError) return res.status(400).json({ error: e.message });
+    console.error(e);
+    return res.status(500).json({ error: e.message });
+}
+
+function observation(session, includeRenderedFrame) {
+    return {
+        frame: [session.renderIntGrid()],
+        rendered_frame: includeRenderedFrame ? renderSessionFrame(session) : null,
+        state: session.handler.won ? 'WIN' : 'PLAYING',
+        levels_completed: session.completedLevels(),
+        legend: session.intToName,
+        projection: session.projectionCompression,
+        win_levels: session.winLevels,
+        available_actions: session.availableActions,
+    };
 }
 
 app.post('/init', (req, res) => {
     try {
-        let { gameSource, gameName, levelIndex = 0, level = null } = req.body;
+        let { gameSource, gameName, levelIndex = 0, level = null, renderedFrame } = req.body;
         if (gameName) {
+            if (!isValidGameName(gameName)) {
+                return res.status(400).json({ error: "gameName may only contain letters, digits, '_', '.' and '-'." });
+            }
             gameSource = loadGameSourceByName(gameName);
             if (!gameSource) {
                 return res.status(404).json({ error: `Game "${gameName}" not found.` });
             }
+        } else if (gameSource && !ALLOW_GAME_SOURCE) {
+            return res.status(403).json({ error: "gameSource is disabled; set PUZZLESCRIPT_ALLOW_GAME_SOURCE=1 to allow raw scripts." });
         }
-        if (!gameSource) {
+        if (!gameSource || typeof gameSource !== 'string') {
             return res.status(400).json({ error: "No gameSource or gameName provided." });
         }
 
@@ -553,133 +700,168 @@ app.post('/init', (req, res) => {
         if (level !== null && (!Number.isInteger(level) || level < 1)) {
             return res.status(400).json({ error: "level must be a positive integer." });
         }
-        const { sessionId, session, data } = createSessionFromSource(gameSource, levelIndex, level);
-        const boardRender = session.render();
-        const boardJSON = session.renderJSON();
-        logHistory(sessionId, session.engine.currentLevelNum + 1, "INIT", boardRender, boardJSON);
-
-        console.clear();
-        console.log(`Game Initialized: ${gameName || 'custom-source'}`);
-        console.log(formatSideBySide(boardRender, session.renderIntGrid()));
-        console.log('='.repeat(40));
-
-        res.json({
-            sessionId,
-            frame: [session.renderIntGrid()],
-            rendered_frame: renderSessionFrame(session),
-            state: session.handler.won ? 'WIN' : 'PLAYING',
-            levels_completed: session.completedLevels(),
-            win_levels: session.winLevels,
-            legend: session.intToName,
-            projection: session.projectionCompression,
-            available_actions: session.availableActions
-        });
-    } catch (e) {
-        if (e instanceof LevelRangeError) {
-            return res.status(400).json({ error: e.message });
+        const { sessionId, session } = createSessionFromSource(gameSource, levelIndex, level);
+        if (HISTORY_ENABLED || CONSOLE_BOARD) {
+            const boardRender = session.render();
+            logHistory(sessionId, session.engine.currentLevelNum + 1, "INIT", boardRender, session.renderJSON());
+            if (CONSOLE_BOARD) {
+                console.log(`Game Initialized: ${gameName || 'custom-source'}`);
+                console.log(formatSideBySide(boardRender, session.renderIntGrid()));
+                console.log('='.repeat(40));
+            }
         }
-        console.error(e);
-        res.status(500).json({ error: e.message });
+
+        let payload;
+        try {
+            payload = observation(session, wantsRenderedFrame(renderedFrame));
+        } catch (e) {
+            gameSessions.delete(sessionId); // an unrenderable start board leaves no orphan session
+            throw e;
+        }
+        res.set('X-Action-Seq', '0'); // tells clients this runtime understands `seq` on /action
+        res.json({ sessionId, ...payload });
+    } catch (e) {
+        sendError(res, e);
     }
 });
 
+// `seq` (optional) is the number of actions this session has applied before this one. A repeat of the
+// last applied seq with the same action returns the stored response without touching the engine, so a
+// client may retry after a timeout; any other mismatch is a 409. X-Action-Seq reports the new count.
 app.post('/action', async (req, res) => {
     try {
-        const { sessionId, action } = req.body;
-        const session = gameSessions.get(sessionId);
-        if (!session) return res.status(404).json({ error: "Session not found" });
-        const result = await executeAction(session, action);
-        res.json({
-            frame: result.frame,
-            rendered_frame: result.rendered_frame,
-            state: result.state,
-            levels_completed: result.levels_completed,
-            message: result.message,
-            legend: session.intToName,
-            projection: session.projectionCompression,
-            win_levels: session.winLevels,
-            available_actions: session.availableActions
+        const { sessionId, action, seq = null, renderedFrame } = req.body;
+        const session = getSession(sessionId);
+        if (!session) return res.status(404).json({ error: SESSION_NOT_FOUND });
+        if (seq !== null && (!Number.isInteger(seq) || seq < 0)) {
+            return res.status(400).json({ error: "seq must be a non-negative integer." });
+        }
+        const payload = await runExclusive(session, async () => {
+            if (seq !== null) {
+                const last = session.lastAction;
+                if (last && seq === session.actionCount - 1 && last.action === String(action)) {
+                    return last.payload;
+                }
+                if (seq !== session.actionCount) {
+                    throw new HttpError(409, `seq ${seq} does not match the session's next action ${session.actionCount}. `
+                        + 'This happens when an action was applied but its answer was lost and a different action came next: '
+                        + 'the client no longer knows the game state. Start a new session.');
+                }
+            }
+            const result = await executeAction(session, action, {
+                includeRenderedFrame: wantsRenderedFrame(renderedFrame),
+            });
+            const body = {
+                frame: result.frame,
+                rendered_frame: result.rendered_frame,
+                state: result.state,
+                levels_completed: result.levels_completed,
+                message: result.message,
+                legend: session.intToName,
+                projection: session.projectionCompression,
+                win_levels: session.winLevels,
+                available_actions: session.availableActions
+            };
+            if (result.again_truncated) body.again_truncated = true;
+            session.actionCount++;
+            session.lastAction = seq === null ? null : { action: String(action), payload: body };
+            return body;
         });
+        res.set('X-Action-Seq', String(session.actionCount));
+        res.json(payload);
     } catch (e) {
-        console.error(e);
-        res.status(500).json({ error: e.message });
+        sendError(res, e);
     }
 });
 
-app.post('/snapshot', (req, res) => {
+app.post('/snapshot', async (req, res) => {
     try {
         const { sessionId } = req.body;
-        const session = gameSessions.get(sessionId);
-        if (!session) return res.status(404).json({ error: 'Session not found' });
-        const snapshotId = newId('snapshot');
-        savedStates.set(snapshotId, {
-            sessionId,
-            levelIndex: session.lastPlayableLevelIndex ?? session.engine.currentLevelNum,
-            actions: [...session.levelActionHistory],
+        const session = getSession(sessionId);
+        if (!session) return res.status(404).json({ error: SESSION_NOT_FOUND });
+        const snapshotId = await runExclusive(session, () => {
+            const id = newId('snapshot');
+            session.snapshots.set(id, {
+                levelIndex: session.lastPlayableLevelIndex ?? session.engine.currentLevelNum,
+                actions: [...session.levelActionHistory],
+            });
+            return id;
         });
         res.json({ snapshotId });
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        sendError(res, e);
     }
 });
 
 app.post('/restore', async (req, res) => {
     try {
-        const { sessionId, snapshotId } = req.body;
-        const session = gameSessions.get(sessionId);
-        if (!session) return res.status(404).json({ error: 'Session not found' });
-        const snapshot = savedStates.get(snapshotId);
-        if (!snapshot || snapshot.sessionId !== sessionId) {
+        const { sessionId, snapshotId, renderedFrame } = req.body;
+        const session = getSession(sessionId);
+        if (!session) return res.status(404).json({ error: SESSION_NOT_FOUND });
+        const snapshot = session.snapshots.get(snapshotId);
+        if (!snapshot) {
             return res.status(404).json({ error: 'Snapshot not found' });
         }
-        session.engine.setLevel(snapshot.levelIndex);
-        session.pixelUI = null;
-        session.skipMessageLevels();
-        session.levelActionHistory = [];
-        for (const action of snapshot.actions) {
-            await executeAction(session, action, { silent: true });
-        }
-        const payload = {
-            frame: [session.renderIntGrid()],
-            rendered_frame: renderSessionFrame(session),
-            state: session.handler.won ? 'WIN' : 'PLAYING',
-            levels_completed: session.completedLevels(),
-            legend: session.intToName,
-            projection: session.projectionCompression,
-            win_levels: session.winLevels,
-            available_actions: session.availableActions,
-        };
+        const payload = await runExclusive(session, async () => {
+            useSessionRng(session);
+            session.engine.setLevel(snapshot.levelIndex);
+            session.pixelUI = null;
+            session.skipMessageLevels();
+            session.levelActionHistory = [];
+            // Replay silently (no grids, no PNG) but move the viewport as the live actions did; render once at the end.
+            for (const action of snapshot.actions) {
+                await executeAction(session, action, {
+                    silent: true, captureFrames: 'camera', includeRenderedFrame: false,
+                });
+            }
+            return observation(session, wantsRenderedFrame(renderedFrame));
+        });
         res.json(payload);
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        sendError(res, e);
     }
 });
 
-app.get('/observe', (req, res) => {
+app.get('/observe', async (req, res) => {
     try {
-        const { sessionId } = req.query;
-        const session = gameSessions.get(sessionId);
-        if (!session) return res.status(404).json({ error: "Session not found" });
-        res.json({
-            frame: [session.renderIntGrid()],
-            rendered_frame: renderSessionFrame(session),
-            state: session.handler.won ? "WIN" : "PLAYING",
-            levels_completed: session.completedLevels(),
-            legend: session.intToName,
-            projection: session.projectionCompression,
-            available_actions: session.availableActions
+        const { sessionId, renderedFrame } = req.query;
+        const session = getSession(sessionId);
+        if (!session) return res.status(404).json({ error: SESSION_NOT_FOUND });
+        const payload = await runExclusive(session, () => {
+            const body = observation(session, wantsRenderedFrame(renderedFrame));
+            delete body.win_levels;
+            return body;
         });
+        res.json(payload);
     } catch (e) {
-        res.status(500).json({ error: e.message });
+        sendError(res, e);
+    }
+});
+
+// Frees a session and its snapshots (the ARC service calls it when a scorecard closes).
+app.post('/session/close', async (req, res) => {
+    try {
+        const { sessionId } = req.body;
+        const session = gameSessions.get(sessionId);
+        if (!session) return res.json({ closed: false });
+        await runExclusive(session, () => gameSessions.delete(sessionId));
+        res.json({ closed: true });
+    } catch (e) {
+        sendError(res, e);
     }
 });
 
 if (require.main === module) {
-    app.listen(port, () => console.log(`PuzzleEngine (Official) running on ${port}`));
+    // Sessions idle longer than PUZZLESCRIPT_SESSION_TTL_HOURS (default 24) are dropped.
+    if (SESSION_TTL_MS > 0) {
+        setInterval(() => sweepIdleSessions(), Math.min(SESSION_TTL_MS, 10 * 60 * 1000)).unref();
+    }
+    app.listen(port, host, () => console.log(`PuzzleEngine (Official) running on ${host}:${port}`));
 }
 
 module.exports = {
     app,
+    gameSessions,
     Session,
     SessionHandler,
     createSessionFromSource,
@@ -687,4 +869,5 @@ module.exports = {
     getAvailableActions,
     loadGameSourceByName,
     renderSessionFrame,
+    sweepIdleSessions,
 };

@@ -64,26 +64,12 @@ def evolution_snapshot(run_dir: str | Path) -> dict[str, Any]:
     ]
     current_id = candidate_ids[-1] if candidate_ids else ""
     current = root / current_id if current_id else root
+    # The research session is the scored run (research_score.py); there is no solver or fresh evaluation.
     research = _event_stats(current / "research" / "evidence.jsonl")
-    fresh = _event_stats(current / "evaluation" / "evidence.jsonl")
     summary = _read_json(current / "summary.json")
-    solver_evaluation = _read_json(current / "evaluation" / "solver_evaluation.json")
-    solver_archived = (current / "solver" / "solver.py").is_file()
-    solver_draft = any(
-        path.is_file()
-        for path in (root / ".sandboxes").glob(
-            f"avo-player-{current_id}-*/solver.py"
-        )
-    ) if current_id else False
 
     if summary:
         phase = "evaluated"
-    elif solver_evaluation:
-        phase = "finishing_evaluation"
-    elif fresh["events"]:
-        phase = "fresh_evaluation"
-    elif solver_archived:
-        phase = "starting_fresh_evaluation"
     elif research["events"]:
         phase = "research"
     elif current_id:
@@ -92,20 +78,8 @@ def evolution_snapshot(run_dir: str | Path) -> dict[str, Any]:
         phase = "initializing"
 
     modified = []
-    activity_paths = [
-        root / "evolution_config.json",
-        root / "lineage.json",
-        current / "summary.json",
-        current / "research" / "evidence.jsonl",
-        current / "evaluation" / "evidence.jsonl",
-        current / "evaluation" / "solver_evaluation.json",
-        current / "solver" / "solver.py",
-    ]
-    if current_id:
-        activity_paths.extend(
-            (root / ".sandboxes").glob(f"avo-player-{current_id}-*/*")
-        )
-    for path in activity_paths:
+    for path in (root / "evolution_config.json", root / "lineage.json", current / "summary.json",
+                 current / "research" / "evidence.jsonl"):
         try:
             modified.append(path.stat().st_mtime)
         except OSError:
@@ -122,14 +96,6 @@ def evolution_snapshot(run_dir: str | Path) -> dict[str, Any]:
             **research,
             "budget": (config.get("player") or {}).get("max_environment_steps"),
         },
-        "solver": {
-            "draft_present": solver_draft,
-            "archived_present": solver_archived,
-        },
-        "fresh_evaluation": {
-            **fresh,
-            "budget": config.get("fresh_solver_max_environment_steps"),
-        },
         "latest_fitness": latest_evaluation.get("fitness"),
         "latest_success": latest_evaluation.get("success"),
         "last_activity": (
@@ -142,8 +108,6 @@ def evolution_snapshot(run_dir: str | Path) -> dict[str, Any]:
 
 def _render(snapshot: dict[str, Any]) -> str:
     research = snapshot["research"]
-    fresh = snapshot["fresh_evaluation"]
-    solver = snapshot["solver"]
     return "\n".join(
         [
             f"AVO evolution: {snapshot['run_dir']}",
@@ -156,14 +120,6 @@ def _render(snapshot: dict[str, Any]) -> str:
             (
                 f"research: {research['actions']}/{research['budget'] or '?'} actions  "
                 f"levels: {research['levels']}  last: {research['last_event'] or '-'}"
-            ),
-            (
-                f"solver.py: draft={'yes' if solver['draft_present'] else 'no'}  "
-                f"archived={'yes' if solver['archived_present'] else 'no'}"
-            ),
-            (
-                f"fresh eval: {fresh['actions']}/{fresh['budget'] or '?'} actions  "
-                f"levels: {fresh['levels']}  last: {fresh['last_event'] or '-'}"
             ),
             (
                 f"latest fitness: {snapshot['latest_fitness']}  "

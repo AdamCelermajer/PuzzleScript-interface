@@ -2,7 +2,8 @@
 
 Credentials live in the Docker volume mounted at ``~/.gemini`` (filled once by
 ``python -m agents.launch login antigravity``). ``agy`` has no system-prompt or
-image flag: the system prompt prefixes the first turn and images are referenced by
+image flag: the system prompt prefixes every turn until agy has returned a conversation id (normally
+only the first; a first turn that fails before one keeps it on the next) and images are referenced by
 workspace path. Web/browser tools are blocked by a global ``PreToolUse`` hook in
 ``~/.gemini/config/hooks.json`` that returns ``{"decision": "deny"}``.
 """
@@ -67,7 +68,7 @@ class AntigravitySession(CliSession):
 
     def _prompt(self, instruction: str, images: Sequence[Path]) -> str:
         text = instruction
-        if not self.session_id and self.turn_number <= 1:
+        if not self.session_id:  # no conversation yet: also after a first turn that failed before one
             text = f"{self.system_prompt}\n\n---\n\n{instruction}"
         for image in images:
             try:

@@ -35,6 +35,8 @@ settings are changed by this migration.
   Host runtime diagnostics: `http://127.0.0.1:3543/health`.
 - Host overrides: `ARC_PROXY_PORT` (8000) and `PORT` (3543). Set the same values
   in the shell launching the workbench and Compose. Compose also reads `.env`.
+- `PUZZLESCRIPT_RENDER_SCALE` sets the pixels per sprite pixel of `rendered_frame`
+  (a positive integer). The default is 28 (140 px per 5-pixel tile), on the host and in Compose.
 - Games are bind-mounted read-only from `puzzlescript_interface/games` into both
   containers. Editing an existing script requires no image rebuild; catalog
   additions require `docker compose up -d --no-deps --force-recreate api` because

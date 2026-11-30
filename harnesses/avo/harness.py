@@ -51,26 +51,87 @@ def entry(spec: dict, resume: bool, results: Path, parent: Path) -> list[str]:
     return argv
 
 
+MISSING = object()
+# What a resumed campaign keeps, as (label, path in evolution_config.json, value when a campaign saved before
+# the field existed lacks it; MISSING = not checked). The wall-time limits and the evaluation count may change.
+RESUME_FIELDS = (
+    ("agent", ("harness",), "codex"),
+    ("provider", ("provider",), ""),
+    ("game", ("profile_settings", "game_id"), MISSING),
+    ("world-model condition", ("world_model_mode",), MISSING),
+    ("research budget schedule", ("research_moves_schedule",), []),
+    ("continue_levels", ("continue_levels",), False),
+    ("attempt_world_model", ("attempt_world_model",), False),
+    ("player model", ("player", "model"), MISSING),
+    ("player effort", ("player", "effort"), MISSING),
+    ("optimizer model", ("optimizer_model",), MISSING),
+    ("optimizer effort", ("optimizer_effort",), MISSING),
+)
+
+
+def _field(config: dict, path: tuple[str, ...], default: object) -> object:
+    value: object = config
+    for key in path:
+        if not isinstance(value, dict) or value.get(key) is None:
+            return default
+        value = value[key]
+    return LEGACY_AGENT.get(value, value) if path == ("harness",) else value
+
+
+def check_resume(saved: dict, requested: dict) -> None:
+    """One comparison of a saved evolution_config.json with the requested one, shared by the launcher and
+    evolve.py. A field absent from the request is not checked; solver-score campaigns cannot resume."""
+    if saved.get("fitness") != "research":  # campaigns saved without a fitness were solver-scored
+        raise ValueError(SOLVER_ARCHIVED)
+    for label, path, default in RESUME_FIELDS:
+        old, new = _field(saved, path, default), _field(requested, path, MISSING)
+        if old is not MISSING and new is not MISSING and old != new:
+            raise ValueError(f"Cannot change the {label} while resuming a campaign (saved: {old}, requested: {new})")
+
+
+def requested_config(spec: dict) -> dict:
+    """The run spec in evolution_config.json's shape, for check_resume."""
+    options = spec.get("options") or {}
+    config: dict = {"profile_settings": {"game_id": spec["game_id"]}} if "game_id" in spec else {}
+    for name, key in (("harness", "agent"), ("provider", "provider"), ("optimizer_model", "optimizer_model"),
+                      ("optimizer_effort", "optimizer_effort")):
+        if key in spec:
+            config[name] = spec[key]
+    config["player"] = {key: spec[key] for key in ("model", "effort") if key in spec}
+    if "world_model_mode" in options:
+        config["world_model_mode"] = options["world_model_mode"]
+    config["research_moves_schedule"] = research_schedule(options.get("research_moves_schedule", ""))
+    config["continue_levels"] = bool(options.get("continue_levels", False))
+    config["attempt_world_model"] = bool(options.get("attempt_world_model", False))
+    return config
+
+
+def used_wall_seconds(campaign: Path) -> float:
+    """The campaign time already used, from wall_clock.json (0 for a campaign saved before it existed)."""
+    try:
+        return float(json.loads((campaign / "wall_clock.json").read_text(encoding="utf-8")).get("elapsed_seconds") or 0)
+    except (OSError, ValueError, AttributeError):
+        return 0.0
+
+
+def wall_time_used_up(used: float, limit: float) -> str:
+    """Why a campaign cannot resume with this wall-time limit ("" = it can): its clock carries over."""
+    if limit > 0 and used >= limit:
+        return (f"The campaign has used {used:.0f} s of its {limit:.0f} s wall time; the clock carries over a resume, "
+                f"so resume with a larger --max-wall-seconds (or 0 for no limit)")
+    return ""
+
+
 def check_restart(spec: dict, output: Path) -> None:
-    """A resumed campaign keeps its game, agent, provider and world-model condition; solver-score ones stop."""
+    """A resumed campaign keeps its game, agents, models and conditions (check_resume) and needs wall time
+    left (its clock carries over); solver-score ones stop."""
     saved_path = output / "campaign" / "evolution_config.json"
     if not saved_path.is_file() or not (output / "campaign" / "lineage.json").is_file():
         raise ValueError(f"--resume needs a saved campaign at {output / 'campaign'}")
-    saved = json.loads(saved_path.read_text(encoding="utf-8"))
-    if saved.get("fitness") != "research":  # campaigns saved without a fitness were solver-scored
-        raise ValueError(SOLVER_ARCHIVED)
-    agent = saved.get("harness", "codex")
-    agent = LEGACY_AGENT.get(agent, agent)
-    if agent != spec["agent"] or saved.get("provider", "") != spec["provider"]:
-        raise ValueError(f"Cannot change the agent while resuming (saved: {agent}, requested: {spec['agent']})")
-    if (saved.get("profile_settings") or {}).get("game_id") not in {None, spec["game_id"]}:
-        raise ValueError("Cannot change the game while resuming a campaign")
-    if saved.get("world_model_mode", spec["options"]["world_model_mode"]) != spec["options"]["world_model_mode"]:
-        raise ValueError("Cannot change the world-model condition while resuming a campaign")
-    if saved.get("research_moves_schedule", []) != research_schedule(spec["options"].get("research_moves_schedule", "")):
-        raise ValueError("Cannot change the research budget schedule while resuming a campaign")
-    if saved.get("continue_levels", False) != spec["options"].get("continue_levels", False):
-        raise ValueError("Cannot change continue_levels while resuming a campaign")
+    check_resume(json.loads(saved_path.read_text(encoding="utf-8")), requested_config(spec))
+    reason = wall_time_used_up(used_wall_seconds(output / "campaign"), float(spec.get("max_wall_seconds") or 0))
+    if reason:
+        raise ValueError(reason)
 
 
 def variant(options: dict) -> str:

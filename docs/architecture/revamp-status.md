@@ -20,8 +20,7 @@ Design: `revamp-contract.md`. Branch `workbench-revamp`.
 ## Open
 - Antigravity: confirm the web-blocking hook fires.
 - OpenCode provider pin and `--variant` values unverified.
-- Old `website/` pages (and `website/vite.config.js`, `game-library-server.mjs`) are unused;
-  delete when no longer wanted.
-- `aiohttp` unused in the lockfile; `openai-codex` still used by `workbench/paper_investigation.py`.
+- `openai-codex` still used by `workbench/paper_investigation.py` (`aiohttp` and `openai` were dropped
+  from `pyproject.toml` on 29 Nov; the old `website/` pages are in `archive/website/`).
 - Tags: review drafts in Benchmarks → filter "draft".
 - Note the harness change (OpenCode / bare replace the old OpenRouter H0/H1 loops) in the Qwen research docs.

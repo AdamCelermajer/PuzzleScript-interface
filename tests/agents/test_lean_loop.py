@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import threading
 import time
@@ -161,7 +162,7 @@ def test_a_plain_reply_sends_the_recorded_opencode_body(tmp_path, monkeypatch):
     assert reply["reasoning_details"] == [{"type": "reasoning.text", "text": "Thinking about it.", "format": "unknown",
                                            "index": 0}]
     manifest = json.loads((session.analysis_dir / "session.json").read_text(encoding="utf-8"))
-    assert manifest["capabilities"] == ["after_tool", "context_summary"] and manifest["harness"] == "lean-loop"
+    assert manifest["capabilities"] == ["after_tool", "context_summary", "restore_context"] and manifest["harness"] == "lean-loop"
     assert (session.analysis_dir / "system_prompt.txt").read_text(encoding="utf-8") == "SYSTEM PROMPT"
     assert session.api_url.startswith(session.recorder_url) and session.recorder.upstream == "https://openrouter.ai"
     session.close()
@@ -397,6 +398,45 @@ def test_context_summary_twice_in_one_session(tmp_path, monkeypatch):
     session.close()
 
 
+def test_a_requested_summary_comes_before_the_next_call_whatever_the_size(tmp_path, monkeypatch):
+    model = FakeModel(monkeypatch,
+                      tool_reply(("bash", {"command": "echo a"}), ("bash", {"command": "echo b"}), prompt=50),
+                      text_reply("LEVEL SUMMARY", prompt=60),
+                      text_reply("on the next level", prompt=40))
+    session = started(tmp_path)  # context_limit 160000: never reached here
+    state = {"now": "board 1"}
+
+    def hook(name, arguments, output):
+        if "echo a" in arguments.get("command", ""):
+            session.request_summary("SUMMARIZE THE LEVEL", lambda: "Current: " + state["now"])
+            state["now"] = "board 2"  # then() is read when the summary is made, not when it is asked
+        return None
+
+    session.after_tool = hook
+    result = session.turn("Play.")
+    summary_body = model.bodies[1]
+    assert summary_body["tool_choice"] == "none"
+    assert [m["role"] for m in summary_body["messages"]] == ["system", "user", "assistant", "tool", "tool", "user"]
+    assert summary_body["messages"][-1] == {"role": "user", "content": "SUMMARIZE THE LEVEL"}
+    assert model.bodies[2]["messages"] == [{"role": "system", "content": "SYSTEM PROMPT"}, {
+        "role": "user", "content": "Summary of the session so far:\nLEVEL SUMMARY\n\nCurrent: board 2\n\nContinue."}]
+    summary = [e for e in result.events if e["type"] == "summary"]
+    assert len(summary) == 1 and summary[0]["reason"] == "requested" and result.text == "on the next level"
+    # asked once: the next turn goes on without another summary
+    model.script.append(text_reply("plain"))
+    session.after_tool = None
+    assert session.turn("Go on.").text == "plain" and model.bodies[-1]["tool_choice"] == "auto"
+    assert session.summaries == 1
+    session.close()
+
+
+def test_an_agent_without_context_summary_refuses_a_request():
+    from agents.bare import BareSession
+    from agents.base import AgentError
+    with pytest.raises(AgentError):
+        BareSession().request_summary("x")
+
+
 # ---------------------------------------------------------------- thinking cut, timeout, steps, retries
 def long_thinking() -> list[bytes]:
     pieces = [chunk({"reasoning": "x" * 20}) for _ in range(20)]
@@ -535,9 +575,338 @@ def test_the_real_stream_goes_through_the_recorder(tmp_path, monkeypatch):
         server.shutdown()
 
 
-def test_an_error_chunk_raises(tmp_path, monkeypatch):
-    FakeModel(monkeypatch, sse([{"error": {"code": 502, "message": "upstream died"}}]))
+def test_an_error_chunk_is_retried_when_transient_and_nothing_came_before(tmp_path, monkeypatch):
+    model = FakeModel(monkeypatch, sse([{"error": {"code": 502, "message": "upstream died"}}]),
+                      sse([{"error": {"code": "429", "message": "slow down"}}]), text_reply("recovered"))
     session = started(tmp_path, retry_wait=0)
     result = session.turn("Play.")
-    assert "provider error" in result.error and "upstream died" in result.error
+    assert (result.text, result.error, len(model.bodies)) == ("recovered", "", 3)
+    raw = [json.loads(line) for line in session.log.raw_path(1).read_text(encoding="utf-8").splitlines()]
+    assert len(raw[0]["retries"]) == 2 and "upstream died" in raw[0]["retries"][0]
+    session.close()
+
+
+def test_an_error_chunk_raises_when_not_transient_or_after_content(tmp_path, monkeypatch):
+    model = FakeModel(monkeypatch, sse([{"error": {"code": 400, "message": "bad request"}}]),
+                      sse([chunk({"content": "par"}), {"error": {"code": 502, "message": "upstream died"}}]))
+    session = started(tmp_path, retry_wait=0)
+    result = session.turn("Play.")
+    assert "provider error" in result.error and "bad request" in result.error and len(model.bodies) == 1
+    result = session.turn("Again.")
+    assert "upstream died" in result.error and len(model.bodies) == 2
+    assert result.usage["cut_replies"] == 1  # the part received was billed
+    session.close()
+
+
+# ---------------------------------------------------------------- stream ends, length, caps, deadlines
+def test_a_stream_that_stops_without_done_or_finish_reason_is_retried(tmp_path, monkeypatch):
+    cut = [b"data: " + json.dumps(chunk({"content": "half an ans"})).encode() + b"\n", b"\n"]  # no finish, no [DONE]
+    model = FakeModel(monkeypatch, cut, text_reply("whole answer"))
+    session = started(tmp_path, retry_wait=0)
+    result = session.turn("Play.")
+    assert (result.text, result.error, len(model.bodies)) == ("whole answer", "", 2)
+    assert result.usage["cut_replies"] == 1 and result.usage["cut_reply_chars"] == len("half an ans")
+    raw = [json.loads(line) for line in session.log.raw_path(1).read_text(encoding="utf-8").splitlines()]
+    assert "broke off" in raw[0]["retries"][0]
+    session.close()
+
+
+def test_a_finish_reason_without_done_is_a_complete_reply(tmp_path, monkeypatch):
+    lines = [b"data: " + json.dumps(chunk({"content": "fine"}, "stop", usage())).encode() + b"\n"]
+    model = FakeModel(monkeypatch, lines)
+    session = started(tmp_path, retry_wait=0)
+    assert session.turn("Play.").text == "fine" and len(model.bodies) == 1
+    session.close()
+
+
+def test_a_reply_cut_at_max_tokens_is_kept_and_reported(tmp_path, monkeypatch):
+    cut = sse(thinking("long thought") + [chunk({"content": "partial"}), chunk({"content": ""}, "length", usage())])
+    model = FakeModel(monkeypatch, cut)
+    session = started(tmp_path)
+    result = session.turn("Play.")
+    assert (result.text, result.error) == ("partial", "") and len(model.bodies) == 1  # the turn ends as before
+    errors = [e for e in result.events if e["type"] == "error"]
+    assert len(errors) == 1 and errors[0]["finish_reason"] == "length" and "max_tokens" in errors[0]["text"]
+    assert session.messages[-1]["content"] == "partial" and "finish_reason" not in session.messages[-1]
+    session.close()
+
+
+def test_tool_outputs_and_after_tool_texts_are_capped(tmp_path, monkeypatch):
+    script = tmp_path / "loud.py"
+    script.write_text("print('a' * 30000 + 'MIDDLE' + 'z' * 170000)\n", encoding="utf-8")
+    tools = [{"name": "loud", "description": "Prints a lot.", "command": [sys.executable, str(script)]}]
+    model = FakeModel(monkeypatch, tool_reply(("loud", "")), text_reply("ok"))
+    session = started(tmp_path, game_tools=tools)
+    session.after_tool = lambda name, arguments, output: "CHECK " + "c" * 80_000 + " END"
+    session.turn("Play.")
+    output = model.bodies[1]["messages"][3]["content"]
+    tool_part, extra = output.split("\n\nCHECK ", 1)
+    assert len(tool_part) < lean_loop.TOOL_OUTPUT_CHARS + 100 and "characters omitted" in tool_part
+    assert "MIDDLE" not in tool_part and tool_part.rstrip().endswith("z")  # head and tail kept
+    assert len(extra) < lean_loop.TOOL_OUTPUT_CHARS + 100 and extra.endswith(" END")
+    session.close()
+
+
+def test_the_socket_timeout_follows_the_turn_deadline(tmp_path, monkeypatch):
+    seen = []
+
+    def open_stream(session, payload):
+        seen.append(session._stream_timeout)
+        return Stream(text_reply("ok"))
+
+    monkeypatch.setattr(LeanLoopSession, "_open_stream", open_stream)
+    session = started(tmp_path)
+    session.turn("Play.", timeout=5)
+    session.turn("Play.")
+    assert seen[0] <= 5 and seen[1] == session.request_timeout
+    session.close()
+
+
+def test_a_socket_timeout_at_the_deadline_is_a_timed_out_turn(tmp_path, monkeypatch):
+    class Silent(Stream):
+        def __iter__(self):
+            yield b"data: " + json.dumps(chunk({"content": "st"})).encode() + b"\n"
+            time.sleep(1.2)
+            raise TimeoutError("timed out")
+
+    FakeModel(monkeypatch, Silent([]))
+    session = started(tmp_path, retry_wait=0)
+    result = session.turn("Play.", timeout=1)
+    assert result.timed_out and result.usage["cut_replies"] == 1
+    session.close()
+
+
+# ---------------------------------------------------------------- credentials, restore, failed summaries
+def test_bash_and_game_tools_run_without_credentials(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "must-not-leak")
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "must-not-leak-either")
+    script = tmp_path / "env.py"
+    script.write_text("import os\nprint(os.environ.get('OPENROUTER_API_KEY', 'none'), "
+                      "os.environ.get('CLAUDE_CODE_OAUTH_TOKEN', 'none'), os.environ.get('AVO_OPENROUTER_KEY_FILE', 'none'))\n",
+                      encoding="utf-8")
+    tools = [{"name": "env", "description": "Shows the environment.", "command": [sys.executable, str(script)]}]
+    shell = f'"{sys.executable}" "{script}"' if os.name != "nt" else f'& "{sys.executable}" "{script}"'
+    model = FakeModel(monkeypatch, tool_reply(("env", ""), ("bash", {"command": shell})), text_reply("ok"))
+    session = started(tmp_path, game_tools=tools)
+    session.turn("Play.")
+    outputs = [m["content"] for m in model.bodies[1]["messages"] if m["role"] == "tool"]
+    assert outputs[0] == "none none none" and "none none none" in outputs[1]
+    assert "must-not-leak" not in json.dumps(model.bodies[1])
+    session.close()
+
+
+def recorded_conversation() -> list[dict]:
+    """A recorded vLLM request: thinking as reasoning_content, pictures saved by the recorder or inline."""
+    import base64
+    return [{"role": "system", "content": "old system"}, {"role": "user", "content": "Play."},
+            {"role": "assistant", "content": "", "reasoning_content": "OLD THOUGHT", "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "read", "arguments": '{"filePath": "frame.png"}'}}]},
+            {"role": "tool", "tool_call_id": "c1", "name": "read", "content": "Image read successfully"},
+            {"role": "user", "content": [{"type": "text", "text": MEDIA_NOTE},
+                                         {"type": "image_url", "image_url": {"url": "[image saved as 0001-image-1.png]"}},
+                                         {"type": "image_url", "image_url": {
+                                             "url": "data:image/png;base64," + base64.b64encode(PNG_B).decode()}}]},
+            {"role": "assistant", "content": "Moved.", "reasoning_content": "SECOND THOUGHT"}]
+
+
+@pytest.mark.parametrize("keep", [-1, 0])
+def test_restore_conversation_goes_on_from_a_recorded_request(tmp_path, monkeypatch, keep):
+    import base64
+    calls = tmp_path / "parent_calls"
+    calls.mkdir()
+    (calls / "0001-image-1.png").write_bytes(PNG_A)
+    model = FakeModel(monkeypatch, text_reply("going on"))
+    session = started(tmp_path, keep_thinking=keep)
+    assert session.restore_conversation(recorded_conversation(), calls) == 5
+    assert 2000 < session._last_prompt_tokens < 3000  # estimated (2 pictures at 1000), far below the limit
+    result = session.turn("Continue.")
+    sent = model.bodies[0]["messages"]
+    assert sent[0]["content"] == "SYSTEM PROMPT" and sent[-1] == {"role": "user", "content": "Continue."}
+    assert [m["role"] for m in sent] == ["system", "user", "assistant", "tool", "user", "assistant", "user"]
+    assert not any("reasoning_content" in m for m in sent)  # an OpenRouter session sends thinking as reasoning
+    assert [m.get("reasoning") for m in sent if m["role"] == "assistant"] == (
+        ["OLD THOUGHT", "SECOND THOUGHT"] if keep < 0 else [None, None])
+    urls = [part["image_url"]["url"] for part in sent[4]["content"] if part["type"] == "image_url"]
+    assert urls == ["data:image/png;base64," + base64.b64encode(data).decode() for data in (PNG_A, PNG_B)]
+    assert result.text == "going on" and not [e for e in result.events if e["type"] == "summary"]
+    session.close()
+
+
+def test_an_over_limit_restored_history_is_summarized_before_the_first_call(tmp_path, monkeypatch):
+    calls = tmp_path / "parent_calls"
+    calls.mkdir()
+    (calls / "0001-image-1.png").write_bytes(PNG_A)
+    model = FakeModel(monkeypatch, text_reply("RESTORED SUMMARY"), text_reply("going on"))
+    session = started(tmp_path, context_limit=500)
+    session.restore_conversation(recorded_conversation() + [{"role": "user", "content": "x" * 4000}], calls)
+    assert session._last_prompt_tokens > 500
+    result = session.turn("Continue.")
+    assert model.bodies[0]["tool_choice"] == "none" and len(model.bodies[0]["messages"]) == 8
+    assert model.bodies[1]["messages"][1]["content"].startswith("Summary of the session so far:\nRESTORED SUMMARY")
+    assert [e["reason"] for e in result.events if e["type"] == "summary"] == ["context_limit"]
+    session.close()
+
+
+def test_a_failed_summary_never_ends_the_turn_and_is_dropped_after_two(tmp_path, monkeypatch):
+    model = FakeModel(monkeypatch, tool_reply(("bash", {"command": "echo a"})),
+                      text_reply(""),                                  # summary 1: no text
+                      tool_reply(("bash", {"command": "echo b"})),
+                      text_reply(""),                                  # summary 2: no text, the request is dropped
+                      text_reply("done"))
+    session = started(tmp_path)
+    asked = []
+
+    def hook(name, arguments, output):
+        if not asked:
+            asked.append(1)
+            session.request_summary("SUMMARIZE")
+        return None
+
+    session.after_tool = hook
+    result = session.turn("Play.")
+    assert (result.text, result.error) == ("done", "") and len(model.bodies) == 5
+    errors = [e["text"] for e in result.events if e["type"] == "error"]
+    assert len(errors) == 2 and "tried again" in errors[0] and "going on without it" in errors[1]
+    assert session.summaries == 0 and session._summary_request is None
+    assert [b["tool_choice"] for b in model.bodies] == ["auto", "none", "auto", "none", "auto"]
+    session.close()
+
+
+def test_a_raising_then_costs_no_call_and_keeps_the_turn_message(tmp_path, monkeypatch):
+    model = FakeModel(monkeypatch, text_reply("one"), text_reply("two"))
+    session = started(tmp_path)
+    session.turn("Turn one.")
+
+    def broken():
+        raise RuntimeError("then bug")
+
+    session.request_summary("SUMMARIZE", broken)
+    result = session.turn("Turn two.")
+    assert result.text == "two" and len(model.bodies) == 2  # no summary call was paid for
+    assert model.bodies[1]["messages"][-1] == {"role": "user", "content": "Turn two."}
+    assert "then bug" in [e for e in result.events if e["type"] == "error"][0]["text"]
+    session.close()
+
+
+def context_error() -> urllib.error.HTTPError:
+    body = b'{"error": {"message": "This model\'s maximum context length is 262144 tokens. However, you requested 270000"}}'
+    return urllib.error.HTTPError("http://x", 400, "error", {}, io.BytesIO(body))
+
+
+def test_an_over_context_request_is_summarized_on_the_newer_half(tmp_path, monkeypatch):
+    model = FakeModel(monkeypatch, tool_reply(("bash", {"command": "echo a"})), text_reply("first done"),
+                      context_error(),                  # the step: over the context
+                      context_error(),                  # the summary of the whole history: over too
+                      text_reply("HALF SUMMARY"),       # the summary of the newer half
+                      text_reply("second done"))
+    session = started(tmp_path)
+    session.turn("Turn one.")
+    result = session.turn("Turn two.")
+    assert (result.text, result.error) == ("second done", "")
+    whole, half = model.bodies[3]["messages"], model.bodies[4]["messages"]
+    assert len(half) < len(whole) and whole[-1] == half[-1] and half[-1]["role"] == "user"
+    assert half[1]["content"].startswith("[The earlier part of this session is omitted")
+    no_split(half)
+    assert model.bodies[5]["messages"][1]["content"].startswith("Summary of the session so far:\nHALF SUMMARY")
+    assert [e["reason"] for e in result.events if e["type"] == "summary"] == ["context_error"]
+    session.close()
+
+
+def test_an_over_context_request_without_a_context_limit_fails(tmp_path, monkeypatch):
+    model = FakeModel(monkeypatch, context_error())
+    session = started(tmp_path, context_limit=0)
+    result = session.turn("Play.")
+    assert "maximum context length" in result.error and len(model.bodies) == 1
+    session.close()
+
+
+def test_a_summary_that_never_fits_ends_after_a_few_halvings(tmp_path, monkeypatch):
+    replies = [tool_reply(*[("bash", {"command": f"echo {n}"}) for n in range(3)]), text_reply("first done")]
+    model = FakeModel(monkeypatch, *replies, *[lambda body: context_error() for _ in range(20)])
+    session = started(tmp_path, retry_wait=0)
+    session.turn("Turn one.")
+    result = session.turn("Turn two.")
+    summaries = [b for b in model.bodies if b["tool_choice"] == "none"]
+    # Two summary attempts of 3 halvings each, then the turn ends: bounded, no endless loop.
+    assert "over the model's context" in result.error and len(summaries) == 6 and len(model.bodies) == 9
+    assert sum("context summary failed" in e.get("text", "") for e in result.events if e["type"] == "error") == 2
+    session.close()
+
+
+def test_a_dropped_context_limit_summary_waits_for_the_prompt_to_grow(tmp_path, monkeypatch):
+    steps = [tool_reply(("bash", {"command": "echo a"}), prompt=2000) for _ in range(6)]
+    script = []
+    for step in steps:
+        script += [step, text_reply("", prompt=2000)]  # each step answers, each summary comes back empty
+    model = FakeModel(monkeypatch, *script)
+    monkeypatch.setattr(lean_loop, "MAX_STEPS_PER_TURN", 6)
+    session = started(tmp_path, context_limit=1000)
+    result = session.turn("Play.")
+    kinds = [b["tool_choice"] for b in model.bodies]
+    assert kinds.count("none") == 2  # two failures, then dropped: no paid summary at every later step
+    assert not result.error and session._summary_after == 2000 + 100
+    session.close()
+
+
+def test_a_summary_over_the_thinking_limit_ends_the_turn(tmp_path, monkeypatch):
+    model = FakeModel(monkeypatch, tool_reply(("bash", {"command": "echo a"})), long_thinking(), text_reply("never"))
+    session = started(tmp_path, thinking_fail_limit=10)
+    session.after_tool = lambda name, arguments, output: session.request_summary("SUMMARIZE")
+    result = session.turn("Play.")
+    assert result.error.startswith("thinking_over_limit") and len(model.bodies) == 2
+    assert model.bodies[1]["tool_choice"] == "none"
+    session.close()
+
+
+def test_over_the_context_the_summary_is_retried_not_the_step(tmp_path, monkeypatch):
+    model = FakeModel(monkeypatch, tool_reply(("bash", {"command": "echo a"})), text_reply("first done"),
+                      context_error(),            # the step: over the context
+                      text_reply(""),             # summary 1: no text
+                      text_reply("SUMMARY"),      # summary 2, at once: the step is not re-sent before it
+                      text_reply("second done"))
+    session = started(tmp_path)
+    session.turn("Turn one.")
+    result = session.turn("Turn two.")
+    assert (result.text, result.error) == ("second done", "")
+    assert [b["tool_choice"] for b in model.bodies[2:]] == ["auto", "none", "none", "auto"]
+    assert model.bodies[5]["messages"][1]["content"].startswith("Summary of the session so far:\nSUMMARY")
+    session.close()
+
+
+def test_a_summary_asked_before_any_history_costs_no_call(tmp_path, monkeypatch):
+    model = FakeModel(monkeypatch, text_reply("playing"))
+    session = started(tmp_path)
+    session.request_summary("SUMMARIZE", lambda: "Board: level 2")
+    result = session.turn("Play.")
+    assert result.text == "playing" and len(model.bodies) == 1 and model.bodies[0]["tool_choice"] == "auto"
+    assert model.bodies[0]["messages"][1:] == [{"role": "user", "content": "Board: level 2"},
+                                               {"role": "user", "content": "Play."}]
+    assert session._summary_request is None and session.summaries == 0
+    session.close()
+
+
+def test_stop_check_ends_the_turn_after_the_step(tmp_path, monkeypatch):
+    model = FakeModel(monkeypatch, *[tool_reply(("bash", {"command": "echo hi"})) for _ in range(3)])
+    session = started(tmp_path)
+    session.stop_check = lambda: len(model.bodies) >= 1
+    result = session.turn("Play.")
+    assert len(model.bodies) == 1 and not result.error and not result.timed_out
+    no_split(session.messages)
+    session.close()
+
+
+def test_a_timed_out_game_tool_takes_its_children_with_it(tmp_path, monkeypatch):
+    late = tmp_path / "late.txt"
+    script = tmp_path / "spawner.py"
+    child = f"import time; time.sleep(3); open({str(late)!r}, 'w').write('alive')"
+    script.write_text(f"import subprocess, sys, time\nsubprocess.Popen([sys.executable, '-c', {child!r}])\n"
+                      "time.sleep(30)\n", encoding="utf-8")
+    tools = [{"name": "spawn", "description": "Starts a child.", "command": [sys.executable, str(script)]}]
+    monkeypatch.setattr(lean_loop, "GAME_TOOL_SECONDS", 1)
+    model = FakeModel(monkeypatch, tool_reply(("spawn", "")), text_reply("ok"))
+    session = started(tmp_path, game_tools=tools)
+    session.turn("Play.")
+    assert "timed out" in model.bodies[1]["messages"][3]["content"]
+    time.sleep(4)
+    assert not late.exists()  # the grandchild was killed with the tool
     session.close()

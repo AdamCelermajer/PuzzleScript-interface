@@ -116,7 +116,10 @@ export function StatusDot({ status, className }: { status: ProcessStatus; classN
 export const thumbnailUrl = (gameId: string) => `/api/workbench/benchmarks/${encodeURIComponent(canonicalGameId(gameId))}/thumbnail.png`
 
 export function GameThumb({ gameId, size = 32, className, rounded = 'rounded-md', aspect }: { gameId: string | null | undefined; size?: number; className?: string; rounded?: string; aspect?: string }) {
-  const [failed, setFailed] = useState(false)
+  // Remember which thumbnail failed, so a reused element tries the next game's thumbnail.
+  const src = gameId ? thumbnailUrl(gameId) : ''
+  const [failedSrc, setFailedSrc] = useState<string | null>(null)
+  const failed = failedSrc === src
   const style = aspect ? { width: '100%', aspectRatio: aspect } : { width: size, height: size }
   if (!gameId || gameId === '—' || failed) {
     return (
@@ -129,10 +132,10 @@ export function GameThumb({ gameId, size = 32, className, rounded = 'rounded-md'
   }
   return (
     <img
-      src={thumbnailUrl(gameId)}
+      src={src}
       alt=""
       loading="lazy"
-      onError={() => setFailed(true)}
+      onError={() => setFailedSrc(src)}
       className={cx('pixelated shrink-0 bg-[var(--thumb-bg)] object-cover outline outline-1 -outline-offset-1 outline-[var(--line)]', rounded, className)}
       style={style}
     />

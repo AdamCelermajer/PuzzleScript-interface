@@ -116,11 +116,16 @@ export function buildRunRequest(f: LaunchForm, harnesses: Harness[]): RunRequest
   return request
 }
 
+/** workbench/runs.py RunRequest.harnesses max_length. */
+export const MAX_HARNESS_CHOICES = 6
+
 /** Problems the user can fix before asking the API for a preview. */
 export function formProblems(f: LaunchForm, harnesses: Harness[]): string[] {
   const problems: string[] = []
   const on = harnesses.filter((harness) => f.harnesses[harness.id]?.on)
   if (!on.length) problems.push('Choose at least one harness')
+  const choices = harnessChoices(f, harnesses).length
+  if (choices > MAX_HARNESS_CHOICES) problems.push(`The harness options make ${choices} harness variants; one launch takes at most ${MAX_HARNESS_CHOICES}. Pick fewer option values or launch in parts.`)
   for (const harness of on) {
     for (const option of harness.options) {
       const value = f.harnesses[harness.id].values[option.name]

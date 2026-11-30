@@ -20,6 +20,8 @@ class RunState:
     actions: int = 0
     resets: int = 0
     state: str = "NOT_FINISHED"
+    # Sticky: a RESET after a win does not erase it from the scorecard.
+    completed: bool = False
 
 
 @dataclass
@@ -54,7 +56,7 @@ class ScorecardState:
             env_levels_completed = max(
                 (run.levels_completed for run in environment.runs), default=0
             )
-            env_completed = any(run.state == "WIN" for run in environment.runs)
+            env_completed = any(run.completed for run in environment.runs)
             total_actions += env_actions
             total_levels += environment.win_levels
             total_levels_completed += env_levels_completed
@@ -73,7 +75,7 @@ class ScorecardState:
                             "actions": run.actions,
                             "resets": run.resets,
                             "state": run.state,
-                            "completed": run.state == "WIN",
+                            "completed": run.completed,
                             "level_scores": [],
                             "level_actions": [],
                             "level_baseline_actions": [],
@@ -157,6 +159,14 @@ class ScorecardStore:
         self._closed[card.card_id] = card
         return card
 
+    def release_runs(self, card_id: str) -> list[str]:
+        """Forget the guid bindings of a closed card's runs; returns their guids."""
+        card = self.get(card_id)
+        guids = [run.guid for environment in card.environments.values() for run in environment.runs]
+        for guid in guids:
+            self._guid_to_card.pop(guid, None)
+        return guids
+
     def register_run(
         self,
         card_id: str,
@@ -179,6 +189,7 @@ class ScorecardStore:
                 win_levels=win_levels,
                 levels_completed=levels_completed,
                 state=state,
+                completed=state == "WIN",
             )
         )
         card.last_update = utc_now()
@@ -198,8 +209,10 @@ class ScorecardStore:
         for environment in card.environments.values():
             for run in environment.runs:
                 if run.guid == guid:
-                    run.levels_completed = levels_completed
+                    # The scorecard keeps the best result of the run, as ARC does.
+                    run.levels_completed = max(run.levels_completed, levels_completed)
                     run.state = state
+                    run.completed = run.completed or state == "WIN"
                     run.actions += increment_actions
                     run.resets += increment_resets
                     card.last_update = utc_now()

@@ -4,11 +4,12 @@ version = "1.0.0"
 description = "Research framework for LLM agents that learn puzzle game mechanics by observing state transitions."
 requires-python = ">=3.10"
 dependencies = [
-    "aiohttp",
     "requests",
     "arc-agi",
-    "openai",
+    "arcengine>=0.9.3 ; python_version >= '3.12'",
+    "numpy>=2.2.6",
     "openai-codex>=0.159.2",
+    "pydantic>=2.13.4",
     "python-dotenv",
     "fastapi",
     "uvicorn",
@@ -19,7 +20,13 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest",
+    "httpx>=0.28.1",  # FastAPI TestClient in tests/
     "harness2 @ git+https://github.com/google-research/harness2.git@1cfe254e8d25b15f37048c3730134686abe60335 ; python_version >= '3.12' and python_version < '3.14'",
+]
+# Plots and images of studies/thursday (curves.py, vast_checks.py): uv sync --extra studies
+studies = [
+    "matplotlib>=3.11.0 ; python_version >= '3.12'",
+    "pillow>=12.2.0 ; python_version >= '3.12'",
 ]
 
 [tool.uv]

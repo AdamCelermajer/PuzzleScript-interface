@@ -13,6 +13,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import re
 import shutil
 import subprocess
 from uuid import uuid4
@@ -147,13 +148,28 @@ def opencode_config(provider: str, native_model: str, instructions: Path, pin_pr
     return config
 
 
+PLAIN_WORD = re.compile(r"[A-Za-z0-9_./:=@%+,-]+")
+
+
+def _template_word(part: Any) -> str:
+    """One command word for a Bun shell template literal: a plain word (letters, digits, ``_./:=@%+,-``) as it
+    is; anything else interpolated as a JavaScript string (``${"..."}``), which Bun's shell passes as one
+    argument, escaped, exactly as written."""
+    word = str(part)
+    return word if PLAIN_WORD.fullmatch(word) else "${" + json.dumps(word) + "}"
+
+
 def tool_source(tool: dict[str, Any], workspace: Path) -> str:
-    """An OpenCode custom tool (opencode/tools/<name>.ts) that runs ``tool["command"]`` in the workspace."""
+    """An OpenCode custom tool (opencode/tools/<name>.ts) that runs ``tool["command"]`` in the workspace.
+    Each command word stays one argument (see ``_template_word``); the argument is interpolated, which Bun's
+    shell escapes itself."""
+    words = " ".join(_template_word(part) for part in tool["command"])
     if tool.get("argument"):
-        args = f'{{ {tool["argument"]}: tool.schema.string().describe({json.dumps(tool["argument_description"])}) }}'
-        command = " ".join(tool["command"]) + f' ${{args.{tool["argument"]}}}'
+        description = json.dumps(tool.get("argument_description", ""))
+        args = f'{{ {tool["argument"]}: tool.schema.string().describe({description}) }}'
+        command = words + f' ${{args.{tool["argument"]}}}'
     else:
-        args, command = "{}", " ".join(tool["command"])
+        args, command = "{}", words
     return f'''import {{ tool }} from "@opencode-ai/plugin"
 
 export default tool({{

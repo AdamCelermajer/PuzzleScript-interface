@@ -8,27 +8,75 @@
 
 ## Run Locally
 
-From the repository root, start the PuzzleScript runtime:
+The shared backend runs in Docker (`npm run local`, i.e. `scripts/backend.ps1 up`; runtime on
+`127.0.0.1:3543`, ARC service on port 8000). `up` never rebuilds or recreates running containers and
+warns when the images are older than the code; `scripts/backend.ps1 rebuild` applies code changes and
+drops every open game (see State below).
+
+To run both on the host instead, from the repository root:
 
 ```bash
-npm start
+npm start                                         # scripts/start-owned-processes.ps1: the runtime
+uv run python -m puzzlescript_interface.api.main  # the ARC-compatible service
 ```
 
-Start the local ARC-compatible PuzzleScript service:
+Agents are launched with `uv run python -m agents.launch ... --backend-url http://host.docker.internal:8000`
+(see `agents/README.md`); `uv run python scripts/check-backend.py` checks a service without any model call.
 
-```bash
-uv run python -m puzzlescript_interface.api.main
-```
+### Settings
 
-Then run the client from the repository root:
+Runtime (Node):
 
-```bash
-uv run python -m client.run_arc_agent --backend-url http://localhost:8000 --game-id ps_sokoban_basic-v1 --max_steps 50
-```
+- `PUZZLESCRIPT_RUNTIME_PORT` (falls back to `PORT`, default 3543) and `PUZZLESCRIPT_RUNTIME_HOST`
+  (default `127.0.0.1`; the Docker image sets `0.0.0.0` inside the container).
+- `PUZZLESCRIPT_RENDER_SCALE`: integer pixels per sprite pixel in `rendered_frame`, default 28 (a host-run
+  runtime used 9 before 29 Nov 2026; set 9 to reproduce those images).
+- `PUZZLESCRIPT_GAME_HISTORY=1`: append every init/action to `game_history.jsonl` under
+  `PUZZLESCRIPT_RUNTIME_DIR` (default the ignored `puzzlescript_interface/.runtime/`). Off by default.
+- `PUZZLESCRIPT_CONSOLE_BOARD=1`: print each board to the console (debugging).
+- `PUZZLESCRIPT_SESSION_TTL_HOURS` (default 24; 0 turns it off): sessions idle that long are freed.
+- `PUZZLESCRIPT_ALLOW_GAME_SOURCE=1`: let `/init` take a raw `gameSource` script. Off by default; only
+  catalog game names (`[A-Za-z0-9_.-]+`, resolved inside `games/`) are accepted.
 
-This agent command requires `OPENROUTER_API_KEY`.
+ARC service (Python): `ARC_PROXY_PORT` (default 8000), `ARC_PROXY_HOST` (default `0.0.0.0`; the service
+has no authentication), `PUZZLESCRIPT_SERVER_URL`, `PUZZLESCRIPT_ONLY_GAME_ID`. Games the installed engine
+cannot run are left out of the catalog (`KNOWN_BROKEN_GAMES` in `api/catalog.py`).
 
-The runtime writes session history under the ignored `puzzlescript_interface/.runtime/` directory.
+### State
+
+All state is in memory: runtime sessions and their snapshots, the ARC service's guid bindings and
+scorecards. Restarting or recreating either container loses all of it, and open runs fail with
+"Session guid not found". Closing a scorecard frees its sessions in the runtime; `ArcadeEnv.close()`
+closes the scorecard it opened. Sessions idle for `PUZZLESCRIPT_SESSION_TTL_HOURS` (24 h) are freed;
+the next command on such a guid gets a 404 that says so, and the guid is forgotten. Closed scorecards
+stay readable until the service restarts.
+
+A command whose answer is lost after the runtime applied it (all retries failed) is not lost for the
+game: repeating it with the same `seq` returns the stored answer. Sending a *different* command next
+gets a 409 on every later command of that guid, because the client no longer knows the game state;
+start a new session (RESET without a guid). The ARC service only sends `X-Action-Seq` when the runtime
+behind it understands `seq`, so clients never retry through to a runtime that would act twice.
+
+### RESET, levels and actions
+
+- `RESET` without a `guid` opens a new session. `level` (1-based, playable levels only) or `level_index`
+  (raw index, message screens count) picks the start; a raw index with no playable level at or after it
+  is a 400.
+- `RESET` with a `guid` returns to the level the session started on. It replays that level's map from
+  scratch (the engine's checkpoints and `norestart` are not used, by design: observations stay comparable
+  with earlier runs). A `level`/`level_index` that differs from the session's start is a 400.
+- After the final `WIN`, only `RESET` reaches the engine; other actions return the final board.
+- An `AGAIN` chain is cut after 50 ticks; the response then carries `again_truncated: true`.
+- Actions and guid RESETs may carry `seq`, the number of commands already applied on that guid. The
+  response header `X-Action-Seq` gives the new count. Repeating the last `seq` with the same command
+  returns the stored response without acting again, so a timed-out command can be retried; any other
+  mismatch is a 409. `ArcadeEnv` does this automatically against a service that sends the header.
+  The ARC service uses the same scheme towards the runtime (`/action` with `seq`).
+- Scorecards keep the best `levels_completed` of each run and a run stays completed after a later RESET.
+
+Runtime routes (internal): `GET /health`, `POST /init`, `POST /action`, `GET /observe`, `POST /snapshot`,
+`POST /restore`, `POST /session/close`. `/init`, `/action`, `/restore` take `renderedFrame: false`
+(`/observe`: `?renderedFrame=0`) to skip the PNG.
 
 ## Observation contract
 

@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import './index.css'
+import { RouteErrorBoundary } from './components/ErrorBoundary'
 import { Layout } from './components/Layout'
 import { RunsView } from './views/Runs'
 import { ResultsView } from './views/Results'
@@ -30,6 +31,8 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={client}>
       <BrowserRouter>
+        {/* Outer net for the present modes and the layout itself; pages have their own inside Layout. */}
+        <RouteErrorBoundary>
         <Routes>
           <Route path="board/present" element={<BoardPresentView />} />
           <Route path="diary/present" element={<DiaryPresentView />} />
@@ -57,6 +60,7 @@ createRoot(document.getElementById('root')!).render(
             <Route path="*" element={<Empty title="Page not found">Use the navigation on the left.</Empty>} />
           </Route>
         </Routes>
+        </RouteErrorBoundary>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

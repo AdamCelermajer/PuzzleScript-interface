@@ -1,5 +1,7 @@
 import os
+import time
 from types import SimpleNamespace
+from urllib.parse import urlparse
 
 import requests
 from arc_agi import Arcade, OperationMode
@@ -35,8 +37,16 @@ def _to_plain(value):
     return value
 
 
+OFFICIAL_ARC_HOST = "three.arcprize.org"
+RETRY_ATTEMPTS = 3
+RETRY_STATUSES = {502, 503, 504}
+
+
 def _is_official_arc_url(url: str) -> bool:
-    return "three.arcprize.org" in str(url or "").strip().lower()
+    try:
+        return (urlparse(str(url or "").strip()).hostname or "") == OFFICIAL_ARC_HOST
+    except ValueError:
+        return False
 
 
 def _normalize_legend(value) -> dict[int, str]:
@@ -60,7 +70,13 @@ def _normalize_legend(value) -> dict[int, str]:
 
 
 class LocalArcEnvironmentWrapper:
-    """Direct local ARC-compatible HTTP wrapper that preserves extension fields."""
+    """Direct local ARC-compatible HTTP wrapper that preserves extension fields.
+
+    No API key is sent: the local service has none and ARC_API_KEY belongs to the official ARC only.
+    A service that answers with X-Action-Seq gets a `seq` on every guid command; such commands (and
+    restores) are retried after a timeout or a 502/503/504, because the service answers a repeated
+    seq from its stored response instead of acting twice. Older services get no seq and no retries.
+    """
 
     def __init__(
         self,
@@ -72,20 +88,37 @@ class LocalArcEnvironmentWrapper:
     ) -> None:
         self.game_id = game_id
         self.base_url = base_url.rstrip("/")
-        self.headers = {"X-API-Key": api_key, "Accept": "application/json"}
+        self.headers = {"Accept": "application/json"}
         self._session = http_session or requests.Session()
         self.start_level = start_level
-        self.scorecard_id = self._open_scorecard()
+        self._seq: int | None = None  # commands applied on the guid, as reported by the service
+        self.scorecard_id: str | None = self._open_scorecard()
         self.guid: str | None = None
 
-    def _request(self, method: str, path: str, payload: dict | None = None):
-        response = self._session.request(
-            method,
-            f"{self.base_url}{path}",
-            json=payload,
-            headers=self.headers,
-            timeout=45,
-        )
+    def _request(self, method: str, path: str, payload: dict | None = None, *, retry: bool = False):
+        attempts = RETRY_ATTEMPTS if retry else 1
+        for attempt in range(attempts):
+            last_attempt = attempt == attempts - 1
+            try:
+                response = self._session.request(
+                    method,
+                    f"{self.base_url}{path}",
+                    json=payload,
+                    headers=self.headers,
+                    timeout=45,
+                )
+            except (requests.Timeout, requests.ConnectionError):
+                if last_attempt:
+                    raise
+                time.sleep(attempt + 1)
+                continue
+            if response.status_code in RETRY_STATUSES and not last_attempt:
+                time.sleep(attempt + 1)
+                continue
+            break
+        seq = (getattr(response, "headers", None) or {}).get("X-Action-Seq")
+        if seq is not None and response.status_code < 400:
+            self._seq = int(seq)
         if response.status_code == 400:  # e.g. a start level beyond the game's last level
             try:
                 detail = response.json().get("detail")
@@ -99,14 +132,22 @@ class LocalArcEnvironmentWrapper:
         payload = self._request("POST", "/api/scorecard/open", {})
         return str(payload["card_id"])
 
+    def _sequenced(self, path: str, payload: dict):
+        if self._seq is None:
+            return self._request("POST", path, payload)
+        return self._request("POST", path, {**payload, "seq": self._seq}, retry=True)
+
     def reset(self):
         payload = {"card_id": self.scorecard_id, "game_id": self.game_id}
         first = not self.guid
         if self.guid:
             payload["guid"] = self.guid
-        elif self.start_level > 1:  # later resets stay on the start level
-            payload["level"] = self.start_level
-        frame = self._request("POST", "/api/cmd/RESET", payload)
+            frame = self._sequenced("/api/cmd/RESET", payload)
+        else:
+            if self.start_level > 1:  # later resets stay on the start level
+                payload["level"] = self.start_level
+            self._seq = None
+            frame = self._request("POST", "/api/cmd/RESET", payload)
         if first and self.start_level > 1 and frame.get("levels_completed") != self.start_level - 1:
             # A game service started before start levels existed ignores the field and opens level 1.
             raise RuntimeError(
@@ -123,7 +164,7 @@ class LocalArcEnvironmentWrapper:
         payload = {"game_id": self.game_id, "guid": self.guid}
         if data:
             payload.update(data)
-        frame = self._request("POST", f"/api/cmd/{action.name}", payload)
+        frame = self._sequenced(f"/api/cmd/{action.name}", payload)
         return _to_namespace(frame)
 
     def save_state(self) -> str:
@@ -147,8 +188,19 @@ class LocalArcEnvironmentWrapper:
                 "guid": self.guid,
                 "snapshot_id": snapshot_id,
             },
+            retry=self._seq is not None,  # restoring a snapshot twice gives the same board
         )
         return _to_namespace(frame)
+
+    def close(self) -> None:
+        """Close the scorecard; the service then frees its game sessions. Best effort, idempotent."""
+        card_id, self.scorecard_id, self.guid = self.scorecard_id, None, None
+        if not card_id:
+            return
+        try:
+            self._request("POST", "/api/scorecard/close", {"card_id": card_id})
+        except (requests.RequestException, ValueError):
+            pass
 
 
 class ArcadeEnv(BaseEnv):
@@ -169,7 +221,12 @@ class ArcadeEnv(BaseEnv):
         resets return to it, and ``levels_completed`` counts the earlier levels as completed."""
         self.game_id = game_id
         self.backend_url = backend_url
-        self.api_key = api_key if api_key is not None else os.getenv("ARC_API_KEY", "")
+        # ARC_API_KEY is only ever sent to the official ARC service.
+        self.api_key = (
+            api_key
+            if api_key is not None
+            else (os.getenv("ARC_API_KEY", "") if _is_official_arc_url(backend_url) else "")
+        )
         self.render_mode = render_mode
         self.renderer = renderer
         self._render_step = 0
@@ -258,7 +315,7 @@ class ArcadeEnv(BaseEnv):
         action_input = (
             ActionInput(
                 action=self._convert_action(getattr(action_input_data, "id", 0)),
-                data=getattr(action_input_data, "data", {}) or {},
+                data=_to_plain(getattr(action_input_data, "data", None)) or {},
             )
             if action_input_data is not None
             else ActionInput(action=GameAction.RESET)
@@ -317,3 +374,16 @@ class ArcadeEnv(BaseEnv):
         frame_data = method(snapshot_id)
         self._render_frame(frame_data)
         return self._convert_frame(frame_data)
+
+    def close(self) -> None:
+        """Close the scorecard this environment opened, which frees its sessions on the local service.
+        Call it when the run ends; it is safe to call more than once."""
+        if isinstance(self._env, LocalArcEnvironmentWrapper):
+            self._env.close()
+            return
+        if getattr(self, "_closed", False):
+            return
+        self._closed = True
+        close_scorecard = getattr(self.arcade, "close_scorecard", None)
+        if close_scorecard is not None:
+            close_scorecard()

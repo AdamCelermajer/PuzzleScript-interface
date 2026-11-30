@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import sys
 import tempfile
 import time
 from dataclasses import dataclass
@@ -23,6 +24,7 @@ from typing import Any
 
 from harnesses import world_model
 from harnesses.agentic import agent_files, prompt as baseline_prompt
+from harnesses.agentic.turn_based import WallBudgetExhausted
 
 GAME_ACTIONS = {"ACTION1", "ACTION2", "ACTION3", "ACTION4", "ACTION5", "ACTION7", "RESET", "FINISH"}
 FRAME_NAME = "frame.png"
@@ -63,8 +65,11 @@ temporary.write_text(json.dumps({"turn": turn.get("turn"), "action": action, "no
 os.replace(temporary, submission)
 print(f"Submitted {action}. Your turn ends now; the next frame comes in the next turn.")
 '''
-TRANSIENT = ("at capacity", "rate limit", "429", "502", "503", "504", "timed out", "timeout",
-             "connection", "stream disconnected", "overloaded")
+# Provider errors worth retrying when the turn did no work; the agentic driver uses the same list.
+TRANSIENT = ("unavailable", "temporarily", "at capacity", "rate limit", "429", "502", "503", "504",
+             "timed out", "timeout", "connection", "stream disconnected", "overloaded")
+# Seconds the end-of-game report may take (at most the turn timeout), also after the wall budget ran out.
+REPORT_SECONDS = 600
 
 
 def _response_json(text: str) -> Any:
@@ -180,7 +185,7 @@ class CliGameSession:
         self.files = agent_files.FileHistory(self.working_directory, self.artifact_directory)
 
     def __enter__(self) -> "CliGameSession":
-        from agents.registry import create_session
+        from agents.registry import WEB_TOOLS, create_session
 
         if self.config.workspace_enabled:
             (self.working_directory / NOTES_DIR).mkdir(exist_ok=True)
@@ -221,15 +226,21 @@ class CliGameSession:
                                  if self.config.workspace_enabled else
                                  "nothing deleted between turns; no workspace mentioned"),
             "initial_note_files": initial_notes, "base_instructions": instructions,
-            "web_tools": "disabled", "prompt_omits_game_id": True, "prompt_omits_game_title": True,
+            "web_tools": WEB_TOOLS.get(self.config.agent, "unknown"), "prompt_omits_game_id": True, "prompt_omits_game_title": True,
             "prompt_omits_action_meanings": True,
         }, indent=2), encoding="utf-8")
         return self
 
     def __exit__(self, exc_type, exc, traceback) -> None:
+        # Best effort: result.json is already written, and a failure here must not add an error.json beside it.
         if self.session is not None:
-            self.files.capture(self.session.turn_number + 1, f"at the end ({self.session.turn_number} turns)")
-            self.session.close()
+            for label, step in (("recording the files", lambda: self.files.capture(
+                    self.session.turn_number + 1, f"at the end ({self.session.turn_number} turns)")),
+                    ("closing the session", self.session.close)):
+                try:
+                    step()
+                except Exception as error:
+                    print(f"{label} failed: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
         self.session = None
         if self.act_home is not None:
             shutil.rmtree(self.act_home, ignore_errors=True)
@@ -241,14 +252,16 @@ class CliGameSession:
             timeout = remaining if timeout is None else min(timeout, remaining)
         return timeout
 
-    def _turn(self, prompt: str, images: list[Path], kind: str) -> str:
+    def _turn(self, prompt: str, images: list[Path], kind: str, timeout: float | None = None) -> str:
+        """``timeout`` None: the turn timeout, cut at the wall deadline; a turn cut there raises
+        WallBudgetExhausted (the budget ran out, the run did not fail)."""
         if self.session is None:
             raise RuntimeError("Game session has not been started")
         result = None
         for attempt in range(4):
             if self.config.memento:
                 self.session.session_id = ""  # no --session/resume: the agent opens a new session
-            result = self.session.turn(prompt, images=images, timeout=self._timeout())
+            result = self.session.turn(prompt, images=images, timeout=timeout or self._timeout())
             self.operations += sum(1 for event in result.events
                                    if event["type"] in {"command", "file_change", "tool"})
             with (self.artifact_directory / "turns.jsonl").open("a", encoding="utf-8") as stream:
@@ -258,6 +271,9 @@ class CliGameSession:
             self._after_turn()
             if result.text or not result.error or self._submission() is not None:
                 return result.text
+            if (timeout is None and result.timed_out and self.deadline is not None
+                    and time.monotonic() >= self.deadline - 1):
+                raise WallBudgetExhausted(f"the wall-clock budget ran out during a {kind} turn")
             if result.timed_out or attempt == 3 or not any(word in result.error.lower() for word in TRANSIENT):
                 break
             time.sleep(2 ** attempt)
@@ -338,7 +354,8 @@ class CliGameSession:
 
     def final_world_model(self, reason: str = "", levels: int = 0, total: int = 0) -> Path | None:
         """The end-of-game report: the agent rewrites its world-model file; returns it when present."""
+        timeout = REPORT_SECONDS if self.config.turn_timeout is None else min(self.config.turn_timeout, REPORT_SECONDS)
         self._turn(baseline_prompt.REPORT_PROMPT.format(reason=reason, levels=levels, total=total), [],
-                   "final_world_model")
+                   "final_world_model", timeout=timeout)
         path = self.world_model_path or self.working_directory / world_model.NAME
         return path if path.is_file() else None

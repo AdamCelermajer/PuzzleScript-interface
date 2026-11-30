@@ -104,15 +104,15 @@ uv run python -m agents.launch
   [--resume]                                  # avo (restart="resume"): continue the campaign saved in DIR
   [--continue-from PARENT_DIR]                # baseline (restart="continue"): replay parent, new DIR
 uv run python -m agents.launch login antigravity   # interactive one-time login into the volume
-uv run python -m agents.launch check [--harness H] # credential + image readiness, JSON on stdout
+uv run python -m agents.launch check [--agent A] [--deep] # credential + image readiness, JSON on stdout
 ```
 
 `agents.launch` builds and runs exactly one Docker container (image
 `puzzlescript-agents:local`, all four CLIs + Python controller deps, non-root user `agent`).
 Container: controller code read-only at `/controller` (no games, no `.env`), results bind at
 `/results`, `--cap-drop ALL`, `no-new-privileges`, memory/cpu/pids limits, normal network.
-No Codex sandbox, no request proxy, no ACL tricks. Controller code staged: `client`,
-`frameworks`, `harnesses`. New CLI runs default to `output/<framework>/<run>`; older runs stay
+No Codex sandbox, no request proxy, no ACL tricks. Controller code staged: `game`,
+`harnesses`, `agents` (`CONTROLLER_TREES` in `agents/launch.py`). New CLI runs default to `output/<harness>/<run>`; older runs stay
 under `avo/output/...` and `studies/codex_agent/output/...`, which the run catalog still reads.
 
 ## 4. Workbench HTTP API (FastAPI, prefix `/api/workbench`)

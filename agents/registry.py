@@ -189,19 +189,35 @@ def missing_credentials(agent: str, *, env: dict[str, str] | None = None, provid
         missing.append("CLAUDE_CODE_OAUTH_TOKEN in .env (create with `claude setup-token`)")
     if agent in API_AGENTS:
         wanted = [API_PROVIDERS[provider] for provider in providers or AGENTS[agent]["providers"]]
-        keys = [details["env_key"] for details in wanted]
-        # A provider with a default (the vast.ai endpoint) needs nothing in .env.
-        present = [details["env_key"] for details in wanted if values.get(details["env_key"]) or details.get("default")]
-        if (providers and len(present) != len(keys)) or not present:
-            missing.append(" and ".join(f"{key} in .env" for key in keys if key not in present))
+        if providers:
+            # A run's own providers: each needs its variable; one with a default (the vast.ai endpoint) needs
+            # nothing in .env.
+            lacking = [d["env_key"] for d in wanted if not (values.get(d["env_key"]) or d.get("default"))]
+            if lacking:
+                missing.append(" and ".join(f"{key} in .env" for key in lacking))
+        elif not any(values.get(d["env_key"]) for d in wanted):
+            # The agent in general: ready only with something set; a default alone is not a credential (the
+            # vast.ai endpoint default says nothing about a tunnel being up). See ``provider_readiness``.
+            keyed = [f"{d['env_key']} in .env" for d in wanted if not d.get("default")]
+            missing.append(" or ".join(keyed) + ("; vast/... models need no key, only the tunnel"
+                                                  if len(keyed) < len(wanted) else ""))
     if agent == "antigravity" and agy_volume is False:
         missing.append(f"docker volume {AGY_VOLUME} (run `uv run python -m agents.launch login antigravity`)")
     return missing
 
 
+def provider_readiness(agent: str, env: dict[str, str] | None = None) -> dict[str, bool]:
+    """{provider: whether a run of that provider has what it needs from .env} for an API agent (the vast
+    endpoint has a default, so it is always True; its tunnel is not checked)."""
+    values = env if env is not None else env_values()
+    return {provider: not missing_credentials(agent, env=values, providers=[provider])
+            for provider in AGENTS[agent]["providers"]} if agent in API_AGENTS else {}
+
+
 def list_agents(*, models_hook: Callable[[str], list[dict]] | None = None, check_docker: bool = False,
                    env: dict[str, str] | None = None) -> list[dict[str, Any]]:
-    """[{id, label, providers, models:[{id,label}], efforts, ready, missing}] (contract section 4).
+    """[{id, label, providers, models:[{id,label}], efforts, ready, missing}] (contract section 4); API agents
+    also carry ``providers_ready`` ({provider: bool}, see ``provider_readiness``).
 
     ``models_hook(provider)`` supplies catalog models for opencode/bare (e.g. the
     workbench's OpenRouter/NanoGPT catalogs); otherwise a short default list is used.
@@ -220,6 +236,7 @@ def list_agents(*, models_hook: Callable[[str], list[dict]] | None = None, check
                     models += [{"id": item["id"], "label": item.get("label") or item.get("name") or item["id"]}
                                for item in models_hook(provider)]
             entry["models"] = models or [{"id": m, "label": m} for m in API_MODELS]
+            entry["providers_ready"] = provider_readiness(agent, values)
         missing = missing_credentials(agent, env=values, agy_volume=volume)
         if check_docker and image is None:
             missing.append("docker (not reachable)")

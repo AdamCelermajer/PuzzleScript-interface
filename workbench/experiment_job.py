@@ -9,11 +9,14 @@ import time
 from pathlib import Path
 
 from harnesses.registry import current_command, current_names
-from workbench.catalog import ROOT, job_run_name, read_json, stopped_runs
+from workbench.catalog import ROOT, job_run_name, live_containers, read_json, stopped_runs
 from workbench.experiments import write_json
 
 
 REPORT_GRACE_SECONDS = 600
+CONTAINER_PROBE_SECONDS = 5
+# agents.launch names every run container "ps-agent-" + 12 hex digits.
+CONTAINER_NAME = re.compile(r"ps-agent-[0-9a-f]{12}")
 AGENT_IDS = {"codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare", "lean-loop"}
 LEGACY_BACKENDS = {"codex", "tools", "raw"}
 
@@ -43,13 +46,39 @@ def check_launchable(row: dict, config: dict) -> None:
         raise ValueError("Saved job uses a retired agent backend; create a new Codex experiment")
 
 
-def owned_container(row: dict) -> str:
-    """The Docker container this exact run owns (named in its launcher record), or ''."""
-    launch = read_json(Path(row["output"]) / "launcher.json")
-    container = str(launch.get("container", ""))
-    owned = (row.get("kind") == "avo" and container.startswith("avo-isolated-")) or (
-        row.get("launcher") == "harnesses" and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", container))
-    return container if owned else ""
+def mounted_container(row: dict, mounts: dict[str, str] | None = None) -> str:
+    """The ps-agent-* container Docker reports with this run's output folder mounted at /results, or ''.
+
+    Docker is asked, not the run folder: launcher.json sits in the folder the agent can write."""
+    if not row.get("output"):
+        return ""
+    if mounts is None:
+        mounts = live_containers()[0]
+    name = mounts.get(str(Path(row["output"]).resolve()).casefold(), "")
+    return name if CONTAINER_NAME.fullmatch(name) else ""
+
+
+def owned_container(row: dict, mounts: dict[str, str] | None = None) -> str:
+    """The Docker container this exact run owns, or ''. The batch worker records it in job.json
+    (worker-owned) when Docker first reports it; older manifests fall back to asking Docker."""
+    if row.get("launcher") != "harnesses":
+        return ""
+    recorded = str(row.get("container") or "")
+    return recorded if CONTAINER_NAME.fullmatch(recorded) else mounted_container(row, mounts)
+
+
+def record_containers(active: list, last_probe: float, now: float) -> float:
+    """Name each running child's container in its row once Docker reports it; returns the probe time."""
+    waiting = [row for row, proc, _ in active if row.get("launcher") == "harnesses" and not row.get("container")
+               and proc.poll() is None]
+    if not waiting or now - last_probe < CONTAINER_PROBE_SECONDS:
+        return last_probe
+    mounts = live_containers()[0]
+    for row in waiting:
+        name = mounted_container(row, mounts)
+        if name:
+            row["container"] = name
+    return now
 
 
 def stop_child(process, row):
@@ -103,6 +132,7 @@ def run_job(directory: Path):
     job["status"] = "running"
     job["worker_pid"] = os.getpid()
     manifest_blocked = False
+    last_probe = 0.0
     try:
         while True:
             if (directory / "pause.request").exists():
@@ -113,14 +143,23 @@ def run_job(directory: Path):
                 break
             # Runs the user stopped one by one (POST /experiments/stop-run); the rest of the batch goes on.
             stopped = stopped_runs(directory)
+            last_probe = record_containers(active, last_probe, time.time())
             for entry in active[:]:
                 row, proc, log = entry
-                if proc.poll() is None and job_run_name(row) in stopped:
-                    stop_child(proc, row)
-                if proc.poll() is None and overdue(row, time.time()):
-                    # agents.launch enforces each run's wall budget; this only backstops a hung child.
-                    stop_child(proc, row)
-                    row["error"] = "Exceeded its wall budget plus grace; stopped by the batch worker"
+                try:
+                    if proc.poll() is None and job_run_name(row) in stopped:
+                        stop_child(proc, row)
+                    if proc.poll() is None and overdue(row, time.time()):
+                        # agents.launch enforces each run's wall budget; this only backstops a hung child.
+                        stop_child(proc, row)
+                        row["error"] = "Exceeded its wall budget plus grace; stopped by the batch worker"
+                except Exception as exc:
+                    # One child that will not stop must not tear down the rest of the batch.
+                    row.update(status="unconfirmed", error=f"Could not confirm child shutdown: {exc}")
+                    job["error"] = row["error"]
+                    log.close()
+                    active.remove(entry)
+                    continue
                 code = proc.poll()
                 if code is not None:
                     row.update(status="completed" if code == 0 else "cancelled" if job_run_name(row) in stopped else "failed",

@@ -253,23 +253,29 @@ class ExperimentTests(unittest.TestCase):
         app.include_router(create_router(self.root))
         return TestClient(app)
 
-    def test_api_preview_never_starts_a_process_and_rejects_bad_budget(self):
+    def test_retired_legacy_launcher_is_gone_and_never_starts_a_process(self):
         with self.client() as client, patch("workbench.experiments.subprocess.Popen") as popen:
             response = client.post("/api/workbench/experiments/preview", json={"kind":"avo", "game_ids":["a","b"], "parallel":2})
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json()["count"], 2)
+            self.assertEqual(response.status_code, 410)
+            self.assertEqual(client.post("/api/workbench/experiments", json={"kind":"codex", "game_ids":["a"]}).status_code, 410)
             popen.assert_not_called()
-            self.assertEqual(client.post("/api/workbench/experiments", json={"kind":"avo", "game_ids":["a"], "parallel":0}).status_code, 422)
 
     def test_stop_only_targets_owned_job_and_artifacts_are_allowlisted(self):
-        self.put("output/workbench/owned/job.json", {"runs":[]})
+        self.put("output/workbench/owned/job.json", {"status": "running", "heartbeat": time.time(), "runs":[]})
+        self.put("output/workbench/done/job.json", {"status": "completed", "heartbeat": time.time(), "runs":[]})
         self.put("output/other/job.json", {"runs":[]})
         self.put("output/codex/run_config.json", {"condition":"baseline"})
         self.put("output/codex/auth.json", {"secret":"never returned"})
         with self.client() as client:
             self.assertEqual(client.post("/api/workbench/experiments/stop", params={"job":"output/other"}).status_code, 400)
-            self.assertEqual(client.post("/api/workbench/experiments/stop", params={"job":"output/workbench/owned"}).status_code, 202)
+            response = client.post("/api/workbench/experiments/stop", params={"job":"output/workbench/owned"})
+            self.assertEqual(response.status_code, 202)
+            self.assertEqual(response.json(), {"stop_requested": True, "worker_alive": True})
             self.assertTrue((self.root / "output/workbench/owned/stop.request").exists())
+            finished = client.post("/api/workbench/experiments/stop", params={"job":"output/workbench/done"})
+            self.assertEqual(finished.status_code, 409)
+            self.assertIn("completed", finished.json()["detail"])
+            self.assertFalse((self.root / "output/workbench/done/stop.request").exists())
             self.assertEqual(client.get("/api/workbench/record/file", params={"run":"output/codex", "file":"auth.json"}).status_code, 400)
 
     def test_stop_run_removes_only_that_runs_container_and_records_it(self):
@@ -279,8 +285,12 @@ class ExperimentTests(unittest.TestCase):
                 for i, status in ((1, "running"), (2, "running"), (3, "completed"))]
         self.put("output/workbench/owned/job.json", {"status": "running", "heartbeat": time.time(),
                                                      "config": {"kind": "matrix"}, "runs": rows})
+        rows[1]["container"] = "ps-agent-222222222222"  # recorded by the batch worker from Docker
         for i in (1, 2, 3):
+            # Agent-writable: never trusted, whatever name it holds.
             self.put(f"output/workbench/owned/run-000{i}/launcher.json", {"container": f"ps-agent-{i}{i}{i}"})
+        self.put("output/workbench/owned/job.json", {"status": "running", "heartbeat": time.time(),
+                                                     "config": {"kind": "matrix"}, "runs": rows})
         self.put("output/other/job.json", {"runs": rows})
         with self.client() as client, patch("workbench.experiments.subprocess.run") as run:
             stop = lambda job, name: client.post("/api/workbench/experiments/stop-run", params={"job": job, "run": name})
@@ -292,7 +302,7 @@ class ExperimentTests(unittest.TestCase):
             response = stop("output/workbench/owned", "run-0002")
             self.assertEqual(response.status_code, 202)
             self.assertTrue(response.json()["container_removed"])
-            run.assert_called_once_with(["docker", "rm", "-f", "ps-agent-222"], capture_output=True, timeout=20)
+            run.assert_called_once_with(["docker", "rm", "-f", "ps-agent-222222222222"], capture_output=True, timeout=20)
             self.assertEqual(stop("output/workbench/owned", "run-0002").status_code, 202)  # a repeat is recorded once
         saved = json.loads((directory / "stopped_runs.json").read_text())["runs"]
         self.assertEqual([entry["run"] for entry in saved], ["run-0002"])

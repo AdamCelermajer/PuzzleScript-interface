@@ -6,7 +6,6 @@ import shutil
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from threading import Event
 import time
 from typing import Callable, Protocol
 
@@ -15,6 +14,10 @@ from game.grid import last_grid
 from harnesses import levels
 from harnesses.agentic import prompt as baseline_prompt
 from harnesses.world_model import Snapshots
+
+
+class WallBudgetExhausted(Exception):
+    """A session turn was cut at the run's wall-clock deadline: the budget ran out, the run did not fail."""
 
 
 class CodexEnv(Protocol):
@@ -54,16 +57,12 @@ class TurnBasedRunner:
     max_steps: int = 50
     max_decisions: int | None = None
     event_sink: Callable[[str], None] | None = None
-    decision_sink: Callable[[dict], None] | None = None
-    transition_sink: Callable[[dict], None] | None = None
-    stop_event: Event | None = None
     actions: list[GameAction] = field(default_factory=list)
     workspace_enabled: bool = False
     continuation_from: str | Path | None = None
     max_wall_seconds: float = 0  # 0 = unlimited
     stop_after_levels: int = 0  # end once this many levels are done, before the next one is shown
     start_level: int = 1  # the level env opens at; stop_after_levels counts from it
-    memento: bool = False  # every turn is a fresh session, so the first message must not promise "this same session"
     hide_budget: bool = False  # the player is not told max_steps; the limit still applies
     restored_call: int | None = None  # the recorded request this run carries on; its moves count in the budget
     carry_moves: bool = False  # the parent's moves count in the budget and stay on record, in a new conversation
@@ -78,19 +77,18 @@ class TurnBasedRunner:
         self.workspace_operation_count = 0
         if self.max_decisions is None:
             self.max_decisions = max(self.max_steps + 5, self.max_steps * 2)
-        if self.stop_event is None:
-            self.stop_event = Event()
 
     def run(self) -> TurnBasedResult:
         self._emit(f"Codex agent output: {self.output_dir}")
         frame = self.env.reset()
         prior_history = []
         if self.continuation_from:
-            from harnesses.agentic.continuation import carry_over, load_moves, load_parent, restore_game
+            from harnesses.agentic.continuation import (carry_over, load_moves, load_parent, recorded_parent,
+                                                        restore_game)
             prior_history = load_moves(self.continuation_from) if self.carry_moves else load_parent(self.continuation_from)[1]
             frame = restore_game(self.env, frame, prior_history)
             (self.output_dir / "restoration.json").write_text(json.dumps({
-                "parent": str(Path(self.continuation_from).resolve()),
+                "parent": recorded_parent(self.output_dir, self.continuation_from),
                 "restoration_replay_actions": len(prior_history),
                 "all_transitions_verified": True, "same_codex_conversation": False,
                 "additional_action_budget": self.max_steps - (len(prior_history) if self.restored_call is not None or self.carry_moves else 0),
@@ -114,12 +112,12 @@ class TurnBasedRunner:
             self.actions = [GameAction[item["action"]] for item in prior_history]
             decisions = prior_history[-1]["decision"]
             last = baseline_prompt.last_action(prior_history[-1]["action"], prior_history[-1]["before"]["levels_completed"], frame)
-            self.transitions_path.write_text("".join(json.dumps(item) + "\n" for item in prior_history), encoding="utf-8")
+            carry_over(self.continuation_from, self.output_dir, prior_history)  # the moves and their pictures
             prior_history = []
-        stopped = False
         wall_deadline = time.monotonic() + self.max_wall_seconds if self.max_wall_seconds else None
         wall_exhausted = False
         target_reached = False
+        withheld = None  # the move that reached the level target: in transitions.jsonl only after the report
         source = getattr(self.session, "world_model_path", None)  # the file the player keeps, if any
         snapshots = Snapshots(source, self.output_dir) if source is not None else None
         # Each snapshot point (every 100 actions, each level) copies the world model after the next turn.
@@ -130,9 +128,6 @@ class TurnBasedRunner:
             and len(self.actions) < self.max_steps
             and decisions < int(self.max_decisions or 0)
         ):
-            if self.stop_event.is_set():
-                stopped = True
-                break
             if wall_deadline is not None and time.monotonic() >= wall_deadline:
                 wall_exhausted = True
                 break
@@ -164,6 +159,10 @@ class TurnBasedRunner:
                 self._append_transcript(decision=decisions, frame=frame, prompt=prompt,
                     response={"error": str(exc)}, result={"accepted": False, "reason": feedback})
                 continue
+            except WallBudgetExhausted as exc:  # the turn was cut at the deadline: no action, the budget is spent
+                wall_exhausted = True
+                self._emit(f"Wall-clock budget reached during a turn: {exc}")
+                break
             finally:
                 if pending is not None and snapshots is not None:
                     snapshots.after_action(*pending)
@@ -173,23 +172,11 @@ class TurnBasedRunner:
             operation = str(response.get("operation", "ACT")).upper()
             action_name = response.get("action", "NONE")
             note = response.get("note", "")
-            if self.decision_sink is not None:
-                self.decision_sink(
-                    {
-                        "operation": operation,
-                        "action": action_name,
-                        "note": note,
-                        "decision": decisions,
-                    }
-                )
             self._emit(
                 f"Decision {decisions}: {operation}"
                 + (f" {action_name}" if operation == "ACT" else "")
                 + (f" | {note}" if note else "")
             )
-            if self.stop_event.is_set():
-                stopped = True
-                break
             last = ""
 
             if operation == "FINISH" or action_name == "FINISH":
@@ -274,22 +261,25 @@ class TurnBasedRunner:
                     "win_levels": next_frame.win_levels,
                 },
             )
-            self._append_jsonl(self.transitions_path, transition)
-            if self.transition_sink is not None:
-                self.transition_sink(transition)
+            target = levels.stop_target(self.start_level, self.stop_after_levels)
+            if not solved and target and next_frame.levels_completed >= target:
+                # The after-grid is the next level: kept apart (on disk at once) until the report is over.
+                from harnesses.agentic.continuation import withhold
+                withheld = transition
+                try:
+                    withhold(self.output_dir, transition)
+                except Exception as exc:  # kept in memory: recorded after the report all the same
+                    self._emit(f"Withholding the move on disk failed: {type(exc).__name__}: {exc}")
+            else:
+                self._append_jsonl(self.transitions_path, transition)
             if snapshots is not None:
                 pending = (len(self.actions), frame.levels_completed, next_frame.levels_completed)
             frame = next_frame
-            target = levels.stop_target(self.start_level, self.stop_after_levels)
-            if not solved and target and frame.levels_completed >= target:
+            if withheld is not None:
                 target_reached = True  # the agent never gets a turn on the next level
                 break
 
-        if stopped:
-            status = "cancelled"
-            reason = "stop_requested"
-            self._emit("Codex run stopped by request.")
-        elif solved:
+        if solved:
             status = "completed"
             reason = "task_goal_reached"
             self._emit("World completed successfully!")
@@ -313,11 +303,19 @@ class TurnBasedRunner:
         note_tool_count = getattr(self.session, "note_tool_count", None)
         if callable(note_tool_count):
             self.workspace_operation_count = int(note_tool_count())
-        world_model_path = self._save_world_model(reason, frame)
-        if snapshots is not None:
-            if pending is not None:  # play ended before the next turn: the final report is that update
-                snapshots.after_action(*pending)
-            snapshots.final()
+        try:
+            world_model_path = self._save_world_model(reason, frame)
+            if snapshots is not None:
+                if pending is not None:  # play ended before the next turn: the final report is that update
+                    snapshots.after_action(*pending)
+                snapshots.final()
+        finally:  # the scoring move goes on record even if the report or a snapshot failed
+            if withheld is not None:
+                from harnesses.agentic.continuation import release_withheld
+                try:  # never masks the report's own exception
+                    release_withheld(self.output_dir, held=(withheld, None))
+                except Exception as exc:
+                    self._emit(f"Recording the withheld move failed: {type(exc).__name__}: {exc}")
         result = TurnBasedResult(
             status=status,
             reason=reason,

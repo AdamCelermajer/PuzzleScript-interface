@@ -3,9 +3,13 @@
 Both drivers share the system prompt, the observation text, the first message and the final
 report; only one line differs: how a move is sent (``act`` once per turn for the controller,
 ``do`` as often as it likes for the agent). The scripts behind them live outside the agent's folder, so
-only the model plays, one tool call per action: its own scripts can analyse and plan, not play. An
-agent that takes tools (``native_tools``) gets them as real tools; any other agent is given the
-script's path and runs it through its shell.
+the agent's own scripts are not handed the game. That the model alone plays, one tool call per action,
+is asked of it, not enforced: the agent runs in the same container, as the same user and on the same
+network as the game server and the game service, so its shell could write requests to the game's
+folder or open its own scorecard on the service and play any level. The system prompt says to learn
+the game only by playing it (see harnesses/agentic/README.md, Isolation). An agent that takes tools
+(``native_tools``) gets them as real tools; any other agent is given the script's path and runs it
+through its shell.
 """
 from __future__ import annotations
 

@@ -149,20 +149,43 @@ def test_render_full_surface(tmp_path):
         assert (result / name).is_file()
 
 
-def view(root, label, levels, actions, *, ok=True):
+def view(root, label, levels, actions, *, ok=True, reached=None):
+    """A finished rollout; ``reached`` = the game action of each level's completion (transitions.jsonl)."""
     rd = root / label
     rd.mkdir()
     (rd / "result.json").write_text(json.dumps({"status": "completed", "levels_completed": levels,
                                                "action_count": actions}))
+    if reached is not None:
+        rows = [{"action_index": index, "before": {"levels_completed": level - 1}, "after": {"levels_completed": level}}
+                for level, index in enumerate(reached, start=1)]
+        (rd / "transitions.jsonl").write_text("".join(json.dumps(row) + "\n" for row in rows) + "{cut by a stop\n")
     return RunView(label, label, rd, ok=ok, delivered=ok)
 
 
+# Levels first; on a tie the actions to reach the last level (the action count without transitions), then the
+# label order of keep(): the starting harness wins a solving tie, the composer's an unsolved one.
 @pytest.mark.parametrize("levels,actions,expected", [(2, 4, "inv1"), (1, 4, "inv1"), (1, 5, "base1"), (0, 1, "base1")])
 def test_adoption_tiebreaks_and_nonfinal_candidates(tmp_path, levels, actions, expected):
     base = view(tmp_path, "base1", 1, 5)
     inv = view(tmp_path, "inv1", levels, actions)
     failed = view(tmp_path, "agg1", 99, 1, ok=False)
     assert adopt({r.label: r for r in (inv, base, failed)}).label == expected
+
+
+def test_adoption_never_rewards_quitting_early_and_ranks_ties_by_actions_to_the_last_level(tmp_path):
+    # Nothing solved: the run that quit after 2 actions does not win; the composer's harness does.
+    (tmp_path / "u").mkdir()
+    unsolved = [view(tmp_path / "u", label, 0, actions) for label, actions in (("base1", 30), ("inv1", 2),
+                                                                               ("agg1", 30))]
+    assert adopt({r.label: r for r in unsolved}).label == "agg1"
+    # Same level: base1 reached it at action 3 and then played on; inv1 reached it at action 10 and stopped.
+    (tmp_path / "t").mkdir()
+    tie = [view(tmp_path / "t", "base1", 1, 50, reached=[3]), view(tmp_path / "t", "inv1", 1, 12, reached=[10])]
+    assert adopt({r.label: r for r in tie}).label == "base1"
+    # Sequential recursion names its composers c1..ck.
+    (tmp_path / "s").mkdir()
+    sequential = [view(tmp_path / "s", label, 0, 9) for label in ("base1", "inv1", "dom1", "c1")]
+    assert adopt({r.label: r for r in sequential}).label == "c1"
 
 
 def test_adoption_requires_a_finished_rollout(tmp_path):
@@ -255,6 +278,7 @@ def test_installed_proposer_uses_private_config_and_preserves_credentials(tmp_pa
     def turn(session, instruction, images=(), timeout=None):
         config = json.loads(Path(session.env["OPENCODE_CONFIG"]).read_text())
         assert config["agent"]["build"]["steps"] == 120
+        assert config["agent"]["title"] == {"disable": True}  # the session's own agent settings stay
         assert session.env["OPENROUTER_API_KEY"] == "test-key"
         assert session.model == spec()["optimizer_model"] and session.effort == "high"
         assert all(str(tmp_path / "private") in session.env[name]
@@ -269,6 +293,17 @@ def test_installed_proposer_uses_private_config_and_preserves_credentials(tmp_pa
     cwd.mkdir()
     assert proposer._opencode(cwd, "Do this.", "System", 10) == ("<notes>Done.</notes>", 0.1, "")
 
+    # A Qwen coach keeps its sampling settings next to the step limit.
+    qwen = PuzzleScriptAdapter({**spec(), "optimizer_model": "openrouter/qwen/qwen3.8-27b"}, tmp_path / "qwen")
+    seen = []
+    monkeypatch.setattr(OpenCodeSession, "turn", lambda session, instruction, images=(), timeout=None: seen.append(
+        json.loads(Path(session.env["OPENCODE_CONFIG"]).read_text())["agent"]) or TurnResult("", "x", {}))
+    (tmp_path / "session-qwen").mkdir()
+    InstalledProposer(qwen.spec.channels["proposer"], audit_dir=tmp_path / "audit")._opencode(
+        tmp_path / "session-qwen", "Do this.", "System", 10)
+    assert seen[0]["build"]["steps"] == 120 and seen[0]["build"]["temperature"] == 1.0
+    assert seen[0]["title"] == {"disable": True} and "temperature" in seen[0]["general"]
+
 
 def test_trajectory_is_compact_and_keeps_every_game_call(tmp_path):
     from harnesses.harness2.adapter import compact_events, level_times
@@ -278,13 +313,14 @@ def test_trajectory_is_compact_and_keeps_every_game_call(tmp_path):
                                                 "action_count": 2, "reason": "step_budget_exhausted"}))
     (rd / "transitions.jsonl").write_text("\n".join(json.dumps(r) for r in (
         {"action_index": 1, "before": {"levels_completed": 0}, "after": {"levels_completed": 0}},
-        {"action_index": 2, "before": {"levels_completed": 0}, "after": {"levels_completed": 1}})) + "\n")
+        {"action_index": 2, "before": {"levels_completed": 0}, "after": {"levels_completed": 1}})) + "\n"
+        + '{"action_index": 3, "bef\n')  # a line cut by a stop is skipped
     events = [{"type": "reasoning", "text": "x" * 5000},
               {"type": "command", "text": "python game.py do ACTION1",
                "output": "ACTION1: changed (0,1) 2->5\nstate=PLAYING levels=0/4\ngrid:\n" + "1 2 3\n" * 50},
               {"type": "tool", "tool": "read", "text": '{"filePath": "frame.png"}', "output": "Image read successfully"},
               {"type": "usage", "usage": {}}]
-    (rd / "agent_events.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n")
+    (rd / "agent_events.jsonl").write_text("\n".join(json.dumps(e) for e in events) + "\n" + '{"type": "mess\n')
     adapter = PuzzleScriptAdapter(spec(), tmp_path, player=FakePlayer())
     text = adapter.trajectory(rd, obs_trunc=50_000)
     assert "Levels completed at game action: level 1 at 2." in text and level_times(rd) == [(1, 2)]
@@ -375,6 +411,7 @@ def test_unsolved_level_stops_at_the_round_cap_and_a_broken_level_does_not_stop_
     assert not levels[1]["solved"] and levels[1]["rounds"] == 3 and levels[1]["status"] == "completed"
     assert levels[2]["status"] == "error" and "base rollout" in levels[2]["error"]
     assert levels[3]["solved"] and levels[3]["budget"] == 100 and result["levels_completed"] == 1
+    assert result["status"] == "completed" and result["partial"] and result["errored_levels"] == [2]
     # The last budget repeats at the cap; unsolved rounds keep the composer's harness.
     assert [json.loads((tmp_path / f"levels/L1/rounds/R{n}/round.json").read_text())["kept"] for n in (1, 2, 3)] \
         == ["agg1"] * 3
@@ -427,3 +464,110 @@ def test_run_page_reads_levels_rounds_and_reused_rollouts(tmp_path):
     assert all(r["result"]["status"] == "completed" for r in rounds[1]["rollouts"])
     progress = catalog.harness2_rollouts(root, {"levels": 3})
     assert progress["total"] is None and progress["current"] is None and progress["done"] == 6  # the rest were reused
+
+
+def test_a_run_whose_every_level_errored_failed_and_exits_non_zero(tmp_path, monkeypatch):
+    import harnesses.harness2.run as module
+    _, _, _, result = level_run(tmp_path, FakeLevelPlayer({1: 6, 2: 6, 3: 6}, broken={1, 2, 3}))
+    assert result["status"] == "failed" and result["errored_levels"] == [1, 2, 3] and not result["partial"]
+    monkeypatch.setattr(module, "run_levels", lambda config, root, resume=False: result)
+    with pytest.raises(SystemExit) as stopped:
+        main(HARNESS2.entry(spec(levels=3), False, tmp_path, Path("/parent"))[1:])
+    assert stopped.value.code not in (0, None)
+
+
+def test_a_round_whose_new_budget_completed_nothing_keeps_the_previous_harness(tmp_path):
+    class NothingAt50(FakeLevelPlayer):
+        def __call__(self, argv, run_dir, timeout):
+            if int(argv[argv.index("--max-steps") + 1]) == 50:
+                self.calls.append(("crashed", run_dir.name))
+                raise RuntimeError("player crashed")
+            super().__call__(argv, run_dir, timeout)
+
+    player = NothingAt50({1: 80, 2: 6, 3: 6})
+    _, _, _, result = level_run(tmp_path, player)
+    level = result["levels"][0]
+    assert level["status"] == "completed" and level["solved"] and level["rounds"] == 3
+    r2 = json.loads((tmp_path / "levels/L1/rounds/R2/round.json").read_text())
+    assert r2["kept"] == "base1" and r2["budget"] == 50 and r2["kept_budget"] == 30 and not r2["solved"]
+    r1 = json.loads((tmp_path / "levels/L1/rounds/R1/round.json").read_text())
+    assert r2["kept_run"] == r1["kept_run"] == r2["evidence"]  # R1's kept rollout, played at 30
+    r3 = json.loads((tmp_path / "levels/L1/rounds/R3/round.json").read_text())
+    assert r3["budget"] == 100 and r3["solved"] and r3["kept"] != "base1"  # 30 != 100: base1 is not re-kept
+
+
+def test_a_resumed_run_replays_a_rollout_whose_harness_changed(tmp_path):
+    player = FakePlayer()
+    adapter = PuzzleScriptAdapter(spec(), tmp_path, player=player)
+    first = tmp_path / "first"
+    tree.write_tree(adapter.substrate.surface(), {"systemprompt.md": "Plan first.\n"}, first)
+    rd = adapter.execute(adapter.tasks()[0], first, "inv1")
+    assert json.loads((rd / "harness.json").read_text())["budget"] == 0
+    assert adapter.execute(adapter.tasks()[0], first, "inv1") == rd and len(player.calls) == 1
+    # The coach session was redone and wrote another harness under the same label: play it.
+    second = tmp_path / "second"
+    tree.write_tree(adapter.substrate.surface(), {"systemprompt.md": "Map the board first.\n"}, second)
+    adapter.execute(adapter.tasks()[0], second, "inv1")
+    assert len(player.calls) == 2
+    # A rollout recorded before harness.json was written in every mode is still reused.
+    (rd / "harness.json").unlink()
+    adapter.execute(adapter.tasks()[0], first, "inv1")
+    assert len(player.calls) == 2
+
+
+def test_resume_may_change_the_session_wall_limit(tmp_path):
+    (tmp_path / "harness2_config.json").write_text(json.dumps(spec()))
+    HARNESS2.check_restart({**spec(), "max_wall_seconds": 7200}, tmp_path)
+    with pytest.raises(ValueError, match="optimizer_model"):
+        HARNESS2.check_restart({**spec(), "optimizer_model": "openrouter/other"}, tmp_path)
+
+
+def test_render_skips_links(tmp_path):
+    import os
+    source = tmp_path / "tree"
+    (source / "scripts").mkdir(parents=True)
+    (source / "systemprompt.md").write_text("Rules")
+    outside = tmp_path / "outside.py"
+    outside.write_text("SECRET = 1")
+    try:
+        os.symlink(outside, source / "scripts" / "linked.py")
+    except OSError:
+        pytest.skip("this system does not allow symlinks")
+    (source / "scripts" / "plain.py").write_text("print(1)")
+    result = render_workspace(source, tmp_path / "seed")
+    assert (result / "scripts" / "plain.py").is_file() and not (result / "scripts" / "linked.py").exists()
+
+
+def test_a_player_that_exits_non_zero_is_judged_by_its_result(tmp_path):
+    import sys
+    from harnesses.harness2.adapter import run_player
+    write = "import json, sys; json.dump({'status': 'completed', 'levels_completed': 1, 'action_count': 3}, " \
+            "open(sys.argv[1] + '/result.json', 'w')); sys.exit(1)"
+    run_player([sys.executable, "-c", write, str(tmp_path)], tmp_path, 60)
+    assert read_result(tmp_path)["levels_completed"] == 1
+    bare = tmp_path / "bare"
+    bare.mkdir()
+    with pytest.raises(Exception):
+        run_player([sys.executable, "-c", "import sys; sys.exit(1)"], bare, 60)
+
+
+def test_sequential_ties_go_to_the_latest_composer(tmp_path):
+    runs = [view(tmp_path, label, 0, 9) for label in ("base1", "c2", "c10", "inv10")]
+    assert adopt({r.label: r for r in runs}).label == "c10"
+
+
+def test_fingerprints_ignore_the_path_separator_and_an_indexed_folder_replayed_since_is_not_reused(tmp_path):
+    from harnesses.harness2.adapter import Played, harness_fingerprint
+    assert harness_fingerprint({"scripts\\a.py": "x"}) == harness_fingerprint({"scripts/a.py": "x"})
+    player = FakeLevelPlayer({1: 6})
+    adapter = PuzzleScriptAdapter(spec(), tmp_path / "L1" / "rounds" / "R1", player=player, level=1, budget=30,
+                                  played=Played(tmp_path / "L1"))
+    first, second = tmp_path / "first", tmp_path / "second"
+    tree.write_tree(adapter.substrate.surface(), {"systemprompt.md": "A.\n"}, first)
+    tree.write_tree(adapter.substrate.surface(), {"systemprompt.md": "B.\n"}, second)
+    adapter.execute(adapter.tasks()[0], first, "inv1")
+    adapter.execute(adapter.tasks()[0], second, "inv1")  # replayed in the same folder with harness B
+    assert len(player.calls) == 2
+    # The index still maps harness A to that folder, which now holds B: harness A is played again.
+    adapter.execute(adapter.tasks()[0], first, "dom1")
+    assert len(player.calls) == 3

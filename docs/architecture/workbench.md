@@ -1,120 +1,194 @@
-# Workbench ownership and run lifecycle
+# Workbench
 
-`website/` is the operator interface. FastAPI `workbench/` owns catalog discovery
-and launch plans; `workbench.experiment_job` owns each launched batch as a separate
-process. Its `job.json` records the configuration, children, heartbeat, statuses
-and exit codes. API restarts leave those workers running. Stop requests and the
-batch time limit cancel queued children and stop only owned processes/containers.
-Setting `max_hours` to zero disables the scheduled batch cutoff. For AVO this
-passes zero wall limits to the campaign and research player as well; action,
-candidate, and solver self-check budgets still apply. Manual stops remain active.
+The workbench is one React single-page app (`website/app/`) served by Vite and one FastAPI backend
+(`workbench/`, `workbench.app:app`). The SPA talks only to FastAPI, under `/api/workbench/*` and
+`/api/optimal-path/*`, through the Vite proxy. Every run is launched as `python -m agents.launch`
+(one Docker container per run, see `agents/README.md`) by a detached batch worker
+(`workbench.experiment_job`). Code and pages no longer used are in `archive/`.
 
-New batches (`POST /api/workbench/runs`, below) invoke `uv run python -m agents.launch`
-and have no batch cutoff: each run owns `max_wall_seconds` (0 = unlimited), and the
-worker only backstops a child that outlives its wall by the 600 s report grace. Legacy
-`/experiments` batches keep `max_hours`, as described above.
+## Starting it
 
-Legacy AVO children invoke `avo.docker.launch --campaign`; that launcher retains the
-the existing Linux sandbox, temporary OAuth credentials and cleanup. Isolation probes are explicit diagnostics.
-Legacy Codex children invoke `harnesses.agentic.run --no-window`. Game/model/effort/
-condition/repeat combinations are separate child runs, with configurable bounded
-concurrency. The workbench does not introduce shared model memory or change fitness.
+`npm run workbench` (`scripts/start-workbench.ps1`) checks, in a loop every five seconds:
 
-The registry reads known artifact roots without relocating data and prunes copied
-controllers, agent workspaces, candidates and traces during discovery. Docker is
-queried for currently running AVO containers and their results mounts. A recent
-workbench worker heartbeat confirms the status it reports. Old session files
-saying `running` do not prove current liveness; such archives are `unconfirmed`.
-A final artifact confirms a recorded result, independently of process status.
-AVO fitness comes from lineage evaluations, never research progress or game names.
+- the PuzzleScript runtime (3543) and ARC service (8000): Docker backend (`scripts/backend.ps1 up`,
+  started once; an explicit Docker stop is respected), or host processes with `-LocalBackend`;
+- the Workbench API (`python -m workbench.main`, 127.0.0.1:8010, `WORKBENCH_API_PORT`);
+- the website on 127.0.0.1:5173 (`WORKBENCH_WEB_PORT`): a production build served by `vite preview`
+  and rebuilt by `vite build --watch` (reload the page to pick it up); `WORKBENCH_WEB_DEV=1` serves
+  the slower Vite dev server with hot reload instead;
+- that the website reaches the API, and the Tailscale URL when Tailscale reports this machine's DNS name.
 
-The original AVO console uses this catalog and accepts a run ID identifying the
-actual campaign directory. Old single-folder links remain valid. Path resolution
-rejects traversal and linked directories. Fresh evaluation, research and their
-frames/logs remain distinct. The direct-player detail page supports recorded
-action-by-action grid replay and artifact downloads, with polling of the latest
-transition when following a live run.
+Healthy processes already listening are reused (also an API whose command line Windows hides, when
+its health response identifies it); an unknown process on a port is refused, never killed. Closing
+the terminal stops only the processes that launcher started. `scripts/start-website-monitor.ps1`
+keeps the launcher running and restarts it when it exits (`-AllowedHosts` adds host names, below).
+Never restart the shared game services as part of a website refresh.
 
-Current routes:
-- `/`: active and queued runs by default, with all/history filters.
-- `/runs/avo.html`: supported Docker AVO campaign launcher.
-- `/runs/codex.html`: direct-player matrix and continuation launcher.
-- `/runs/results.html`, `/runs/detail.html`: outcomes and direct-player evidence.
-- `/games/`: benchmark library with manual play, per-game experiments, reviewed rules,
-  agent world models, level annotations and goal-recognition answers.
-- `/experiments/avo-lab.html?run=...`: AVO lineage, frames, logs and artifacts.
-- `/experiments/rule-agent.html`: preserved historical rule-learning workflow.
+Adam opens the SPA from this machine and from his other devices over Tailscale (`tailscale serve`
+in front of the 127.0.0.1 server). `website/app/vite.config.ts` listens on 127.0.0.1 unless
+`WORKBENCH_HOST` says otherwise, accepts the host names in `WORKBENCH_ALLOWED_HOSTS` (plus their short
+names, localhost and IP addresses; any host name when unset), and proxies `/api` to the API with
+`changeOrigin` (the API sees `Host: 127.0.0.1:8010`). `start-workbench.ps1` gives Vite and the API the
+same list: the configured names plus the detected Tailscale DNS name. The runtime port is
+`PUZZLESCRIPT_RUNTIME_PORT`, else `PORT`, else 3543.
 
-The six-game and three-game one-off monitoring pages now point to Runs. Their
-original campaign artifacts and recovery scripts remain available. Explicit saved
-AVO recovery/continuation remains a separate workflow; the new AVO form launches
-fresh campaigns only. Imported external jobs are monitor-only, so a workbench
-button cannot stop an experiment owned by another launcher.
+## SPA pages (`website/app/src/main.tsx`)
 
-Static build output still requires local services for live APIs. FastAPI serves run
-catalogs, launch controls, the AVO trace bridge (`/api/workbench/avo/*`), notebook saves
-and paper storage; Vite only proxies (the old `/__avo/*`, `/__notes/save` and
-`/__pseudocode/save` paths are proxy rewrites until the UI calls the new paths).
-The workbench launcher starts/reuses the [Docker backend](docker-backend.md).
-Local workbench/frontend services reuse recognized occupied ports and refuse an
-unknown owner rather than killing it. A frontend-only server is insufficient.
+| Path | Page |
+|---|---|
+| `/` | Results: games × (agent, model) matrix of best levels solved (`GET /results/matrix`) |
+| `/runs`, `/runs/<run id>` | Runs (live catalog, batches, stop/pause/resume/dismiss/archive) and one run's detail: Baseline/planner record, AVO campaign console, Harness² levels and coach sessions |
+| `/launch` | Launch: harness cards with their options × agents × models × efforts × games |
+| `/compare` | Compare finished runs |
+| `/prompt-build` | One recorded session as the conversation the model saw |
+| `/pinned` | Pinned moments of runs |
+| `/benchmarks`, `/benchmarks/<game>` | Game metadata, tags, tiers, solve rates, manual play, reviewed rules |
+| `/board`, `/board/new`, `/board/<slug>`, `/board/present` | Research board cards |
+| `/diary`, `/diary/new`, `/diary/<slug>`, `/diary/<slug>/edit`, `/diary/present` | `docs/diary/` entries |
+| `/tools`, `/tools/notes`, `/tools/papers`, `/tools/optimal-path` | Notes, paper investigation, BFS optimal paths |
 
-Run `npm run workbench` in one persistent terminal, or use the existing
-`PuzzleScript Website` shortcut. The launcher checks the PuzzleScript runtime
-(3543), ARC service (8000), Workbench API (8010), Vite website (5173), the
-frontend API proxy, and the configured Tailscale URL. The website is a production
-build served by `vite preview` and rebuilt by `vite build --watch` on every source
-change (reload the page to pick it up); `WORKBENCH_WEB_DEV=1` serves the Vite dev
-server with hot reload instead, which is much slower on a laptop. It starts only missing
-local services and rechecks them every five seconds. Backend containers are started
-once at launch; an explicit Docker stop is respected until the user starts them again.
-Existing healthy local processes are
-reused, including an API whose command line Windows does not expose when its
-health response identifies it. A failed check is printed in the terminal and
-retried without stopping the other services; closing the terminal stops only
-local processes that launcher started. The shared backend has its own explicit stop.
-Use `scripts/start-workbench.ps1 -LocalBackend` for the original host backend when
-debugging (stop Docker's backend first).
+## API routes (`/api/workbench`)
 
-The benchmark library joins the current 20-game selection, the earlier 30-game
-curation and the 21-game reference catalog by exact game ID. It retains their
-collection memberships and keeps reviewed mechanic notes separate from agent
-inferences. Agent experiments use the shared run catalog and browser visibility
-preferences. Goal studies, historical rule archives and saved BFS results are read
-from their existing locations. Missing records remain explicit.
+| Area | Routes (module) |
+|---|---|
+| Catalog | `GET /catalog`, `GET /comparison?job=`, `POST /runs/archive` (`experiments.py`, `catalog.py`, `comparisons.py`) |
+| Launch | `GET /harnesses`, `GET /agents`, `GET /model-catalog`, `POST /runs/preview`, `POST /runs` (`experiments.py`, `runs.py`, `agent_catalog.py`, `model_catalog.py`) |
+| Batches | `POST /experiments/{stop,stop-run,pause,dismiss,resume,resume-run}`, `GET /experiments/log`, `POST /runs/resume` (`experiments.py`, `runs.py`) |
+| One run | `GET /record`, `/record/{timeline,usage,file,notes_history,notes_history/turn,agent_files,agent_files/version}`, `/harness2/session`, `/submission[/file,/download]` (`record_routes.py`, `submissions.py`) |
+| Model calls | `GET /record/calls[/folders,/one,/file]`, `/prompt-builds[/one]` (`calls_routes.py`, `prompt_build.py`) |
+| AVO console | `GET /avo/{runs,run,frame,logs,artifacts,artifact}` (`avo_console.py`) |
+| Results, benchmarks | `GET /results/matrix`; `GET /benchmarks[/{game}][/{game}/thumbnail.png]`, `PATCH /benchmarks/{game}`, `PUT /benchmarks/{game}/rules`, `POST /benchmarks/{game}/play`, `POST /benchmarks/play/{session}/{action}`, `DELETE /benchmarks/play/{session}` (`results.py`, `benchmarks.py`) |
+| Writing | `GET/POST /notes`, `POST /pseudocode`, `GET/PUT/PATCH /board…`, `GET /diary…`, `PUT /diary/{slug}`, `GET/POST/PATCH/DELETE /pins` (`avo_console.py`, `board.py`, `diary.py`, `pins.py`) |
+| Papers | `/paper-investigation/papers…` (import by URL, PDF upload, annotations, questions), `POST /paper-investigation/ask` (`app.py`, `paper_library.py`, `paper_investigation.py`) |
+| Other | `GET /health`, `GET /games` (the ARC service's game list), `GET /codex/status` (`app.py`) |
 
-`website/game-library-server.mjs` supplies `/__games/catalog`, `/__games/detail`
-and `/__games/play` through Vite. Manual play uses the existing engine in a
-dedicated worker per session, with a 15-second response timeout, 30-minute idle
-expiry and explicit close. It never uses campaign sessions, writes research logs,
-or restarts shared game services. Playable level numbers exclude message screens.
+`POST /experiments` and `POST /experiments/preview` (the pre-revamp launcher: `avo.docker.launch`,
+host-side `harnesses.agentic.run`) answer 410 Gone; `plan_runs`/`ExperimentRequest` remain only to
+read and test old manifests. `/api/optimal-path/*` is the BFS solver tool (`experiement/bfs_solver/web_api.py`).
 
-Play is always expanded. Reviewed rules and source-derived level notes support
-double-click editing, Save (Ctrl/Cmd+Enter) and Cancel (Escape). `POST /__games/notes`
-updates `output/game-selection-20/selection.json` for reviewed rules, or the
-original `level-annotations.mjs` for mechanics and Midas level-focus notes. Mechanic
-edits regenerate `level-annotation-detail.json` and apply across the listed levels.
-Writes are serialized, check the original value for conflicts and replace files
-atomically. Agent-produced experiment reports remain read-only.
+## Launch flow
 
+1. The Launch page reads `GET /harnesses` and `GET /agents` and previews the matrix with
+   `POST /runs/preview` (starts nothing).
+2. `POST /runs` writes `output/workbench/<stamp>[-label]-<id>/job.json` (config, one row per run
+   with its `agents.launch` command and `output` = `run-NNNN`) and detaches
+   `python -m workbench.experiment_job <job dir>`.
+3. The worker runs at most `parallel` children at once, writes `job.json` every second with a
+   `heartbeat`, and records each child's status and exit code. When Docker first reports a child's
+   container (`ps-agent-<12 hex>`, mounted at `/results` on the run folder) the worker records its
+   name in the row (`container`). API restarts leave workers and their children running.
+4. Each run owns its wall budget (`max_wall_seconds`, 0 = unlimited) inside `agents.launch`; the
+   worker only backstops a child that outlives it by the 600 s report grace. Older batches with
+   `max_hours` keep their shared batch cutoff.
+
+## Catalog
+
+`workbench/catalog.py` discovers runs under `output/`, `avo/output/` and
+`studies/codex_agent/output/` without moving them (copied controllers, workspaces, candidate
+traces, frames and links are pruned). A run's identity comes from `run_spec.json` first (v3; v1/v2
+and legacy configs are read through `harnesses.registry.current_names`). Status sources are kept
+apart: a fresh worker heartbeat (< 20 s) confirms what the worker recorded; Docker (`docker ps` +
+`/results` mounts of `ps-agent-*` and legacy `avo-isolated-*` containers) confirms a run is running;
+a final artifact (`result.json`, `evolution_summary.json`) confirms its result. Old files saying
+`running` prove nothing: such runs are `unconfirmed`.
+
+`GET /catalog` is stale-while-revalidate: callers get the last snapshot at once while one
+background rebuild (filesystem walk + Docker probe) refreshes it after 2 s; a launch, stop or
+resume clears it. Results, benchmarks, the diary run index and comparisons reuse that scan through
+`catalog.recent_snapshot` (a copy up to 15–60 s old is served at once and rebuilt in the background
+without Docker; a copy older than two minutes, e.g. after a night, is rebuilt first).
+NaN or infinite numbers recorded by a run become `null` instead of breaking the listing.
+
+Archiving (`POST /runs/archive`) only records run ids in `output/workbench/archived.json`; the
+id must name an existing run (a deleted one may still be un-archived).
+
+## Stopping, pausing and resuming
+
+- `POST /experiments/stop?job=` on an active batch writes `stop.request`; the worker removes its
+  children's containers (which lets each launcher clean up its credentials) and marks them
+  cancelled. If the worker's heartbeat is stale nothing would read the request, so the API removes
+  the batch's own containers itself (checking each `docker rm`), marks the batch and its active runs
+  `cancelled` in `job.json` (resumable as a batch; a container it could not remove leaves its run
+  `unconfirmed` with the error) and returns `worker_alive: false`, `containers_removed`, `failed`.
+  A finished batch answers 409.
+- `POST /experiments/stop-run?job=&run=run-NNNN` stops one run; the rest of the batch goes on.
+- `POST /experiments/pause` asks the worker to stop its children as `paused` (resumable). With a
+  stale heartbeat the request is still written (a worker whose manifest write is blocked is alive
+  and acts on it) and the answer says `worker_alive: false` with a warning: if nothing pauses, use Stop.
+- Only a container the run owns is ever removed: the name the worker recorded in `job.json`, or the
+  `ps-agent-*` container Docker reports with that run folder mounted. `launcher.json` sits in the
+  agent-writable run folder and is never trusted for this.
+- A child that cannot be stopped in time is marked `unconfirmed` with the error; the batch goes on.
+- `POST /runs/resume {run_id}` follows the harness's `restart`: **avo** (`resume`) copies the saved
+  campaign into a new batch and continues it with `--resume`; **agentic** and **planner**
+  (`continue`) start a new directory with `--continue-from <parent>`. The source gets a
+  `recovery.json` (`resumed_as`), so it is not offered again. Runs still active in their batch or
+  running in Docker (409), already resumed, solved/finalized, needs-assistance, legacy-Enqueue and
+  legacy-agent runs are refused. **harness2** declares `resume` but has no artifact subfolder, so
+  this path refuses it (400). `POST /experiments/resume?job=` resumes a whole paused, cancelled or
+  failed batch; `/experiments/resume-run?run=` is an alias of the single-run path.
+- `POST /experiments/dismiss` hides an inactive resumable batch from Runs (metadata in `job.json`;
+  nothing is deleted).
+
+## Security
+
+The API listens on 127.0.0.1 only. There is no login, so the browser flow over Tailscale keeps
+working; instead `workbench/security.py` checks:
+
+- Every request's `Host` must be a trusted host (the list below), reads included. Through the Vite
+  proxy it is always 127.0.0.1:8010, and local scripts use 127.0.0.1, so this refuses a browser page
+  that reaches port 8010 through DNS rebinding. It does not contain an agent container: a container
+  can reach `host.docker.internal:8010` and send `Host: 127.0.0.1:8010` and no Origin, so its reads
+  and changes pass; only `WORKBENCH_TOKEN` stops its changes.
+
+Every POST/PUT/PATCH/DELETE also passes:
+
+- `Sec-Fetch-Site: cross-site` is refused (403).
+- An `Origin` header must name a trusted host: localhost, 127.0.0.1, ::1, this machine's host name,
+  a Tailscale address (100.64.0.0/10, fd7a:115c:a1e0::/48), or a name in `WORKBENCH_ALLOWED_HOSTS`
+  (comma-separated; a listed name's first label, its MagicDNS short name, counts too; without it the
+  DNS name `tailscale status` reports for this machine is asked, off the event loop, and again a
+  minute later if Tailscale was down). Ports are ignored. Origin, not Host, identifies the page behind
+  the proxy. Requests without `Origin` (curl, scripts) pass.
+  `start-workbench.ps1` passes the detected Tailscale DNS name plus any configured names to the API.
+- A request body must be `application/json` (415 otherwise); the PDF upload takes
+  `application/pdf` or `application/octet-stream` and is capped at 50 MB while reading.
+- Optional: with `WORKBENCH_TOKEN` set, every change also needs the header `X-Workbench-Token`
+  (off by default; the SPA does not send it yet).
+
+Opening the SPA under a host name not covered above makes every change fail with 403 and a message
+naming the origin; add that name to `WORKBENCH_ALLOWED_HOSTS`.
+
+Other safeguards: run paths are resolved inside the artifact roots and never through links; saved
+commands and outputs are not exposed by the catalog; model-request bodies stay on disk (the AVO
+`requests` log stream returns metadata only); paper imports resolve the host and refuse private,
+loopback, link-local and tailnet addresses, at every redirect, and connect only to the address they
+checked (no proxy); the paper copilot
+(`POST /paper-investigation/ask`) runs Codex on the host with a read-only sandbox, every approval
+denied, and web search, browser, apps, plugins and memories switched off (`agents.codex.DISABLED_CONFIG`).
+The benchmark detail route returns reviewed rules and per-level solution lengths, never game source.
+
+On shutdown the API closes the AVO replay Node worker and open manual-play scorecards; the paper
+library folder is created on first use, not on import.
 
 ## Run API (revamp contract §4)
 
 All routes are under `/api/workbench`; the contract is `docs/architecture/revamp-contract.md`.
 Names since 28 Nov 2026: a **harness** (`harnesses/<id>/`: `agentic`, `planner`, `avo`, `harness2`)
 is the method around the game, formerly "framework"; an **agent** (`agents/`: codex, claude-code,
-opencode, opencode-lean, antigravity, bare) is the loop or CLI that runs it, formerly "harness".
-Old run specs, batch rows and saved commands are read through `harnesses.registry.current_names`
-and `current_command` (old ids `baseline` → `agentic`, `oc_planner` → `planner`).
+opencode, opencode-lean, antigravity, bare, lean-loop) is the loop or CLI that runs it, formerly
+"harness". Old run specs, batch rows and saved commands are read through
+`harnesses.registry.current_names` and `current_command` (old ids `baseline` → `agentic`,
+`oc_planner` → `planner`).
 
 - `GET /agents[?catalogs=false]` → `{agents:[{id, label, providers, models:[{id,label,...}], efforts,
-  ready, missing, ...}]}` for `codex`, `claude-code`, `opencode`, `opencode-lean`, `antigravity`, `bare`
-  (`workbench/agent_catalog.py`). Codex/Claude/Antigravity model lists are static; opencode
-  and bare list the public OpenRouter/NanoGPT catalogs (`catalogs=false` skips that fetch).
-  `agents.registry` is imported lazily and may override labels/models; when it cannot be
-  imported every entry reports `missing: ["agents package", ...]`. Readiness checks only that
-  credentials exist (`.env`/environment key names, `~/.codex/auth.json`), the Docker image
-  `puzzlescript-agents:local` and the volume `puzzlescript-agy-home`. Values are never returned.
+  ready, missing, ...}]}` for every agent (`workbench/agent_catalog.py`). Codex/Claude/Antigravity
+  model lists are static; opencode and bare list the public OpenRouter/NanoGPT catalogs
+  (`catalogs=false` skips that fetch). `agents.registry` is imported lazily and may override
+  labels/models; when it cannot be imported every entry reports `missing: ["agents package", ...]`.
+  Readiness checks only that credentials exist (`.env`/environment key names, `~/.codex/auth.json`),
+  the Docker image `puzzlescript-agents:local` and the volume `puzzlescript-agy-home`. Values are
+  never returned.
 - `GET /harnesses` → `{harnesses:[{id, label, description, options:[{name, flag, kind, default,
   help, choices, minimum, maximum}], optimizer, artifact, restart}]}` from `harnesses/registry.py`.
   The Launch page builds its harness cards and option editors from it; picking several values of
@@ -126,200 +200,41 @@ and `current_command` (old ids `baseline` → `agentic`, `oc_planner` → `plann
   (agent, model) × efforts × repeats (at most 120 runs). (agent, model) pairs whose provider does
   not match are skipped with a warning; a model no selected agent runs is an error. Options are
   checked against the harness's `Option` list; `optimizer_model`/`optimizer_effort` are rejected
-  when explicitly set without a harness that has an optimizer (avo), and omitted from commands of
-  harnesses without one. `provider` (OpenRouter upstream pin) is accepted only when every agent
-  is opencode, opencode-lean or bare, and only with OpenRouter models. Preview returns `{runs:[{harness, options,
-  variant, agent, model, game_id, command, ...}], warnings, count, parallel}` and starts nothing;
-  launch returns `{job_id, count, warnings}` and detaches one `workbench.experiment_job` worker.
-  Rows sharing game/agent/model/effort/repeat share a `match_id`, so Baseline, Baseline+ and AVO
-  compare within one launch. `POST /runs` without `harnesses` is still the historical rule-agent start.
+  when explicitly set without a harness that has an optimizer, and omitted from commands of
+  harnesses without one. `provider` (upstream host pin) is accepted only for the opencode,
+  opencode-lean, bare and lean-loop agents with OpenRouter or NanoGPT models. Preview returns
+  `{runs:[{harness, options, variant, agent, model, game_id, command, ...}], warnings, count,
+  parallel}` and starts nothing; launch returns `{job_id, count, warnings}` and detaches one
+  `workbench.experiment_job` worker. Rows sharing game/agent/model/effort/repeat share a
+  `match_id`, so variants compare within one launch.
 - Backend URL: one setting, `backend_url` or `WORKBENCH_BACKEND_URL`, default
   `http://host.docker.internal:8000` (every agent runs in Docker). `ps_enqueue-v1` is routed to
-  port 8001 on a local host because only the dedicated runtime runs `PUZZLESCRIPT_METHOD=ondemand`.
-- `POST /runs/resume {run_id}` → `{job_id, run_id, ...}`. Follows the harness's `restart`: an avo
-  campaign is copied (as recovery always did) into a new batch and continued with `--resume`; a
-  agentic run gets a new directory with `--continue-from <parent>`. Settings come from `run_spec.json`, else the legacy config.
-  Active, already-resumed, solved/finalized, needs-assistance, legacy-Enqueue and `bare-raw`/
-  `opencode (legacy)` runs are refused (409/400). `/experiments/resume?job=` and
-  `/experiments/resume-run?run=` remain as aliases of this path (service tiers are ignored).
-- Catalog rows read `run_spec.json` first (`run-spec-v3`; v2 and v1 `mode` + `budget` for old runs, through `current_names`;
-  also from a campaign's parent run directory) and add `harness`, `variant` (Baseline|Baseline+|
-  AVO), `options`, `max_wall_seconds`, `agent` (legacy `tools`→`bare`, `raw`→`bare-raw
-  (legacy)`, `opencode`→`opencode (legacy)`), `effort`, `optimizer_effort`, `provider`,
-  `spec_source`, `continued_from`, `resumable`. Old v1 modes and legacy conditions map to
-  `agentic` and `avo`. The results matrix filters by `variant`. Runs are read from
-  `output/` (new CLI runs under `output/<harness>/`, older ones under `output/baseline/` etc., workbench runs under `output/workbench/`)
-  and the archives `avo/output/` and `studies/codex_agent/output/`. A run directory with only a
-  `run_spec.json` is discovered too. `/record` adds `run_spec`, `normalized` and `agent_events`
-  (`{total, invalid_lines, truncated, events}`, tail of `agent_events.jsonl`, `events_limit`
-  default 500) when present; otherwise `agent_events` is null and legacy files are listed.
-- `/avo/{runs,run,frame,logs,artifacts,artifact}`, `POST /notes`, `POST /pseudocode`
-  (`workbench/avo_console.py`) are ports of the former Vite middleware with the same shapes and
-  `{error}` bodies. Live (latest) frames without a stored PNG are replayed by one persistent
-  Node worker (`workbench/avo_replay_worker.cjs`) from saved evidence only. AVO logs fall back
-  to `agent_events.jsonl` when an analysis directory has no `conversation.jsonl`.
+  port 8001 on a local host because only the dedicated runtime (`scripts/start-enqueue-backend.ps1`,
+  runtime 3544 with `PUZZLESCRIPT_METHOD=ondemand`, ARC 8001) runs that engine.
+- `POST /runs/resume {run_id}` → `{job_id, run_id, ...}`, as described under resuming above.
+  Settings come from `run_spec.json`, else the legacy config.
+- Catalog rows add `harness`, `variant`, `options`, `max_wall_seconds`, `agent` (legacy
+  `tools`→`bare`, `raw`→`bare-raw (legacy)`, `opencode`→`opencode (legacy)`), `effort`,
+  `optimizer_effort`, `provider`, `spec_source`, `continued_from`, `resumable`, `can_continue`,
+  `can_stop`, `job_run`. The results matrix filters by `variant`. `/record` adds `run_spec`,
+  `normalized`, `agent_events` (`{total, invalid_lines, truncated, events}`, tail of
+  `agent_events.jsonl`, `events_limit` default 500), `prompts` and `has_calls`; otherwise
+  `agent_events` is null and legacy files are listed. `/record/usage` sums every recorded model call
+  in one convention whatever the API dialect (`run_tokens.call_usage`: input includes cache hits,
+  output includes reasoning).
+- `/avo/*`, `POST /notes`, `POST /pseudocode` (`workbench/avo_console.py`) keep the shapes and
+  `{error}` bodies of the former Vite middleware. Live frames without a stored PNG are replayed by
+  one persistent Node worker (`workbench/avo_replay_worker.cjs`) from saved evidence only. AVO logs
+  fall back to `agent_events.jsonl` when an analysis directory has no `conversation.jsonl`; a log
+  stream is parsed once and cached until one of its files changes.
 
-## Campaigns and final submissions
+## AVO campaigns
 
-Use `/runs/new.html` for both approaches. Baseline+ is direct play with persistent notes;
-baseline without notes remains an explicit comparison condition. Neither requires a generated
-solver. AVO evolves a solver through a sequential candidate lineage.
-
-The launch matrix is games × player models × efforts × conditions × independent attempts.
-Each row is a fresh campaign. “Campaigns running at once” schedules these independent rows;
-it never evaluates sibling hypotheses concurrently inside one lineage. Review shows every row.
-
-`/runs/submission.html?run=...` reads the best completed AVO evaluation. Selection matches
-EvolutionStore: maximum fresh fitness, first evaluation on ties. It never substitutes the newest
-draft or research progress for that solver. The two primary outputs are:
-
-- `solver.py`: the executable entry point from the scored, archived solver directory. Its helper
-  files remain part of the executable submission when used; the ZIP preserves the directory
-  as `solver/` rather than pretending one Python file is always self-contained.
-- `world_model.md`: the final outer optimizer report, separate from the evaluated directory.
-  It describes the outer session's understanding of the game rules. It does not contribute to fitness.
-
-New AVO campaigns support `final-only` (default) and `between-hypotheses`. Selecting both
-creates separate campaigns with matched game/model/action/evaluation budgets. In the latter,
-the outer is asked to update `drafts/x_i/seed/world_model.md` between hypotheses for the next
-inner session. In final-only mode, no world-model instructions are added during search.
-Neither mode blocks registration based on model-file presence or removes inherited notes.
-In both modes, one extra call in the same outer thread requests the final report after search
-closes; this call is not announced in the search prompt. Evaluation and mutation tools are closed;
-population and evidence inspection remain available. The reporting call uses at most 180
-seconds within the remaining wall budget. A time limit or infrastructure failure can leave
-it missing; the UI reports absence instead of inventing a document.
-
-Evaluation records include `score.search_session_elapsed_seconds` for new search sessions,
-measured before final reporting. Results expose first-success evaluation count and search
-seconds when available. Intermediate modeling consumes search time. Compare fresh campaigns
-with repeated attempts; old/resumed campaigns are not a matched timing comparison.
-
-Existing saved artifacts are not rewritten. Explicit campaign recovery inherits its saved
-world-model condition and rejects switching conditions mid-campaign. Older campaigns retain
-`off` behavior unless started anew. No experiments or paid model calls are started by previews.
-
-The explicitly requested six-game report backfill uses `avo/report_saved_world_model.py`.
-It reconstructs an expired outer session from its saved completed messages/tool outputs and
-observation images, with the original base instructions, model and effort. The final request is
-`Write world_model.md in your current workspace describing your understanding of the game's rules.`
-The source campaign is mounted read-only and evaluation is closed. The generated report is
-attached with `world_model.json` provenance; the result page and artifact viewer label it as
-reconstructed from saved outer history. This does not change the campaign's original condition,
-solver, scores or search timing, and is not a measurement of the original session's final beliefs.
-
-
-## Run inspection and replay
-
-Run links open the AVO run console for both active and finished campaigns. Selecting a
-hypothesis opens its saved fresh-evaluation replay when available, with research selectable
-separately. Playback supports initial state, previous/next action, play/pause, timeline
-scrubbing, and return to the latest frame. Historical positions remain pinned during
-catalog refresh. Explicit historical replay reads stored observations and PNGs (or the
-recorded grid when no PNG exists), without executing game actions or invoking models.
-
-The selected hypothesis has direct strategy, solver, and log inspection controls. Finished
-campaigns also expose a final-result link. The result page opens solver source automatically;
-downloads are secondary controls in a collapsed section.
-
-## Codex and model providers
-
-Codex is the sole maintained coding-agent runtime. AVO uses the existing Docker
-launcher, sandbox, request capture and fresh-solver evaluator for OpenAI, OpenRouter, and
-NanoGPT models. Unprefixed model IDs use the existing Codex OAuth login;
-`openrouter/vendor/model` uses `OPENROUTER_API_KEY`; `nanogpt/model` uses
-`NANOGPT_API_KEY`. Keys are read from the project `.env` or environment. Player and optimizer
-can select providers independently. See [AVO Docker setup](../../avo/docker/README.md).
-
-The OpenCode POC launcher, Zen catalog and separate replica are retired. New
-requests reject that backend, and saved jobs cannot restart it. Existing experiment
-results retain their recorded identities. A small reader in
-`website/history/opencode-events.js` displays their archived conversation logs.
-
-## Campaign builder and matched comparisons
-
-The builder groups game selection, models, condition and budgets into separate
-sections. Codex is used throughout; the model picker offers OpenAI via Codex login
-and OpenRouter / NanoGPT for both AVO and the direct player, including baseline+. Search,
-free-only filtering, context limits and prices apply to both public catalogs;
-a manual model ID remains available. Tool support alone does not establish full
-Codex compatibility. DeepSeek V4.1 Flash was live-tested on September 14.
-
-`GET /api/workbench/model-catalog?provider=openrouter` (or `provider=nanogpt`) fetches the public catalog
-without credentials. Responses are cached for ten minutes; failed refreshes retain
-the previous list with a stale notice. No model calls happen during catalog
-browsing or launch preview. NanoGPT uses the same API host for catalog discovery and inference (`https://nano-gpt.com`),
-and detailed catalog prices are already USD per million tokens. OpenRouter provider
-pinning is rejected for NanoGPT; leave that field empty. All three harnesses
-(`codex`, `tools`, `raw`) support NanoGPT. The historical rule-agent model endpoint is unchanged.
-
-Selecting **Compare conditions** sends `comparison: true`, fixes the conditions
-to `final-only` and `between-hypotheses`, and defaults to two parallel slots.
-The API accepts only 2/4/6 slots for comparisons. Each game/model/effort/attempt
-combination gets an explicit `pair_id` and two independent campaign directories
-in the same durable job. The worker starts a pair only when two slots are free.
-Attempts are paired before scheduling the next condition; the same outer model,
-inner model, efforts, world-model-independent settings and budgets apply to both.
-The total launch time limit includes queued pairs, as before.
-
-After launching, the browser opens `/runs/compare.html?job=...`. Results also links
-to saved comparisons and each paired batch. `GET /api/workbench/comparison?job=...`
-returns those explicit pairs, fresh solver fitness, success, first-success timing,
-action use, and fitness histories. Missing values remain null; ongoing and
-incomplete pairs are provisional. Curves show best fresh fitness against completed
-evaluation count. Timing/action totals include completed candidate evaluations
-only. Links open each run's replay and evaluated solver/report. These are descriptive
-comparisons, not claims of statistical significance. Historical unpaired runs are
-not silently matched or rewritten.
-
-The Runs homepage is a live activity monitor. It reads worker status from the
-catalog immediately, groups active launches newest first, and keeps parallel
-conditions together in a compact list. Only current launch details are enriched through
-the existing AVO snapshot/settings endpoints. Finished or failed partners remain
-visible while their launch is active. Stale workers get an attention state;
-unconfirmed historical archives do not count as running. Historical visibility
-preferences never hide live activity. Polling does not restart any services.
-Inactive resumable batches can be removed from Runs after confirmation. This records
-display metadata in `job.json`; it does not delete artifacts or remove Results entries.
-
-Results defaults to finished runs and retains optional all/active filters and
-the historical comparison tools. Both pages order dated launches newest first,
-independently of game name, runner or process status. Results uses compact rows
-grouped by launch, keeping parallel pairs contiguous. Launch timestamps own the
-order; archives without launch/start times use their labeled last activity date.
-
-Runs and Results show fresh fitness as completed levels / total levels, with a
-separate recorded solved outcome and process status. Missing evaluations remain
-blank rather than zero. `website/src/run-results.mjs` joins the catalog with the
-existing settings/artifact and submission APIs, preferring each fresh evaluation's
-recorded level count. A current-library fallback is explicitly labeled. Archive
-requests are bounded and cached by run modification time; this requires no new
-service or game-engine restart.
-
-Results offers game/outcome filters, run checkboxes, a persistent selection bar,
-and one-click **Compare pair** links. Pairs retain both launch and pair identity,
-including original and recovery attempts. `/runs/compare.html?view=detail&run=...&run=...`
-opens a focused comparison with score cards, a fitness curve with full-level
-targets, and collapsible settings/timing/evidence. **Edit selection** returns to
-the selector with those run IDs. The selector defaults to parallel comparisons;
-**All AVO runs** also permits explicit comparisons across models and launches.
-Explicit detail URLs continue showing their selected runs if a run later fails.
-Game links open `/games/?game=...` throughout these result surfaces.
-
-## Enqueue engine backend and campaign failures
-
-`scripts/start-enqueue-backend.ps1` owns a separate Node PuzzleScript runtime on
-port 3544 with `PUZZLESCRIPT_METHOD=ondemand` and a separate ARC service on 8001.
-That ARC catalog exposes only `ps_enqueue-v1`; the usual 3543/8000 services are
-left alone. Launch Enqueue by itself with backend URL
-`http://host.docker.internal:8001` for Docker AVO (or
-`http://localhost:8001` for a local direct player). Keep the launcher running
-while the campaign runs. Existing campaign artifacts keep their original engine
-behavior; start a new campaign rather than mixing engine modes in one lineage.
-
-AVO treats PuzzleScript HTTP 5xx, connection failures, and timeouts as
-infrastructure failures. The active Codex turn is interrupted, the campaign
-stops with `error.json` status `needs_assistance`, and the run appears in the
-saved Runs list with its reason. Such a run cannot be resumed into the same
-lineage; repair the backend and launch a fresh campaign. A solver that simply
-does not solve the game remains an ordinary evaluated candidate.
+AVO evolves a solver through a sequential candidate lineage; fitness is the fresh solver's levels
+from `lineage.json` evaluations, never research progress. `GET /submission?run=` reads the best
+completed evaluation (maximum fresh fitness, first on ties): `solver.py` with its helper files
+(downloaded as `solver/` in a ZIP) and the outer optimizer's final `world_model.md`, which does not
+contribute to fitness. A PuzzleScript 5xx, connection failure or timeout stops a campaign with
+`error.json` status `needs_assistance`; such a run cannot be resumed into the same lineage.
+Matched world-model comparisons (`pair_id`, `GET /comparison`) exist only in batches saved by the
+retired launcher and stay readable.

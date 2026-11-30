@@ -51,15 +51,30 @@ REASONING_CHARS = 700
 OUTPUT_LINES = 2
 
 
+def json_lines(path: Path) -> list[dict]:
+    """The JSON objects of a JSONL file; a line that does not parse (a write cut by a stop) is skipped."""
+    rows = []
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        try:
+            row = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(row, dict):
+            rows.append(row)
+    return rows
+
+
 def level_times(run_dir: Path) -> list[tuple[int, int]]:
     path = run_dir / "transitions.jsonl"
     if not path.is_file():
         return []
     times = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        row = json.loads(line)
-        if row["after"].get("levels_completed", 0) > row["before"].get("levels_completed", 0):
-            times.append((row["after"]["levels_completed"], row["action_index"]))
+    for row in json_lines(path):
+        try:
+            if row["after"].get("levels_completed", 0) > row["before"].get("levels_completed", 0):
+                times.append((row["after"]["levels_completed"], row["action_index"]))
+        except (KeyError, TypeError, AttributeError):
+            continue
     return times
 
 
@@ -71,8 +86,7 @@ def _clip(text: str, limit: int) -> str:
 def compact_events(path: Path) -> str:
     """The player's session in the [ACTION]/[OBSERVATION] grammar, shortened for the coach."""
     lines = []
-    for raw in path.read_text(encoding="utf-8").splitlines():
-        event = json.loads(raw)
+    for event in json_lines(path):
         kind, body, output = event.get("type"), str(event.get("text") or ""), str(event.get("output") or "")
         if kind == "reasoning" and body.strip():
             lines.append("[THINKING] " + _clip(body, REASONING_CHARS))
@@ -89,12 +103,30 @@ def compact_events(path: Path) -> str:
 
 
 def run_player(argv: list[str], run_dir: Path, timeout: int | None) -> None:
+    """The player exits non-zero when its run ended in error but still writes result.json: then the result,
+    not the exit code, says what the rollout is worth (read_result). Without result.json it failed."""
     with (run_dir / "player.log").open("w", encoding="utf-8") as log:
-        subprocess.run(argv, stdout=log, stderr=subprocess.STDOUT, timeout=timeout, check=True)
+        completed = subprocess.run(argv, stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
+    if completed.returncode and not (run_dir / "result.json").is_file():
+        raise subprocess.CalledProcessError(completed.returncode, argv)
 
 
 def harness_fingerprint(harness: dict[str, str]) -> str:
-    return hashlib.sha256(json.dumps(sorted(harness.items())).encode("utf-8")).hexdigest()[:16]
+    # File names with "/" whatever the system, so a harness has one fingerprint everywhere.
+    files = sorted((name.replace("\\", "/"), text) for name, text in harness.items())
+    return hashlib.sha256(json.dumps(files).encode("utf-8")).hexdigest()[:16]
+
+
+def played_with(run_dir: Path, mark: dict) -> bool:
+    """Whether a finished rollout was played with this harness (and budget). Rollouts recorded before
+    harness.json was written in every mode have no mark and count as a match, so a resume does not replay them."""
+    path = run_dir / "harness.json"
+    if not path.is_file():
+        return True
+    try:
+        return json.loads(path.read_text(encoding="utf-8")) == mark
+    except ValueError:
+        return False
 
 
 class Played:
@@ -187,28 +219,32 @@ class PuzzleScriptAdapter:
             raise ValueError("Unknown task or invalid run id")
         run_dir = self.spec.runs_root / run_id
         reused = run_dir / "reused.json"
-        if reused.is_file():
-            earlier = Path(json.loads(reused.read_text(encoding="utf-8"))["run_dir"])
-            if read_result(earlier) is not None:
-                return earlier
-        if read_result(run_dir) is not None:
-            return run_dir
         source = harness_dir or self.base_harness()
         harness = tree.read_tree(self.substrate.surface(), source)
         self.validate_tree(harness)
-        if self.played is None:
-            return self._play(run_dir, source, timeout)
         key = (harness_fingerprint(harness), self.budget)
+        mark = {"fingerprint": key[0], "budget": key[1]}
+        # A resumed run may ask for a run id again with a different harness (a coach session redone):
+        # an earlier result counts only if it was played with this one.
+        if reused.is_file():
+            earlier = Path(json.loads(reused.read_text(encoding="utf-8"))["run_dir"])
+            if read_result(earlier) is not None and played_with(earlier, mark):
+                return earlier
+        if read_result(run_dir) is not None and played_with(run_dir, mark):
+            return run_dir
+        if self.played is None:
+            return self._play(run_dir, source, timeout, mark)
         with self.played.lock(key):
             earlier = self.played.runs.get(key)
-            if earlier is not None and read_result(earlier) is not None:
+            # A folder replayed with another harness since it was indexed no longer holds this one.
+            if earlier is not None and read_result(earlier) is not None and played_with(earlier, mark):
                 if run_dir.exists():
                     shutil.rmtree(run_dir)
                 run_dir.mkdir(parents=True)
                 write_text(reused, json.dumps({"same_as": f"{earlier.parent.parent.name}/{earlier.name}",
                                                "run_dir": str(earlier)}, indent=2) + "\n")
                 return earlier
-            self._play(run_dir, source, timeout, {"fingerprint": key[0], "budget": key[1]})
+            self._play(run_dir, source, timeout, mark)
             self.played.runs[key] = run_dir
             return run_dir
 

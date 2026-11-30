@@ -24,7 +24,6 @@ export interface BoardCard {
 
 export const BOARD_STATUSES: BoardStatus[] = ['todo', 'in-progress', 'blocked', 'done']
 export const STATUS_LABEL: Record<BoardStatus, string> = { todo: 'To do', 'in-progress': 'In progress', blocked: 'Blocked', done: 'Done' }
-export const MEETING_DATE = '2026-10-22'
 
 /** Whole days from `today` until `date` (YYYY-MM-DD), local calendar days. */
 export function daysUntil(date: string, today = new Date()): number {

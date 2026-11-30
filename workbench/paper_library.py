@@ -4,12 +4,14 @@ import hashlib
 import ipaddress
 import json
 import re
+import socket
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
-from urllib.request import Request, urlopen
+from http.client import HTTPConnection, HTTPSConnection
+from urllib.request import HTTPHandler, HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 from uuid import uuid4
 
 from pypdf import PdfReader
@@ -53,6 +55,67 @@ def _now() -> str:
 def _slug(value: str, fallback: str = "paper") -> str:
     slug = re.sub(r"[^a-z0-9]+", "-", value.lower()).strip("-")[:64]
     return slug or fallback
+
+
+def _public_addresses(hostname: str, port: int) -> list[str]:
+    """Every address `hostname` resolves to, or ValueError if one of them is not public: a
+    public-looking name can point at 127.0.0.1, the LAN, the tailnet or a cloud metadata address."""
+    try:
+        addresses = list(dict.fromkeys(info[4][0] for info in
+                                       socket.getaddrinfo(hostname, port, proto=socket.IPPROTO_TCP)))
+    except (OSError, ValueError, UnicodeError) as exc:
+        raise ValueError(f"Could not resolve {hostname}") from exc
+    for value in addresses:
+        address = ipaddress.ip_address(value.split("%")[0])
+        if getattr(address, "ipv4_mapped", None):
+            address = address.ipv4_mapped
+        if not address.is_global or address.is_multicast:
+            raise ValueError("Private network URLs are not supported")
+    return addresses
+
+
+def _checked_connection(address, timeout=socket._GLOBAL_DEFAULT_TIMEOUT, source_address=None):
+    """Connect to an address that was just checked, so a name cannot resolve to a public address for
+    the check and to a private one for the connection (DNS rebinding)."""
+    host, port = address
+    error: OSError | None = None
+    for ip in _public_addresses(host, port):
+        try:
+            return socket.create_connection((ip, port), timeout, source_address)
+        except OSError as exc:
+            error = exc
+    raise error or OSError(f"Could not connect to {host}")
+
+
+class _CheckedHTTPConnection(HTTPConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = _checked_connection  # HTTPConnection.__init__ sets the stock one
+
+
+class _CheckedHTTPSConnection(HTTPSConnection):  # TLS still verifies the certificate for the host name
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._create_connection = _checked_connection
+
+
+class _CheckedHTTP(HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_CheckedHTTPConnection, req)
+
+
+class _CheckedHTTPS(HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_CheckedHTTPSConnection, req, context=self._context)
+
+
+class _CheckedRedirects(HTTPRedirectHandler):
+    """Follow a redirect (arXiv uses them) only to another public address, at most a few hops."""
+    max_redirections = 5
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        PaperLibrary._safe_remote_url(newurl)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 class PaperLibrary:
@@ -173,15 +236,14 @@ class PaperLibrary:
         parsed = urlparse(url.strip())
         if parsed.scheme not in {"http", "https"} or not parsed.netloc:
             raise ValueError("Use a valid http or https URL")
-        hostname = parsed.hostname or ""
-        if hostname.lower() == "localhost":
+        hostname = (parsed.hostname or "").rstrip(".")
+        if hostname.lower() == "localhost" or hostname.lower().endswith(".localhost"):
             raise ValueError("Local URLs are not supported; upload the PDF instead")
         try:
-            address = ipaddress.ip_address(hostname)
-        except ValueError:
-            address = None
-        if address and (address.is_private or address.is_loopback or address.is_link_local):
-            raise ValueError("Private network URLs are not supported")
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        except ValueError as exc:
+            raise ValueError("Use a valid http or https URL") from exc
+        _public_addresses(hostname, port)
         return url.strip()
 
     @staticmethod
@@ -197,10 +259,12 @@ class PaperLibrary:
     @staticmethod
     def _download_pdf(url: str) -> bytes:
         request = Request(
-            url,
+            PaperLibrary._safe_remote_url(url),
             headers={"User-Agent": "PuzzleScript-World Paper Investigation/1.0"},
         )
-        with urlopen(request, timeout=30) as response:
+        # No proxy: the connection itself must go to the checked public address.
+        opener = build_opener(ProxyHandler({}), _CheckedHTTP, _CheckedHTTPS, _CheckedRedirects)
+        with opener.open(request, timeout=30) as response:
             data = response.read(MAX_PDF_BYTES + 1)
         if len(data) > MAX_PDF_BYTES:
             raise ValueError("PDF is larger than 50 MB")

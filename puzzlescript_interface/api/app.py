@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import os
 from pathlib import Path
-from typing import Any
+import threading
+from typing import Any, Callable
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from .catalog import GameCatalogEntry, build_catalog, resolve_game_entry
@@ -54,6 +55,14 @@ class SessionBinding:
     source_name: str
     session_id: str
     win_levels: int
+    start_level: int | None = None
+    start_level_index: int | None = None
+    # Commands applied on this guid (the client's optional `seq`) and runtime /action calls (the
+    # runtime's `seq`); the last response is kept so a retried command is answered without replaying it.
+    seq: int = 0
+    runtime_seq: int = 0
+    last_command: tuple[str, dict[str, Any]] | None = None
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
 
 class OpenScorecardRequest(BaseModel):
@@ -73,6 +82,8 @@ class ResetRequest(BaseModel):
     # Raw index into the game's level list (message screens count); `level` is 1-based over playable levels.
     level_index: int | None = Field(default=None, ge=0)
     level: int | None = Field(default=None, ge=1)
+    # Optional, with a guid: the number of commands already applied on it (see ActionRequest.seq).
+    seq: int | None = Field(default=None, ge=0)
 
 
 class ActionRequest(BaseModel):
@@ -81,6 +92,10 @@ class ActionRequest(BaseModel):
     reasoning: Any | None = None
     x: int | None = None
     y: int | None = None
+    # Optional: the number of commands (actions and guid RESETs) already applied on this guid. A repeat of
+    # the last applied seq with the same command returns the stored response instead of acting twice, so
+    # a client may retry after a timeout; any other mismatch is a 409. X-Action-Seq reports the count.
+    seq: int | None = Field(default=None, ge=0)
 
 
 class StateSaveRequest(BaseModel):
@@ -114,7 +129,55 @@ def _frame_response(
     rendered_frame = payload.get("rendered_frame")
     if rendered_frame:
         response["rendered_frame"] = rendered_frame
+    if payload.get("again_truncated"):
+        response["again_truncated"] = True
     return response
+
+
+SEQ_LOST_ANSWER = (
+    "This happens when a command was applied but its answer was lost (every retry failed) and a "
+    "different command came next: the client no longer knows the game state. Start a new session "
+    "(RESET without a guid)."
+)
+SESSION_GONE = (
+    "The game session no longer exists in the runtime: its scorecard was closed, the runtime restarted, "
+    "or it sat idle longer than PUZZLESCRIPT_SESSION_TTL_HOURS (default 24 h). "
+    "Start a new session (RESET without a guid)."
+)
+
+
+def _advertise_seq(client: Any, http_response: Response, binding: SessionBinding) -> None:
+    # Only when the runtime itself detects repeated commands: X-Action-Seq makes clients retry,
+    # and a retry through to a runtime without that support could apply an action twice.
+    if getattr(client, "supports_action_seq", False):
+        http_response.headers["X-Action-Seq"] = str(binding.seq)
+
+
+def _sequenced(
+    client: Any,
+    binding: SessionBinding,
+    command: str,
+    seq: int | None,
+    http_response: Response,
+    apply: Callable[[], dict[str, Any]],
+) -> dict[str, Any]:
+    with binding.lock:
+        if seq is not None:
+            last = binding.last_command
+            if last is not None and seq == binding.seq - 1 and last[0] == command:
+                _advertise_seq(client, http_response, binding)
+                return last[1]
+            if seq != binding.seq:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"seq {seq} does not match the next command {binding.seq} of this guid. "
+                    + SEQ_LOST_ANSWER,
+                )
+        result = apply()
+        binding.seq += 1
+        binding.last_command = (command, result) if seq is not None else None
+        _advertise_seq(client, http_response, binding)
+        return result
 
 
 def _resolve_game_entry_or_404(
@@ -140,6 +203,16 @@ def create_app(
     client = puzzlescript_client or PuzzleScriptClient()
     scorecards = ScorecardStore()
     sessions_by_guid: dict[str, SessionBinding] = {}
+
+    def call_runtime(guid: str, call: Callable[[], dict[str, Any]]) -> dict[str, Any]:
+        """Runs a runtime call for a guid; a session the runtime no longer has drops the binding."""
+        try:
+            return call()
+        except HTTPException as exc:
+            if exc.status_code == 404 and str(exc.detail).startswith("Session not found"):
+                sessions_by_guid.pop(guid, None)
+                raise HTTPException(status_code=404, detail=SESSION_GONE) from exc
+            raise
 
     app = FastAPI(
         title="PuzzleScript ARC Service",
@@ -176,12 +249,23 @@ def create_app(
     @app.post("/api/scorecard/close")
     def close_scorecard(request: CloseScorecardRequest) -> dict[str, Any]:
         try:
-            return scorecards.close(request.card_id).to_summary()
+            summary = scorecards.close(request.card_id).to_summary()
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Scorecard not found") from exc
+        # Free the card's game sessions; best effort, the card is closed either way
+        # (a runtime from before /session/close answers 404).
+        for guid in scorecards.release_runs(request.card_id):
+            binding = sessions_by_guid.pop(guid, None)
+            if binding is None:
+                continue
+            try:
+                client.close_session(binding.session_id)
+            except Exception:  # noqa: BLE001 - cleanup must not fail the close
+                pass
+        return summary
 
     @app.post("/api/cmd/RESET")
-    def reset_command(request: ResetRequest) -> dict[str, Any]:
+    def reset_command(request: ResetRequest, http_response: Response) -> dict[str, Any]:
         try:
             scorecards.require_open(request.card_id)
         except KeyError as exc:
@@ -196,14 +280,30 @@ def create_app(
                 raise HTTPException(status_code=400, detail="card_id mismatch")
             if binding.game_id != entry.game_id:
                 raise HTTPException(status_code=400, detail="game_id mismatch")
-            payload = client.reset_session(binding.session_id)
-            scorecards.update_run(
-                request.guid,
-                levels_completed=int(payload.get("levels_completed", 0)),
-                state=_arc_state(payload.get("state", "PLAYING")),
-                increment_resets=1,
-            )
-            return _frame_response(payload, binding, "RESET")
+            # A guid RESET always returns to the level the session started on.
+            if (request.level is not None and request.level != binding.start_level) or (
+                request.level_index is not None
+                and request.level_index != binding.start_level_index
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="A RESET with a guid returns to the session's start level; "
+                    "open a new session (RESET without guid) for another level",
+                )
+
+            def apply_reset() -> dict[str, Any]:
+                payload = call_runtime(request.guid, lambda: client.reset_session(
+                    binding.session_id, seq=binding.runtime_seq))
+                binding.runtime_seq += 1
+                scorecards.update_run(
+                    request.guid,
+                    levels_completed=int(payload.get("levels_completed", 0)),
+                    state=_arc_state(payload.get("state", "PLAYING")),
+                    increment_resets=1,
+                )
+                return _frame_response(payload, binding, "RESET")
+
+            return _sequenced(client, binding, "RESET", request.seq, http_response, apply_reset)
 
         if request.level is not None:
             if request.level_index is not None:
@@ -232,6 +332,8 @@ def create_app(
             source_name=entry.source_name,
             session_id=str(session_id),
             win_levels=int(payload.get("win_levels", 1)),
+            start_level=request.level,
+            start_level_index=request.level_index,
         )
         sessions_by_guid[guid] = binding
         scorecards.register_run(
@@ -243,10 +345,13 @@ def create_app(
             levels_completed=int(payload.get("levels_completed", 0)),
             state=_arc_state(payload.get("state", "PLAYING")),
         )
+        _advertise_seq(client, http_response, binding)
         return _frame_response(payload, binding, "RESET")
 
     @app.post("/api/cmd/{action_name}")
-    def action_command(action_name: str, request: ActionRequest) -> dict[str, Any]:
+    def action_command(
+        action_name: str, request: ActionRequest, http_response: Response
+    ) -> dict[str, Any]:
         action = action_name.upper()
         if action == "ACTION6":
             raise HTTPException(
@@ -277,14 +382,19 @@ def create_app(
         ):
             raise HTTPException(status_code=400, detail="game_id mismatch")
 
-        payload = client.apply_action(binding.session_id, action)
-        scorecards.update_run(
-            request.guid,
-            levels_completed=int(payload.get("levels_completed", 0)),
-            state=_arc_state(payload.get("state", "PLAYING")),
-            increment_actions=1,
-        )
-        return _frame_response(payload, binding, action)
+        def apply_action() -> dict[str, Any]:
+            payload = call_runtime(request.guid, lambda: client.apply_action(
+                binding.session_id, action, seq=binding.runtime_seq))
+            binding.runtime_seq += 1
+            scorecards.update_run(
+                request.guid,
+                levels_completed=int(payload.get("levels_completed", 0)),
+                state=_arc_state(payload.get("state", "PLAYING")),
+                increment_actions=1,
+            )
+            return _frame_response(payload, binding, action)
+
+        return _sequenced(client, binding, action, request.seq, http_response, apply_action)
 
     @app.post("/api/state/save")
     def save_state(request: StateSaveRequest) -> dict[str, str]:
@@ -295,7 +405,7 @@ def create_app(
             scorecards.require_open_for_guid(request.guid)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Scorecard not found") from exc
-        payload = client.save_state(binding.session_id)
+        payload = call_runtime(request.guid, lambda: client.save_state(binding.session_id))
         return {"snapshot_id": str(payload["snapshotId"])}
 
     @app.post("/api/state/restore")
@@ -307,7 +417,15 @@ def create_app(
             scorecards.require_open_for_guid(request.guid)
         except KeyError as exc:
             raise HTTPException(status_code=404, detail="Scorecard not found") from exc
-        payload = client.restore_state(binding.session_id, request.snapshot_id)
+        with binding.lock:
+            payload = call_runtime(
+                request.guid, lambda: client.restore_state(binding.session_id, request.snapshot_id)
+            )
+        scorecards.update_run(
+            request.guid,
+            levels_completed=int(payload.get("levels_completed", 0)),
+            state=_arc_state(payload.get("state", "PLAYING")),
+        )
         return _frame_response(payload, binding, "RESET")
 
     return app

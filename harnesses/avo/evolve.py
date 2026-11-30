@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from argparse import ArgumentParser
 from datetime import datetime
 from pathlib import Path
@@ -18,11 +19,8 @@ from harnesses.avo.evolution.gateway import EvolutionBudget, EvolutionGateway
 from harnesses.avo.evolution.store import EvolutionStore
 from harnesses.avo.evolution.tool_server import EvolutionFileToolServer
 from harnesses.avo.run_once import PlayerRunSettings
-from harnesses.avo.isolation import ISOLATION_VERSION, IsolationError, new_workspace
+from harnesses.avo.isolation import ISOLATION_VERSION, REPOSITORY, IsolationError, new_workspace
 from agents.registry import AGENT_IDS
-
-# Recorded agent names of campaigns launched before the agents package.
-LEGACY_AGENT = {"tools": "bare"}
 
 
 DEFAULT_OUTPUT_ROOT = Path(__file__).resolve().parents[2] / "output" / "avo" / "evolution"
@@ -67,11 +65,14 @@ def main() -> None:
     parser.add_argument("--optimizer-effort", default="high")
     parser.add_argument("--optimizer-max-agent-turns", type=int, default=30)
     parser.add_argument("--max-evaluations", type=int, default=10)
-    parser.add_argument("--max-wall-seconds", type=float, default=14_400)
+    parser.add_argument("--max-wall-seconds", type=float, default=14_400,
+                        help="wall time of the whole campaign (0 = none); each research session is capped at what "
+                             "is left. The clock (wall_clock.json) carries over a resume, so a campaign that used "
+                             "up its time resumes only with a larger value")
     parser.add_argument("--world-model-mode", choices=("off", "final-only", "between-hypotheses"), default=None)
     parser.add_argument("--research-moves-schedule", default="",
                         help="AVO3: research moves per attempt, in order (e.g. 30,50,100,200,500); "
-                             "a crashed attempt retries the same budget")
+                             "an attempt stopped by an infrastructure failure retries the same budget")
     parser.add_argument("--attempt-world-model", action="store_true",
                         help="AVO3: the research player writes world_model.md at the end of every attempt")
     parser.add_argument("--continue-levels", action="store_true",
@@ -81,7 +82,7 @@ def main() -> None:
                         help="Agent (coding CLI) for both optimizer and player")
     parser.add_argument("--provider", default="", help="Pin one OpenRouter provider slug for all agents")
     args = parser.parse_args()
-    from harnesses.avo.harness import SOLVER_ARCHIVED, research_schedule
+    from harnesses.avo.harness import check_resume, research_schedule, wall_time_used_up
     schedule = research_schedule(args.research_moves_schedule)
     if schedule:  # one attempt per budget; the first budget also sizes the defaults
         args.max_evaluations = len(schedule)
@@ -99,21 +100,34 @@ def main() -> None:
         root.mkdir(parents=True, exist_ok=True)
         _record_infrastructure_failure(root, exc)
         raise
-    optimizer_workspace = new_workspace()
-    store = EvolutionStore.create(root, optimizer_workspace)
     if args.resume_saved_campaign:
         saved = json.loads((root / "evolution_config.json").read_text(encoding="utf-8"))
-        if saved.get("fitness") != "research":  # campaigns saved without a fitness were solver-scored
-            raise ValueError(SOLVER_ARCHIVED)
         if args.world_model_mode is None:
             args.world_model_mode = saved.get("world_model_mode", "off")
-        if saved.get("world_model_mode", "off") != args.world_model_mode:
-            raise ValueError("Cannot change world-model condition while continuing a campaign")
-        saved_agent = LEGACY_AGENT.get(saved.get("harness", "codex"), saved.get("harness", "codex"))
-        if saved_agent != args.agent or saved.get("provider", "") != args.provider:
-            raise ValueError("Cannot change the agent while continuing a campaign")
+        check_resume(saved, {
+            "harness": args.agent, "provider": args.provider, "world_model_mode": args.world_model_mode,
+            **({"profile_settings": {"game_id": overrides["game_id"]}} if "game_id" in overrides else {}),
+            "research_moves_schedule": schedule, "continue_levels": args.continue_levels,
+            "attempt_world_model": args.attempt_world_model,
+            "player": {"model": args.player_model, "effort": args.player_effort},
+            "optimizer_model": args.optimizer_model, "optimizer_effort": args.optimizer_effort,
+        })
     elif args.world_model_mode is None:
         args.world_model_mode = "final-only"
+    # The optimizer's workspace (its drafts) lives in the campaign, so a stopped campaign keeps it; a campaign
+    # inside the repository (a native run) keeps it outside, away from the repository's AGENTS.md chain.
+    optimizer_workspace = root / "outer"
+    if optimizer_workspace.is_relative_to(REPOSITORY):
+        optimizer_workspace = new_workspace()
+    store = EvolutionStore.create(root, optimizer_workspace)
+    orphans = store.set_aside_orphans()
+    # A leftover copy is named .x_NNNN-<hex>.tmp; its draft would be drafts/x_NNNN.
+    orphan_ids = {name.lstrip(".").split("-")[0].removesuffix(".tmp") for name in orphans}
+    orphan_drafts = sorted(name for name in orphan_ids if (store.drafts_dir / name).is_dir())
+    previous_report = optimizer_workspace / "world_model.md"
+    if previous_report.is_file() and not previous_report.is_symlink():
+        # This session must write its own report; the last one stays readable beside it.
+        previous_report.replace(optimizer_workspace / "world_model.previous.md")
     initial_path = root / "initial_observation.json"
     if initial_path.is_file():
         initial_observation = json.loads(initial_path.read_text(encoding="utf-8"))
@@ -178,7 +192,13 @@ def main() -> None:
         ),
         world_model_mode=args.world_model_mode,
         research_moves_schedule=tuple(schedule),
+        clock_path=root / "wall_clock.json",
     )
+    evaluator.wall_remaining = gateway.wall_seconds_remaining
+    if args.resume_saved_campaign:
+        used_up = wall_time_used_up(time.monotonic() - gateway.started_at, args.max_wall_seconds)
+        if used_up:  # before any paid optimizer turn
+            raise ValueError(used_up)
     if schedule:
         gateway.mission += (
             "\n\nEach evaluation's research session gets a larger move budget than the one before: "
@@ -202,6 +222,13 @@ def main() -> None:
             "must update that same file after decisive experiments, reread it after "
             "compaction and before each new plan, and cite episode/history "
             "transition numbers. Make this memory protocol explicit in STRATEGY.md."
+        )
+    if orphans:
+        gateway.mission += (
+            "\n\nThese folders were registered when the previous session stopped but never entered the "
+            "lineage; they were moved to orphans/: " + ", ".join(orphans) + "."
+            + (" These drafts are still in drafts/ and can be registered again: " + ", ".join(orphan_drafts) + "."
+               if orphan_drafts else "")
         )
     if args.resume_saved_campaign:
         unevaluated = [candidate.candidate_id for candidate in store.candidates()
@@ -273,6 +300,8 @@ def main() -> None:
     except IsolationError as exc:
         _record_infrastructure_failure(root, exc)
         raise
+    finally:
+        gateway.save_clock()
     # Archive the outer's report separately from the immutable evaluated workspaces.
     report = optimizer_workspace / "world_model.md"
     report_present = report.is_file() and not report.is_symlink() and bool(report.read_text(encoding="utf-8").strip())

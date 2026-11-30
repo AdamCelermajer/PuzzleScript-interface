@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import difflib
 import json
+import threading
 from pathlib import Path
 
 DIFF_LIMIT = 30_000
 PROMPT_LIMIT = 60_000
+RAW_CACHE_SIZE = 512  # raw turn files; the oldest entry goes when full
 _raw_cache: dict[str, tuple[float, int, list[dict]]] = {}
+_raw_lock = threading.Lock()
 
 
 def _read(path: Path, limit: int) -> str | None:
@@ -91,7 +94,8 @@ def _ops_from_line(line: str) -> list[dict]:
 
 def _raw_ops(path: Path) -> list[dict]:
     stat = path.stat()
-    cached = _raw_cache.get(str(path))
+    with _raw_lock:
+        cached = _raw_cache.get(str(path))
     if cached and cached[0] == stat.st_mtime and cached[1] == stat.st_size:
         return cached[2]
     ops: list[dict] = []
@@ -99,7 +103,11 @@ def _raw_ops(path: Path) -> list[dict]:
         for line in stream:
             if '"tool_use"' in line or '"file_change"' in line:
                 ops.extend(_ops_from_line(line))
-    _raw_cache[str(path)] = (stat.st_mtime, stat.st_size, ops)
+    with _raw_lock:
+        _raw_cache.pop(str(path), None)
+        while len(_raw_cache) >= RAW_CACHE_SIZE:
+            _raw_cache.pop(next(iter(_raw_cache)), None)
+        _raw_cache[str(path)] = (stat.st_mtime, stat.st_size, ops)
     return ops
 
 

@@ -85,6 +85,13 @@ describe('matrix preview helpers', () => {
     expect(formProblems({ ...form(), harnesses: {} }, harnesses)).toContain('Choose at least one harness')
   })
 
+  it('flags more harness variants than the API takes in one launch (workbench/runs.py max 6)', () => {
+    const modes = ['a', 'b', 'c', 'd', 'e', 'f', 'g']
+    const wide: Harness[] = [{ ...harnesses[1], options: [option('world_model_mode', 'str', 'a', modes)] }]
+    expect(formProblems(form({}, { avo: { world_model_mode: modes } }), wide).some((p) => p.includes('7 harness variants'))).toBe(true)
+    expect(formProblems(form({}, { avo: { world_model_mode: modes.slice(0, 6) } }), wide).some((p) => p.includes('harness variants'))).toBe(false)
+  })
+
   it('groups preview rows by game and describes options', () => {
     const row = (game: string, harness: string): PreviewRun => ({
       harness, variant: harness, agent: 'codex', model: 'm', optimizer_model: null, effort: 'low', optimizer_effort: null, game_id: game,

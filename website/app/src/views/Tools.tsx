@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Card, PageHeader } from '../components/ui'
+import { setWorkbenchToken, workbenchToken } from '../api/client'
+import { Button, Card, Input, PageHeader } from '../components/ui'
 
 const TOOLS: { title: string; to: string; description: string }[] = [
   { title: 'Notes', to: '/tools/notes', description: 'Workbench notes, todo and benchmark positioning (docs/notes/*.md).' },
@@ -20,6 +22,23 @@ export function ToolsView() {
           </Link>
         ))}
       </div>
+      <TokenField />
     </div>
+  )
+}
+
+/** Only needed when the workbench API runs with WORKBENCH_TOKEN set. */
+function TokenField() {
+  const [token, setToken] = useState(workbenchToken)
+  const [saved, setSaved] = useState(false)
+  return (
+    <Card title="API token">
+      <p className="text-[12.5px] text-muted">Needed only when the workbench API runs with WORKBENCH_TOKEN. Sent as X-Workbench-Token with every change request; kept in this browser.</p>
+      <div className="mt-2 flex items-center gap-2">
+        <Input type="password" autoComplete="off" value={token} onChange={(e) => { setToken(e.target.value); setSaved(false) }} placeholder="Not set" className="w-72 font-mono text-[12px]" />
+        <Button onClick={() => { setWorkbenchToken(token.trim()); setSaved(true) }}>Save</Button>
+        {saved && <span className="text-[11.5px] text-faint">{token.trim() ? 'Saved' : 'Cleared'}</span>}
+      </div>
+    </Card>
   )
 }

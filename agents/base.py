@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import signal
 import subprocess
 import tempfile
@@ -148,18 +149,29 @@ def run_streaming(command: Sequence[str], *, cwd: Path, env: dict[str, str], tim
     else:
         kwargs["start_new_session"] = True
     with raw_path.open("a", encoding="utf-8") as raw, stderr_path.open("a", encoding="utf-8") as errors:
-        process = subprocess.Popen(list(command), cwd=str(cwd), env=env,
-                                   stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
-                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs)
+        try:
+            process = subprocess.Popen(list(command), cwd=str(cwd), env=env,
+                                       stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
+                                       stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs)
+        except OSError as exc:  # e.g. E2BIG: a prompt passed as one argument over Linux's 128 KB limit
+            size = max((len(str(part)) for part in command), default=0)
+            raise AgentError(f"{Path(str(command[0])).name if command else 'the command'} could not start: "
+                             f"{type(exc).__name__}: {exc} (longest argument {size} characters)") from exc
         failures: list[BaseException] = []
         stopped = threading.Event()
+        # Set (under the lock) once the files below are about to close: a reader still alive after the join
+        # (e.g. a grandchild holding the pipe open) then drops its output instead of writing to a closed file.
+        closing, lock = threading.Event(), threading.Lock()
 
         def read_stdout() -> None:
             assert process.stdout is not None
             for chunk in iter(process.stdout.readline, b""):
                 line = chunk.decode("utf-8", errors="replace").rstrip("\r\n")
-                raw.write(line + "\n")
-                raw.flush()
+                with lock:
+                    if closing.is_set():
+                        return
+                    raw.write(line + "\n")
+                    raw.flush()
                 if line.strip() and not stopped.is_set():
                     try:
                         on_line(line)
@@ -172,8 +184,11 @@ def run_streaming(command: Sequence[str], *, cwd: Path, env: dict[str, str], tim
         def read_stderr() -> None:
             assert process.stderr is not None
             for chunk in iter(process.stderr.readline, b""):
-                errors.write(chunk.decode("utf-8", errors="replace"))
-                errors.flush()
+                with lock:
+                    if closing.is_set():
+                        return
+                    errors.write(chunk.decode("utf-8", errors="replace"))
+                    errors.flush()
 
         readers = [threading.Thread(target=read_stdout, daemon=True), threading.Thread(target=read_stderr, daemon=True)]
         for reader in readers:
@@ -195,6 +210,8 @@ def run_streaming(command: Sequence[str], *, cwd: Path, env: dict[str, str], tim
             process.wait()
         for reader in readers:
             reader.join(timeout=30)
+        with lock:
+            closing.set()
     if failures:
         raise AgentError(f"Event normalization failed: {type(failures[0]).__name__}: {failures[0]}") from failures[0]
     tail = stderr_path.read_text(encoding="utf-8", errors="replace")[-4000:] if stderr_path.exists() else ""
@@ -226,7 +243,10 @@ class CliSession:
     # Whether ``game_tools`` become real tools of this agent; otherwise the caller names its scripts.
     native_tools = False
     # What the agent supports beyond plain tools: "after_tool" (calls ``after_tool`` after every tool
-    # call) and "context_summary" (summarizes its own history with ``summary_prompt`` when it is full).
+    # call), "context_summary" (summarizes its own history with ``summary_prompt`` when it is full,
+    # and on request through ``request_summary``) and "restore_context" (goes on from a recorded
+    # conversation of an earlier run; lean-loop's method is ``restore_conversation(messages, images)``,
+    # OpenCode has ``restore_context(messages, images, usage)`` without declaring the capability).
     capabilities: frozenset[str] = frozenset()
     # The registry fills these from the model id.
     provider = ""
@@ -268,6 +288,11 @@ class CliSession:
         self.after_tool: Callable[[str, dict, str], str | None] | None = None
         self.summary_prompt = ""
 
+    def request_summary(self, prompt: str, then: Callable[[], str] | None = None) -> None:
+        """Summarize the history before the next model call, whatever its size, with ``prompt``; the text
+        ``then()`` returns at that moment follows the summary. Only an agent with "context_summary"."""
+        raise AgentError(f"{self.agent_id} cannot summarize its history on request")
+
     # -- lifecycle -----------------------------------------------------------------
     def start(self, workspace: str | Path, system_prompt: str, model: str, effort: str, role: str,
               analysis_dir: str | Path, *, provider: str = "") -> "CliSession":
@@ -286,11 +311,16 @@ class CliSession:
         self.analysis_dir = Path(analysis_dir).resolve()
         self.log = EventLog(self.analysis_dir, agent=self.agent_id, model=model, role=role)
         self.private = Path(tempfile.mkdtemp(prefix=f"{self.agent_id}-", dir=private_root()))
+        self._own_private = True
         self.env = self.base_env()
         self.recorder = CallRecorder(self.analysis_dir / "calls", turn=lambda: self.turn_number,
                                      session=lambda: self.session_id)
         self.recorder_url = self.recorder.start()
-        self.prepare()
+        try:
+            self.prepare()
+        except BaseException:  # nothing of a half-started session stays behind
+            self.close()
+            raise
         if not self.recorder.upstream:
             self.recorder.stop()
             self.recorder = None
@@ -312,8 +342,15 @@ class CliSession:
         return self
 
     def close(self) -> None:
+        """Stop the recorder and delete the private directory (CLI config, OpenCode's copied node_modules,
+        lean-loop's picture copies; nothing the run output needs: events, calls and raw stdout live in the
+        analysis directory). Safe to call more than once."""
         if self.recorder is not None:
             self.recorder.stop()
+            self.recorder = None
+        if getattr(self, "_own_private", False):  # only the directory start() created, never Path(".")
+            shutil.rmtree(self.private, ignore_errors=True)
+            self._own_private = False
         self.started = False
 
     def save_input(self, turn: int, instruction: str, images: Sequence[Path]) -> None:

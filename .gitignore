@@ -17,7 +17,7 @@ pids
 lib-cov
 
 # Coverage directory used by tools like istanbul
-coverage
+/coverage
 *.lcov
 
 # nyc test coverage
@@ -76,11 +76,12 @@ typings/
 
 # Next.js build output
 .next
-out
+/out
 
 # Nuxt.js build / generate output
 .nuxt
-dist
+/dist
+/archive/website/dist/
 
 # Gatsby files
 .cache/
@@ -125,11 +126,11 @@ debug_*.js
 
 puzzlescript_interface/.runtime/
 archive/client/rules/
-studies/LIVE_framework/output/
+archive/studies/LIVE_framework/output/
 studies/codex_agent/output/
 archive/client/avo/output/
 avo/output/
-studies/old_react/output/
+archive/studies/old_react/output/
 studies/goal_recognition/experiment/artifacts/*
 !studies/goal_recognition/experiment/artifacts/.gitkeep
 studies/goal_recognition/experiment/node_modules/
@@ -153,7 +154,7 @@ BF00993064 (4).pdf
 trash/
 
 # Local/generated test folders
-test/
+/test/
 
 __pycache__
 .worktrees/
@@ -181,6 +182,15 @@ id_ed25519*
 .mypy_cache/
 .ruff_cache/
 
-# Local credential bank of the abandoned my_agent try (code kept in tag archive/frameworks-20261128)
-my_agent/auth/bank.json
-my_agent/auth/bank.tmp
+# Abandoned my_agent try: only its local credential bank is left (code kept in tag archive/frameworks-20261128)
+my_agent/
+
+# vast.ai SSH key (scripts/vast/campaign.py, scripts/vast-tunnel.ps1 read _local/vast/vastai_ed25519; _local/ is ignored above)
+vastai_ed25519*
+
+# Local agent/tool state and caches
+/.codex-temp/
+/.agents/
+/.claude/
+/.codex/
+/.uv-cache/

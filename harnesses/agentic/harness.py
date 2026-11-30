@@ -10,11 +10,13 @@ level. ``start_level`` opens the game at that level and ``stop_after_levels`` co
 ``one_level`` is the one-level task (stop after 1), scored per level in result.json
 (harnesses/levels.py). ``memento`` (controller only) opens a fresh session every turn with the same
 system prompt and folder, and tells the agent that only its folder (notes/) carries over. ``hide_budget``
-keeps the number of actions from the player (the limit still applies). With the agent driver, ``start`` names a repository folder whose files are in the agent's
-folder from the start (copied into the run as ``start/``).
+keeps the number of actions from the player (the limit still applies). With the agent driver, ``start`` names
+a start folder (``studies/<study>/start/...``) whose files are in the agent's folder from the start (copied into
+the run as ``start/``, without ``.env*``, ``.git``, virtual environments and caches).
 """
 from __future__ import annotations
 
+import json
 import shutil
 from pathlib import Path
 
@@ -22,6 +24,10 @@ from harnesses.base import Harness, Option
 
 ROOT = Path(__file__).resolve().parents[2]
 START = "start"  # the run directory's copy of the start folder; the agent's folder starts with it
+# Start folders live under studies/<study>/start/; nothing else in the repository is copied to the agent.
+START_ROOT = ROOT / "studies"
+# Never copied from a start folder: secrets, version control, environments and caches.
+START_SKIP = (".env*", ".git", ".venv", "venv", "node_modules", "__pycache__", "*.pyc")
 
 
 def entry(spec: dict, resume: bool, results: Path, parent: Path) -> list[str]:
@@ -30,7 +36,7 @@ def entry(spec: dict, resume: bool, results: Path, parent: Path) -> list[str]:
     if options.get("temperature"):
         hide += ["--temperature", options["temperature"]]
     if options.get("driver") == "agent":
-        if spec.get("continued_from") and not options.get("carry_moves"):
+        if spec.get("continued_from") and not options.get("carry_moves"):  # check_restart refuses it on the host
             raise ValueError("Runs where the agent drives continue only with carry_moves; start a new run")
         argv = ["harnesses.agentic.agentic", "--agent", spec["agent"], "--model", spec["model"],
                 "--effort", spec["effort"], "--game-id", spec["game_id"], "--backend-url", spec["backend_url"],
@@ -87,23 +93,36 @@ def check(options: dict) -> None:
     if options["driver"] != "agent" and options["start"]:
         raise ValueError("--start applies only to --driver agent")
     if options["start"]:
-        folder = (ROOT / options["start"]).resolve()
-        if not folder.is_relative_to(ROOT) or not folder.is_dir():
-            raise ValueError(f"--start must name a folder in the repository, not {options['start']!r}")
+        start_folder(options["start"])
+
+
+def start_folder(name: str) -> Path:
+    """The start folder ``name`` (relative to the repository), which must lie in a ``start`` folder of a study."""
+    folder = (ROOT / name).resolve()
+    if (not folder.is_relative_to(START_ROOT) or "start" not in folder.relative_to(START_ROOT).parts[1:]
+            or not folder.is_dir()):
+        raise ValueError(f"--start must name a folder under studies/<study>/start/, not {name!r}")
+    return folder
 
 
 def prepare(spec: dict, output: Path) -> None:
     """Copy the start folder into the run directory; the agent's folder gets exactly this copy."""
     if spec["options"].get("start"):
-        shutil.copytree(ROOT / spec["options"]["start"], output / START, dirs_exist_ok=True,
-                        ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        shutil.copytree(start_folder(spec["options"]["start"]), output / START, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns(*START_SKIP))
 
 
 def check_restart(spec: dict, parent: Path) -> None:
-    if spec["options"].get("hide_budget"):  # a continuation tells the player its additional action budget
-        raise ValueError("Runs that hide the budget cannot be continued; start a new run")
+    options = spec["options"]
     if not (parent / "run_config.json").is_file():
         raise ValueError(f"{parent} is not a finished agentic run (no run_config.json)")
+    if options.get("driver") == "agent" and not options.get("carry_moves"):
+        raise ValueError("Runs where the agent drives continue only with carry_moves; start a new run")
+    # A continuation in a new conversation that is told the history says its additional action budget;
+    # carry_moves keeps the parent's budget and only says what is left, which a hidden budget leaves out.
+    parent_hidden = bool(json.loads((parent / "run_config.json").read_text(encoding="utf-8")).get("hide_budget"))
+    if (parent_hidden or options.get("hide_budget")) and not options.get("carry_moves"):
+        raise ValueError("Runs that hide the budget continue only with carry_moves; start a new run")
 
 
 def variant(options: dict) -> str:
@@ -153,8 +172,8 @@ AGENTIC = Harness(
         Option("temperature", "str", "", "sampling temperature (empty: the agent's own)"),
         Option("hide_budget", "bool", False, "do not tell the player how many actions it has; the limit still "
                "applies"),
-        Option("start", "str", "", "agent driver: a repository folder (e.g. studies/thursday/start/rules) whose "
-               "files are in the agent's folder from the start"),
+        Option("start", "str", "", "agent driver: a start folder under studies/<study>/start/ (e.g. "
+               "studies/thursday/start/rules) whose files are in the agent's folder from the start"),
         Option("stop_after_levels", "int", 0, "end the game once this many levels are completed, counted from the "
                "start level, without showing the next one (0 = play on)", minimum=0, maximum=100),
         Option("start_level", "int", 1, "open the game at this level (1-based); resets stay on it", minimum=1,

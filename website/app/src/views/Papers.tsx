@@ -5,7 +5,7 @@ import * as pdfjsLib from 'pdfjs-dist'
 import { TextLayerBuilder } from 'pdfjs-dist/web/pdf_viewer.mjs'
 import 'pdfjs-dist/web/pdf_viewer.css'
 import 'katex/dist/katex.min.css'
-import { api, q } from '../api/client'
+import { api, q, writeHeaders } from '../api/client'
 import { Button, Card, Empty, ErrorBox, Field, Input, Loading, Notice, Pill, Select, Tabs, cx } from '../components/ui'
 import { CURATED_PAPERS, type DossierSection, type ImpactItem } from '../data/papers'
 import { drawPdfUnderline, normalizeText, pdfAnchorForRange, rangeForQuote, rangeFromPdfAnchor, type PdfAnchor } from '../lib/paperAnchors'
@@ -658,7 +658,7 @@ function ImportDialog({ onClose, onImported }: { onClose: () => void; onImported
     try {
       let result: { paper: PaperRecord }
       if (file) {
-        const response = await fetch(`/api/workbench${BASE}/papers/upload${q({ filename: file.name, title, authors })}`, { method: 'POST', headers: { 'Content-Type': 'application/pdf' }, body: file })
+        const response = await fetch(`/api/workbench${BASE}/papers/upload${q({ filename: file.name, title, authors })}`, { method: 'POST', headers: writeHeaders({ 'Content-Type': 'application/pdf' }), body: file })
         const payload = await response.json().catch(() => ({}))
         if (!response.ok) throw new Error(payload.detail ?? `HTTP ${response.status}`)
         result = payload

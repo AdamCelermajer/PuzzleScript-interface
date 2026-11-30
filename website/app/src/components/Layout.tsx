@@ -3,6 +3,7 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { useBenchmarks, useCatalog } from '../api/hooks'
 import { gameHref, runHref } from '../lib/runs'
 import { shortId } from '../lib/format'
+import { RouteErrorBoundary } from './ErrorBoundary'
 import { cx } from './ui'
 import { useTheme, type ThemeChoice } from '../theme'
 
@@ -68,7 +69,8 @@ export function Layout() {
           <GlobalSearch />
         </header>
         <main className="min-h-0 flex-1 overflow-auto px-8 py-7">
-          <Outlet />
+          {/* A page that fails to render keeps the navigation around it. */}
+          <RouteErrorBoundary><Outlet /></RouteErrorBoundary>
         </main>
       </div>
     </div>

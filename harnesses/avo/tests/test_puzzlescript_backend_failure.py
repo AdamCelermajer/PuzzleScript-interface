@@ -23,7 +23,8 @@ class FailingEnvironment:
 
 
 class BackendFailureTests(unittest.TestCase):
-    def test_server_error_stops_the_campaign_with_engine_detail(self):
+    # The campaign stop itself: test_campaign_robustness.test_a_backend_failure_during_an_evaluation_stops_the_campaign.
+    def test_server_error_is_an_infrastructure_failure_with_engine_detail(self):
         environment = PuzzleScriptEnvironment(FailingEnvironment(500))
         with self.assertRaisesRegex(IsolationError, "HTTP 500 during ACTION5: BUG: Iterated too many times"):
             environment.step(Action("ACTION5"))

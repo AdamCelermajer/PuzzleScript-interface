@@ -95,7 +95,7 @@ export function ResultsView() {
           {data && <span className="ml-3 font-normal tracking-normal normal-case text-faint">{plural(data.games.length, 'game')} · {plural(data.columns.length, 'configuration')} · {plural(totals.runs, 'run')} · {plural(totals.solved, 'solved cell')}</span>}
         </SectionLabel>
         {matrix.isLoading ? <Loading label="Computing results…" /> : matrix.error instanceof ApiError && matrix.error.status === 404 ? (
-          <Notice tone="warn">The workbench API has not loaded the results route yet (restart the API on port 8010). Meanwhile, see <Link to="/runs">all runs</Link>.</Notice>
+          <Notice tone="warn">The workbench API has not loaded the results route yet (restart the workbench API). Meanwhile, see <Link to="/runs">all runs</Link>.</Notice>
         ) : matrix.error ? <ErrorBox error={matrix.error} retry={() => matrix.refetch()} /> : data && !data.games.length ? (
           <div className="rounded-xl border border-dashed border-line-strong">
             <Empty title={archive ? 'No runs with results yet' : 'No results from the new agents yet'}>

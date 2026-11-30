@@ -17,7 +17,7 @@ from typing import Callable
 
 from fastapi import APIRouter, Query
 
-from workbench.catalog import AGENT_IDS, ROOT, read_json, snapshot
+from workbench.catalog import AGENT_IDS, ROOT, read_json, recent_snapshot
 
 CACHE_SECONDS = 15
 TIER_ORDER = {"easy": 0, "medium": 1, "hard": 2}
@@ -121,7 +121,9 @@ def create_router(root: Path = ROOT, run_snapshot: Callable[[], dict] | None = N
         with lock:
             if cache and time.monotonic() - cache["at"] < CACHE_SECONDS:
                 return cache["runs"], cache["checked_at"]
-            data = run_snapshot() if run_snapshot else snapshot(root, containers={})
+        # The scan runs outside the lock; the shared snapshot serves a recent copy at once.
+        data = run_snapshot() if run_snapshot else recent_snapshot(root, CACHE_SECONDS)
+        with lock:
             cache.update(at=time.monotonic(), runs=data.get("runs", []), checked_at=data.get("checked_at", time.time()))
             return cache["runs"], cache["checked_at"]
 

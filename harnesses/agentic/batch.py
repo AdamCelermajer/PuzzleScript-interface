@@ -4,6 +4,8 @@ import argparse
 import asyncio
 import itertools
 import json
+import re
+import subprocess
 import sys
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -12,6 +14,7 @@ from typing import Any
 
 import requests
 
+from agents.registry import AGENT_IDS
 
 DEFAULT_OUTPUT_ROOT = Path(__file__).resolve().parents[2] / "output" / "agentic"
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
@@ -67,6 +70,52 @@ def read_run_outcome(spec: RunSpec, returncode: int) -> dict[str, Any]:
     return outcome
 
 
+# agents.launch names each run's container "ps-agent-" + 12 hex digits.
+CONTAINER_NAME = re.compile(r"ps-agent-[0-9a-f]{12}")
+
+
+def run_container(output_dir: Path) -> str:
+    """The ps-agent-* container that Docker reports with this run folder mounted at /results, or ''.
+
+    Docker is asked, not the run folder: the launcher.json that agents.launch writes sits in /results,
+    which the agent can write, so the name in it is not trusted."""
+    try:
+        listing = subprocess.run(["docker", "ps", "--format", "{{.Names}}"], capture_output=True, text=True,
+                                 timeout=20, check=True)
+        names = [name for name in listing.stdout.split() if CONTAINER_NAME.fullmatch(name)]
+        if not names:
+            return ""
+        found = subprocess.run(["docker", "inspect", "--format", "{{.Name}} {{json .Mounts}}", "--", *names],
+                               capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    target = str(Path(output_dir).resolve()).casefold()
+    for line in found.stdout.splitlines():
+        name, _, mounts = line.partition(" ")
+        name = name.lstrip("/")
+        try:
+            mounted = any(mount.get("Destination") == "/results"
+                          and str(Path(mount.get("Source", "")).resolve()).casefold() == target
+                          for mount in json.loads(mounts or "[]"))
+        except (ValueError, AttributeError, TypeError):
+            continue
+        if mounted and CONTAINER_NAME.fullmatch(name):
+            return name
+    return ""
+
+
+def remove_container(output_dir: Path) -> None:
+    """Remove this run's own container. On Windows terminate() kills the launcher without running its
+    cleanup, and the container would keep running."""
+    name = run_container(output_dir)
+    if name:  # the exact container of this run, never a sweep over other containers
+        try:
+            subprocess.run(["docker", "rm", "-f", "--", name], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=60)
+        except (OSError, subprocess.SubprocessError) as exc:
+            print(f"Could not remove container {name}: {exc}", file=sys.stderr, flush=True)
+
+
 def _write_json(path: Path, payload: Any) -> None:
     path.write_text(json.dumps(payload, indent=2, default=str), encoding="utf-8")
 
@@ -108,6 +157,7 @@ async def _run_one(
         except asyncio.CancelledError:
             process.terminate()
             await process.wait()
+            remove_container(spec.output_dir)
             raise
 
         (spec.output_dir / "stdout.log").write_bytes(stdout)
@@ -205,8 +255,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         description="Run a direct-play experiment matrix (one agents container per run) with bounded concurrency"
     )
     parser.add_argument("--backend-url", default="http://host.docker.internal:8000")
-    parser.add_argument("--agent", default="codex",
-                        choices=["codex", "claude-code", "opencode", "opencode-lean", "antigravity", "bare", "lean-loop"])
+    parser.add_argument("--agent", default="codex", choices=AGENT_IDS)
     parser.add_argument("--game-id", default="ps_sokoban_basic-v1")
     parser.add_argument("--model", action="append", help="Repeat to test multiple models")
     parser.add_argument(

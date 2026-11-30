@@ -5,7 +5,7 @@ import { usePinActions, usePins } from '../api/hooks'
 import type { AgentEvent, CoachSession, Harness2Level, Harness2Rollout, RunRecord, SessionPrompts } from '../api/types'
 import { DiffView } from '../components/Diff'
 import { Timeline } from '../components/Timeline'
-import { Card, Collapsible, ErrorBox, Loading, Pre, cx } from '../components/ui'
+import { Button, Card, Collapsible, ErrorBox, Loading, Pre, cx } from '../components/ui'
 import { fromAgentEvent, pinKey, pinText, withPrompts, type TimelineItem } from '../lib/events'
 import { BaselineDetail } from './BaselineDetail'
 
@@ -180,10 +180,11 @@ function Stages({ runId, rollouts, coach, edits, diffs, live, kept, keptNote, ro
 }
 
 function CoachTimeline({ runId, session, live }: { runId: string; session?: CoachSession; live?: boolean }) {
+  const [eventsLimit, setEventsLimit] = useState(500)
   const events = useQuery({
-    queryKey: ['coach-session', runId, session?.id],
+    queryKey: ['coach-session', runId, session?.id, eventsLimit],
     enabled: Boolean(session),
-    queryFn: ({ signal }) => api.get<{ agent_events: { total: number; events: AgentEvent[] }; prompts?: SessionPrompts }>(`/harness2/session${q({ run: runId, session: session!.id })}`, signal),
+    queryFn: ({ signal }) => api.get<{ agent_events: { total: number; truncated: boolean; events: AgentEvent[] }; prompts?: SessionPrompts }>(`/harness2/session${q({ run: runId, session: session!.id, events_limit: eventsLimit })}`, signal),
     refetchInterval: live && !session?.finished ? 5000 : false,
     placeholderData: keepPreviousData,
   })
@@ -208,7 +209,18 @@ function CoachTimeline({ runId, session, live }: { runId: string; session?: Coac
       {events.isLoading ? <Loading label="Reading the coach session…" /> : events.error ? <ErrorBox error={events.error} /> : (
         <>
           <div className="mb-2 text-[11.5px] text-muted">The coach gets its mission (first item below) and one fixed instruction, "Read MISSION.md first. Do what it asks. Edit context/harness/ in place…", which the run does not record. File edits show what it changed.</div>
-          <Timeline items={items} pinned={(item) => keys.has(pinKey(item, context))} onPin={togglePin} emptyText="No events yet" />
+          <Timeline
+            items={items}
+            pinned={(item) => keys.has(pinKey(item, context))}
+            onPin={togglePin}
+            emptyText="No events yet"
+            footer={events.data?.agent_events.truncated ? (
+              <div className="flex items-center justify-between text-[12px] text-muted">
+                Showing the last {events.data.agent_events.events.length} of {events.data.agent_events.total} events.
+                {eventsLimit < 5000 && <Button size="sm" onClick={() => setEventsLimit(5000)}>Load up to 5000</Button>}
+              </div>
+            ) : null}
+          />
         </>
       )}
     </Card>

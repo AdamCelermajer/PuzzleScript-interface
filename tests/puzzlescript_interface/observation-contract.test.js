@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const {createSessionFromSource, loadGameSourceByName, executeAction, renderSessionFrame} = require('../../puzzlescript_interface/runtime/server');
+const {RENDER_SCALE} = require('../../puzzlescript_interface/runtime/rendered_frame');
 const quiet = {silent: true};
 const make = (name, level=0) => createSessionFromSource(loadGameSourceByName(name), level).session;
 test('visual encoding is global, including arbitrary submitted titles', () => {
@@ -118,7 +119,8 @@ test('Atlas Shrank uses its 18x11 viewport for both PNG and grid',()=>{
     const grid=s.renderIntGrid(),png=renderSessionFrame(s);
     assert.equal(s.engine.getCurrentLevelCells()[0].length,72);
     assert.equal(grid.length,11);assert.equal(grid[0].length,18);
-    assert.equal(png.width,810);assert.equal(png.height,495);
+    // 5x5-pixel sprites, scaled by the configured render scale.
+    assert.equal(png.width,18*5*RENDER_SCALE);assert.equal(png.height,11*5*RENDER_SCALE);
 });
 for(const [name,index] of [['mowing',6],['magnetic',7],['icecrates',11]]) {
     test(`${name}: solving last map immediately reports WIN and all levels`,async()=>{

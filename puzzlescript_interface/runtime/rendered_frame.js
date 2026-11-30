@@ -1,11 +1,13 @@
 const zlib = require('zlib');
 const { BaseUI } = require('puzzlescript');
 
-const MIN_RENDER_SCALE = 9;
-const configuredScale = Number(process.env.PUZZLESCRIPT_RENDER_SCALE ?? MIN_RENDER_SCALE);
-const RENDER_SCALE = Number.isFinite(configuredScale)
-    ? Math.max(MIN_RENDER_SCALE, configuredScale)
-    : MIN_RENDER_SCALE;
+// Pixels per sprite pixel in frame.png. 28 everywhere since 28 Nov 2026 (Docker had 28, a host-run
+// runtime defaulted to 9). Set PUZZLESCRIPT_RENDER_SCALE=9 to reproduce older host-run images.
+const DEFAULT_RENDER_SCALE = 28;
+const RENDER_SCALE = Number(process.env.PUZZLESCRIPT_RENDER_SCALE || DEFAULT_RENDER_SCALE);
+if (!Number.isInteger(RENDER_SCALE) || RENDER_SCALE < 1) {
+    throw new Error('PUZZLESCRIPT_RENDER_SCALE must be a positive integer, not ' + process.env.PUZZLESCRIPT_RENDER_SCALE);
+}
 
 class HeadlessPixelUI extends BaseUI {
     renderLevelScreen() {}
@@ -44,6 +46,7 @@ function makeCrcTable() {
 const CRC_TABLE = makeCrcTable();
 
 function crc32(buffer) {
+    if (zlib.crc32) return zlib.crc32(buffer); // same CRC-32, native (Node >= 20.15 / 22.2)
     let crc = 0xffffffff;
     for (const byte of buffer) {
         crc = CRC_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
@@ -95,16 +98,23 @@ function scaleRgba(width, height, rgba, scale) {
     const scaledWidth = width * scale;
     const scaledHeight = height * scale;
     const scaled = Buffer.alloc(scaledWidth * scaledHeight * 4);
+    const rowBytes = scaledWidth * 4;
+    // Same bytes as a per-pixel nearest-neighbour copy: widen each source row once, then repeat it.
     for (let y = 0; y < height; y++) {
+        const rowStart = y * scale * rowBytes;
+        let target = rowStart;
         for (let x = 0; x < width; x++) {
             const source = (y * width + x) * 4;
-            for (let sy = 0; sy < scale; sy++) {
-                for (let sx = 0; sx < scale; sx++) {
-                    const target =
-                        ((y * scale + sy) * scaledWidth + (x * scale + sx)) * 4;
-                    rgba.copy(scaled, target, source, source + 4);
-                }
+            const r = rgba[source], g = rgba[source + 1], b = rgba[source + 2], a = rgba[source + 3];
+            for (let sx = 0; sx < scale; sx++) {
+                scaled[target++] = r;
+                scaled[target++] = g;
+                scaled[target++] = b;
+                scaled[target++] = a;
             }
+        }
+        for (let sy = 1; sy < scale; sy++) {
+            scaled.copy(scaled, rowStart + sy * rowBytes, rowStart, rowStart + rowBytes);
         }
     }
     return { width: scaledWidth, height: scaledHeight, rgba: scaled };
@@ -218,4 +228,4 @@ function renderSessionFrame(session) {
     };
 }
 
-module.exports = { encodePng, renderSessionFrame, renderSessionVisualGrid };
+module.exports = { RENDER_SCALE, encodePng, renderSessionFrame, renderSessionVisualGrid, visibleScene };

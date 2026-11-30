@@ -1,19 +1,29 @@
 name: puzzlescript-backend
 
+# Changes here (and in docker/backend/) apply only when the containers are recreated
+# (scripts/backend.ps1 rebuild); recreating drops every in-memory game session and scorecard.
+
 services:
   runtime:
     build:
       context: .
       dockerfile: docker/backend/runtime.Dockerfile
     init: true
-    restart: "no"
+    restart: unless-stopped
+    # No memory limit: sessions live only in memory. To cap it, add e.g. `mem_limit: 4g`;
+    # hitting the cap kills the container and every open game session with it.
     environment:
       PORT: "3543"
+      PUZZLESCRIPT_RUNTIME_HOST: "0.0.0.0"
       PUZZLESCRIPT_GRID_ENCODING: ${PUZZLESCRIPT_GRID_ENCODING:-visible-cell-v1}
       # Pixels per sprite pixel in rendered frames (frame.png); 28 since 28 Nov 2026 (was 9).
       PUZZLESCRIPT_RENDER_SCALE: ${PUZZLESCRIPT_RENDER_SCALE:-28}
+      # 1 appends every action to .runtime/game_history.jsonl (off by default; the file grows without bound).
+      PUZZLESCRIPT_GAME_HISTORY: ${PUZZLESCRIPT_GAME_HISTORY:-0}
+      # Sessions idle longer than this are freed.
+      PUZZLESCRIPT_SESSION_TTL_HOURS: ${PUZZLESCRIPT_SESSION_TTL_HOURS:-24}
     ports:
-      - "127.0.0.1:${PORT:-3543}:3543"
+      - "127.0.0.1:${PUZZLESCRIPT_RUNTIME_PORT:-${PORT:-3543}}:3543"
     volumes:
       - ./puzzlescript_interface/games:/app/puzzlescript_interface/games:ro
       - ./puzzlescript_interface/.runtime:/app/puzzlescript_interface/.runtime
@@ -33,10 +43,14 @@ services:
       context: .
       dockerfile: docker/backend/api.Dockerfile
     init: true
-    restart: "no"
+    restart: unless-stopped
     environment:
       ARC_PROXY_PORT: "8000"
       PUZZLESCRIPT_SERVER_URL: http://runtime:3543
+    # Published on every host interface and without authentication: anyone who can reach this machine
+    # on this port can open scorecards and play. Agent containers reach it as host.docker.internal:8000.
+    # "127.0.0.1:${ARC_PROXY_PORT:-8000}:8000" would keep it on this machine; check first that agent
+    # containers still reach it through host.docker.internal on Docker Desktop before switching.
     ports:
       - "${ARC_PROXY_PORT:-8000}:8000"
     volumes:
@@ -45,9 +59,10 @@ services:
       runtime:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/games', timeout=3)"]
+      # Healthy only when the API answers and can reach the runtime.
+      test: ["CMD", "python", "-c", "import os, urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/games', timeout=3); urllib.request.urlopen(os.environ['PUZZLESCRIPT_SERVER_URL'] + '/health', timeout=3)"]
       interval: 5s
-      timeout: 4s
+      timeout: 7s
       retries: 12
     logging:
       driver: json-file

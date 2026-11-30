@@ -12,27 +12,23 @@ from uuid import uuid4
 from harnesses.avo.core.framework import JsonValue, _jsonable
 from harnesses.avo.research_score import rank
 from harnesses.avo.evolution.candidate import (
+    RESERVED_DIRS,
+    RESERVED_FILES,
     CandidateEvaluation,
     RunCandidate,
     validate_candidate_id,
 )
 
 
-_INHERITANCE_EXCLUDES = {
-    ".codex",
-    ".agents",
-    ".tmp",
-    "observations",
-    "AGENTS.md",
-    "AGENTS.override.md",
-    ".avo_rpc",
-    "__pycache__",
-    "AGENT_INTERFACE.md",
-    "MISSION.md",
-    "agent_transcript.jsonl",
-    "avo_tool.py",
-    "drafts",
+# Path parts a child never inherits from its parent's final workspace, compared case-insensitively:
+# agent configuration (the same names RunCandidate.load refuses), framework files and scratch folders.
+_INHERITANCE_EXCLUDES = RESERVED_DIRS | RESERVED_FILES | {
+    ".tmp", "observations", "agent_interface.md", "mission.md", "agent_transcript.jsonl", "avo_tool.py", "drafts",
 }
+
+
+def _excluded(relative: Path) -> bool:
+    return any(part.casefold() in _INHERITANCE_EXCLUDES for part in relative.parts)
 
 
 def _trace_summary(run_dir: Path) -> dict[str, JsonValue] | None:
@@ -201,7 +197,13 @@ class EvolutionStore:
 
         temporary = self.candidates_dir / f".{safe_id}-{uuid4().hex}.tmp"
         try:
-            shutil.copytree(draft, temporary)
+            # Only the candidate's own files, links copied as links (and then refused by load), never followed.
+            temporary.mkdir()
+            for name in ("manifest.json", "STRATEGY.md"):
+                shutil.copy2(draft / name, temporary / name, follow_symlinks=False)
+            seed = candidate.workspace_path
+            if seed.is_dir():
+                shutil.copytree(seed, temporary / seed.name, symlinks=True)
             admitted = RunCandidate.load(temporary)
             temporary.rename(self.candidates_dir / safe_id)
         except Exception:
@@ -220,6 +222,34 @@ class EvolutionStore:
         self._save(payload)
         shutil.rmtree(draft)
         return self.get_candidate(safe_id)
+
+    def set_aside_orphans(self) -> list[str]:
+        """Move candidate folders missing from the lineage to orphans/ and return their names.
+
+        A stop between a registration's rename and its lineage save leaves the copied folder behind while
+        its draft survives; once the folder is set aside the draft can be registered again. Nothing is deleted.
+        """
+        known = {str(item["candidate_id"]) for item in self._load()["candidates"]}
+        moved = []
+        for path in sorted(self.candidates_dir.iterdir()):
+            name = path.name
+            leftover_copy = name.startswith(".x_") and name.endswith(".tmp")
+            unlisted = name not in known and (path / "manifest.json").is_file()
+            if not path.is_dir() or path.is_symlink() or not (leftover_copy or unlisted):
+                continue
+            if not leftover_copy:
+                try:
+                    validate_candidate_id(name)
+                except ValueError:
+                    continue
+            target = self.root / "orphans" / name
+            number = 1
+            while target.exists():
+                target, number = self.root / "orphans" / f"{name}-{number}", number + 1
+            target.parent.mkdir(exist_ok=True)
+            path.rename(target)
+            moved.append(name)
+        return moved
 
     def create_seed(
         self,
@@ -323,7 +353,7 @@ class EvolutionStore:
         shutil.copy2(parent.strategy_path, draft / "STRATEGY.md")
         for source in source_workspace.rglob("*"):
             relative = source.relative_to(source_workspace)
-            if source.is_symlink() or any(part in _INHERITANCE_EXCLUDES for part in relative.parts):
+            if source.is_symlink() or _excluded(relative):
                 continue
             if not source.is_file():
                 continue
@@ -380,7 +410,7 @@ class EvolutionStore:
                     for path in final_workspace.rglob("*.md")
                     if path.is_file()
                     and not path.is_symlink()
-                    and path.name not in _INHERITANCE_EXCLUDES
+                    and not _excluded(Path(path.name))
                 )[:20]
                 for path in note_files:
                     relative = path.relative_to(final_workspace).as_posix()

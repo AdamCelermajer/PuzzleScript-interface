@@ -15,7 +15,7 @@ uv run python scripts/vast/campaign.py rent <OFFER> --yes    # billing starts
 uv run python scripts/vast/campaign.py setup                 # model download, the server: ~15 min
 uv run python scripts/vast/campaign.py tunnels               # connects this PC to the server
 uv run python scripts/vast/campaign.py check                 # a real call, then a 3-move batch
-uv run python scripts/vast/campaign.py launch --yes          # the 6-run batch, plus the watcher
+uv run python scripts/vast/campaign.py launch --yes          # the 3-run batch (agent-driven), plus the watcher
 uv run python scripts/vast/campaign.py status                # any time: health, recording, the machine's cost so far
 uv run python scripts/vast/campaign.py resume <RUN FOLDER>   # by hand; the watcher does this itself
 uv run python scripts/vast/campaign.py destroy --yes         # ends the rental; the watcher does this itself
@@ -43,7 +43,7 @@ The watcher runs on this PC, apart from any chat, and every 2 minutes:
 | Image | `vastai/vllm:v0.31.0-cuda-13.0`, 150 GB disk |
 | Weights | `Qwen/Qwen3.8-27B-FP8` (public, 29 GB) |
 | Server | all 4 GPUs on port 18000, the 21 Oct flags: FP8 KV cache, MTP 2, prefix caching, 262,144 context, up to 16 sequences |
-| This PC | `localhost:18100`, by SSH with `~/.ssh/vastai_ed25519`, reconnecting by itself |
+| This PC | `localhost:18100`, by SSH with `_local/vast/vastai_ed25519` (gitignored; `~/.ssh/vastai_ed25519` still works, with a warning), reconnecting by itself |
 | OpenCode | `vast/q3.8-27b-fp8`, reached at `host.docker.internal:18100`; the harness writes its provider, limits and thinking at session start |
 | Thinking | xhigh, set by the server and sent by the harness in every request |
 | Sampling | temperature 1.0, top_p 0.95, top_k 20: the server's defaults, as on 21 Oct |

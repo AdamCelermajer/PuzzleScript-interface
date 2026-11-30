@@ -22,7 +22,7 @@ import requests
 from fastapi import APIRouter, Body, HTTPException, Query, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from workbench.catalog import ROOT, read_json, snapshot
+from workbench.catalog import ROOT, read_json, recent_snapshot
 
 GAMES_JSON = Path("benchmark/games.json")
 GAME_ID_RE = re.compile(r"^ps_[a-z0-9_]+-v\d+$")
@@ -107,6 +107,12 @@ def measured_by_game(runs: list[dict]) -> dict[str, dict]:
     return result
 
 
+def arc_base_url() -> str:
+    """The local PuzzleScript ARC service as the host reaches it (honours ARC_PROXY_PORT)."""
+    return (os.environ.get("BENCHMARK_PLAY_BACKEND_URL")
+            or f"http://localhost:{os.environ.get('ARC_PROXY_PORT', '8000')}").rstrip("/")
+
+
 def _empty_measured() -> dict:
     return {"runs": 0, "solved_runs": 0, "best_levels": None, "by_agent": {}}
 
@@ -121,8 +127,7 @@ def create_router(root: Path = ROOT, backend_url: str | None = None,
     measured_cache: dict[str, Any] = {}
     sessions: dict[str, dict] = {}
     sessions_lock = threading.Lock()
-    base_url = (backend_url or os.environ.get("BENCHMARK_PLAY_BACKEND_URL")
-                or f"http://localhost:{os.environ.get('ARC_PROXY_PORT', '8000')}").rstrip("/")
+    base_url = (backend_url or arc_base_url()).rstrip("/")
 
     def post(path: str, body: dict) -> dict:
         if backend_post:
@@ -148,7 +153,7 @@ def create_router(root: Path = ROOT, backend_url: str | None = None,
 
     def refresh_measured() -> None:
         try:
-            data = run_snapshot() if run_snapshot else snapshot(root, containers={})
+            data = run_snapshot() if run_snapshot else recent_snapshot(root, MEASURED_TTL_SECONDS)
             measured_cache.update(at=time.monotonic(), checked_at=data.get("checked_at", time.time()),
                                   runs=data.get("runs", []), warnings=data.get("warnings", []),
                                   by_game=measured_by_game(data.get("runs", [])))
@@ -483,6 +488,16 @@ def create_router(root: Path = ROOT, backend_url: str | None = None,
         finally:
             record["busy"].release()
         return frame_payload(session, record, response)
+
+    def close_all_sessions() -> None:
+        """API shutdown: close every manual-play scorecard still open."""
+        with sessions_lock:
+            records = list(sessions.values())
+            sessions.clear()
+        for record in records:
+            close_scorecard(record)
+
+    router.on_shutdown.append(close_all_sessions)
 
     @router.delete("/benchmarks/play/{session}")
     def close_play(session: str):

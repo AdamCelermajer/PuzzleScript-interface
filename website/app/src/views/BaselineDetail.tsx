@@ -111,7 +111,7 @@ function Replay({ runId, record, live, index, setIndex }: { runId: string; recor
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return
+      if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return
       if (event.key === 'ArrowLeft') setIndex(Math.max(1, position - 1))
       if (event.key === 'ArrowRight') setIndex(position + 1 >= total ? null : position + 1)
     }
@@ -192,11 +192,11 @@ function Events({ runId, record, onMore }: { runId: string; record: RunRecord; o
     }
     return legacy.data ? fromLegacyTranscript(legacy.data) : []
   }, [record.agent_events, record.prompts, legacy.data])
+  const pins = usePins(runId)
+  const actions = usePinActions()
   if (legacyFile && legacy.isLoading) return <Loading label="Reading transcript…" />
   if (legacy.error) return <ErrorBox error={legacy.error} />
   const events = record.agent_events
-  const pins = usePins(runId)
-  const actions = usePinActions()
   const keys = new Map((pins.data ?? []).map((p) => [p.key, p.id]))
   const togglePin = (item: TimelineItem) => {
     const existing = keys.get(pinKey(item))

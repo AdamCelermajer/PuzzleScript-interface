@@ -88,6 +88,12 @@ def test_claude_commands_session_id_resume_and_web_tools(tmp_path):
     assert first[-3:] == ["--disallowedTools", "WebSearch", "WebFetch"]
     assert "--dangerously-skip-permissions" in first
     assert session.env["CLAUDE_CONFIG_DIR"].startswith(str(tmp_path / "private"))
+    # The first attempt failed before the CLI reported the session: a fresh --session-id, never --resume.
+    retried = session.command("hello", [])
+    assert "--resume" not in retried and retried[retried.index("--session-id") + 1] != first[first.index("--session-id") + 1]
+    session.normalize({"type": "system", "subtype": "init", "session_id": session.session_id})
+    assert "--resume" not in session.command("hello", [])  # init comes before the first API call
+    session.normalize({"type": "assistant", "session_id": session.session_id, "message": {"content": []}})
     resumed = session.command("again", [])
     assert resumed[resumed.index("--resume") + 1] == session.session_id and "--session-id" not in resumed
 
@@ -308,7 +314,9 @@ def test_antigravity_prefixes_system_prompt_once_and_installs_web_hook(tmp_path)
     assert first[first.index("-p") + 1].startswith("SYSTEM PROMPT\n\n---\n\ngo")
     assert "frame.png" in first[first.index("-p") + 1]
     assert "--dangerously-skip-permissions" in first and first[first.index("--effort") + 1] == "low"
-    session.session_id, session.turn_number = "conv-1", 2
+    session.turn_number = 2  # the first turn failed before agy gave a conversation id: still instructed
+    assert session.command("go", [])[first.index("-p") + 1].startswith("SYSTEM PROMPT\n\n---\n\ngo")
+    session.session_id, session.turn_number = "conv-1", 3
     resumed = session.command("next", [])
     assert resumed[resumed.index("-p") + 1] == "next" and resumed[-2:] == ["--conversation", "conv-1"]
 
@@ -421,3 +429,80 @@ def test_session_classes_are_registered():
     assert isinstance(create_session("claude-code"), ClaudeCodeSession)
     assert isinstance(create_session("opencode"), OpenCodeSession)
     assert isinstance(create_session("antigravity"), AntigravitySession)
+
+
+def test_close_deletes_the_private_directory_and_a_failed_prepare_cleans_up(tmp_path, monkeypatch):
+    session = started("claude-code", tmp_path, "claude-haiku-5-5")
+    private, recorder = session.private, session.recorder
+    assert private.is_dir() and private.parent == tmp_path / "private"
+    session.close()
+    session.close()  # twice is harmless
+    assert not private.exists() and session.recorder is None and recorder._server is None
+    never_started = create_session("codex")
+    never_started.close()  # never started: nothing deleted (its private path is still ".")
+    assert Path(".").resolve().is_dir()
+
+    stopped = []
+
+    def failing_prepare(self):
+        stopped.append(self.recorder)
+        raise AgentError("no endpoint")
+
+    monkeypatch.setattr(ClaudeCodeSession, "prepare", failing_prepare)
+    with pytest.raises(AgentError):
+        started("claude-code", tmp_path / "b", "claude-haiku-5-5")
+    assert stopped[0]._server is None and list((tmp_path / "private").iterdir()) == []
+
+
+def test_a_command_that_cannot_start_is_an_agent_error(tmp_path, monkeypatch):
+    session = started("codex", tmp_path, "gpt-5.6-sol")
+
+    def too_long(*args, **kwargs):
+        raise OSError(7, "Argument list too long")
+
+    with monkeypatch.context() as patch:
+        patch.setattr("agents.base.subprocess.Popen", too_long)
+        with pytest.raises(AgentError, match="could not start.*longest argument 200000"):
+            session.turn("x" * 200_000)
+    # Any other OSError (here: the raw log cannot be opened) is not reported as a start failure.
+    monkeypatch.setattr("agents.base.EventLog.raw_path", lambda self, turn: tmp_path)
+    with pytest.raises(OSError):
+        session.turn("hi")
+    session.close()
+
+
+def test_opencode_tool_source_quotes_each_command_word():
+    from agents.opencode import tool_source
+    source = tool_source({"name": "do", "description": "D", "argument": "action",
+                          "command": ["python", "/opt/my game/game`s.py", "${HOME}", "do"]}, Path("/w"))
+    line = next(text for text in source.splitlines() if "Bun.$`" in text)
+    # Plain words stay as they are; the others are JavaScript strings, which Bun passes as one argument each,
+    # exactly as written (no shell quoting, no backslashes left in them).
+    assert line.strip().startswith('const result = await Bun.$`python ${"/opt/my game/game`s.py"} ${"${HOME}"} do '
+                                   '${args.action}`')
+    assert 'describe("")' in source  # no argument_description: an empty one, not a KeyError
+
+
+def test_opencode_restore_takes_file_names_only_and_the_real_picture_type(tmp_path):
+    from agents.opencode_restore import _attachment
+    (tmp_path / "0001-image-1.jpg").write_bytes(b"\xff\xd8\xff" + b"J" * 10)
+    picture = _attachment({"image_url": {"url": "[image saved as 0001-image-1.jpg]"}}, tmp_path)
+    assert picture["mime"] == "image/jpeg" and picture["url"].startswith("data:image/jpeg;base64,")
+    (tmp_path.parent / "outside.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    assert _attachment({"image_url": {"url": "[image saved as ../outside.png]"}}, tmp_path) is None
+
+
+def test_bare_chat_sends_the_real_picture_type_and_stops_at_the_deadline(tmp_path, monkeypatch):
+    import time
+    from agents.chat import ChatTimeout, OpenRouterChat
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    chat = OpenRouterChat("vendor/model", "low")
+    jpeg = tmp_path / "frame.jpg"
+    jpeg.write_bytes(b"\xff\xd8\xff" + b"J" * 10)
+    view = chat._view([{"role": "user", "content": [{"type": "image_path", "path": str(jpeg)}]}])
+    assert view[0]["content"][0]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    posted = []
+    monkeypatch.setattr(chat, "_post", lambda payload, timeout=None: posted.append(timeout))
+    with pytest.raises(ChatTimeout):
+        chat.complete([{"role": "user", "content": "hi"}], deadline=time.monotonic() - 1)
+    assert posted == []

@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 from typing import Protocol
 
-from agents.codex import find_codex_bin as _find_codex_bin
+from agents.codex import DISABLED_CONFIG, find_codex_bin as _find_codex_bin
 
 
 SOURCE_BRIEF = """
@@ -116,7 +116,9 @@ class CodexPaperAssistant:
 
         self.working_directory.mkdir(parents=True, exist_ok=True)
         codex_bin = _find_codex_bin()
-        sdk_config = CodexConfig(codex_bin=codex_bin) if codex_bin else None
+        # Host-side session on Adam's login: read-only sandbox, every approval denied, and the same
+        # tools switched off as for the Codex agent (web search, browser, apps, plugins, memories).
+        sdk_config = CodexConfig(codex_bin=codex_bin, config_overrides=DISABLED_CONFIG)
         transcript = "\n".join(
             f"{turn['role'].upper()}: {turn['content']}"
             for turn in (history or [])[-8:]

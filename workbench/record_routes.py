@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import bisect
 import json
+import os
 import re
+import threading
+import time
+from collections import OrderedDict
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,6 +25,72 @@ RECORD_FILES = ("run_spec.json", "run_config.json", "result.json", "error.json",
                 "world_model.md", "solver.py", "player.log", "launcher.json", "adoption.json", "harness2_config.json")
 AGENT_EVENT_FIELDS = ("schema", "t", "session", "role", "turn", "type", "text", "output", "exit_code", "tool",
                       "usage", "harness", "model")
+
+
+class LRU:
+    """A small bounded, thread-safe dict: the oldest entries go first."""
+
+    def __init__(self, size: int) -> None:
+        self.size, self.items, self.lock = size, OrderedDict(), threading.Lock()
+
+    def get(self, key):
+        with self.lock:
+            if key not in self.items:
+                return None
+            self.items.move_to_end(key)
+            return self.items[key]
+
+    def put(self, key, value) -> None:
+        with self.lock:
+            self.items[key] = value
+            self.items.move_to_end(key)
+            while len(self.items) > self.size:
+                self.items.popitem(last=False)
+
+
+CALL_USAGE = LRU(50_000)  # (file, mtime_ns, size) -> one call's usage contribution
+HAS_CALLS = LRU(2_000)  # run folder -> (checked at, found)
+NO_CALLS_RECHECK_SECONDS = 30
+
+
+def has_calls(path: Path) -> bool:
+    """Whether any session of the run recorded model calls; stops at the first calls/0001.json."""
+    from workbench.prompt_build import SKIP
+    cached = HAS_CALLS.get(str(path))
+    if cached and (cached[1] or time.monotonic() - cached[0] < NO_CALLS_RECHECK_SECONDS):
+        return cached[1]
+    found = False
+    for current, dirs, _files in os.walk(path):
+        if os.path.isfile(os.path.join(current, "calls", "0001.json")):
+            found = True
+            break
+        dirs[:] = [d for d in dirs if d not in SKIP and not d.startswith(".")]
+    HAS_CALLS.put(str(path), (time.monotonic(), found))
+    return found
+
+
+def call_contribution(item: Path) -> dict | None:
+    """One recorded call's share of /record/usage, cached until the file changes; None if not a model call."""
+    from workbench.run_tokens import call_usage
+    try:
+        stat = item.stat()
+    except OSError:
+        return None
+    key = (str(item), stat.st_mtime_ns, stat.st_size)
+    cached = CALL_USAGE.get(key)
+    if cached is not None:
+        return cached or None
+    record = read_json(item)
+    value: dict = {}
+    if record.get("method") == "POST":
+        used = (record.get("response") or {}).get("usage") or {}
+        tokens = call_usage(used)
+        cost = used.get("cost") if isinstance(used, dict) else None
+        priced = isinstance(cost, (int, float)) and not isinstance(cost, bool)
+        value = {"seconds": float(record.get("seconds") or 0), **tokens,
+                 "cost_usd": float(cost) if priced else 0.0, "priced": priced}
+    CALL_USAGE.put(key, value)
+    return value or None
 
 
 def agent_events_path(path: Path) -> Path | None:
@@ -153,7 +223,7 @@ def add_routes(router: APIRouter, root: Path) -> None:
                 "rollouts": [{"label": p.name, "result": read_json(p / "result.json") or None,
                               "latest_transition": last_record(p / "transitions.jsonl")} for p in rollouts],
                 "adoption": read_json(path / "adoption.json") or None,
-                "has_calls": any(path.rglob("calls/0001.json")),
+                "has_calls": has_calls(path),
                 **harness2_views(path)}
 
     def harness2_views(path: Path) -> dict:
@@ -195,14 +265,18 @@ def add_routes(router: APIRouter, root: Path) -> None:
             pass
         raise HTTPException(404, "Transition not found")
 
-    def history_files(folder: Path) -> dict[str, str]:
-        files = {}
+    def history_names(folder: Path) -> list[str]:
+        names = []
         for item in sorted(folder.rglob("*")):
             name = item.relative_to(folder).as_posix()
             if (item.is_file() and not item.is_symlink() and item.resolve().is_relative_to(folder.resolve())
                     and not any(p.startswith(".") for p in Path(name).parts)):
-                files[name] = item.read_text(encoding="utf-8", errors="replace")[:200_000]
-        return files
+                names.append(name)
+        return names
+
+    def history_files(folder: Path) -> dict[str, str]:
+        return {name: (folder / name).read_text(encoding="utf-8", errors="replace")[:200_000]
+                for name in history_names(folder)}
 
     @router.get("/record/notes_history")
     def notes_history(run: str = Query(...)):
@@ -239,7 +313,7 @@ def add_routes(router: APIRouter, root: Path) -> None:
                 moves.setdefault(game_turns[produced - 1].get("turn"), transition.get("action_index"))
         return {"turns": [{"turn": number, "kind": turns.get(number, {}).get("turn_kind"),
                            "timestamp": turns.get(number, {}).get("timestamp"), "action_index": moves.get(number),
-                           "files": list(history_files(folders[number]))} for number in sorted(folders)]}
+                           "files": history_names(folders[number])} for number in sorted(folders)]}
 
     @router.get("/record/notes_history/turn")
     def notes_history_turn(run: str = Query(...), turn: int = Query(..., ge=1, le=999999)):
@@ -335,23 +409,18 @@ def add_routes(router: APIRouter, root: Path) -> None:
             raise HTTPException(400, str(exc)) from exc
         total = {"calls": 0, "input": 0, "output": 0, "reasoning": 0, "cached": 0, "model_seconds": 0.0,
                  "cost_usd": 0.0, "priced_calls": 0}
+        # One convention for every API dialect (workbench/run_tokens.py): input includes cache hits.
         for folder in call_folders(path):
             for item in folder.glob("[0-9][0-9][0-9][0-9].json"):
-                record = read_json(item)
-                if record.get("method") != "POST":
+                call = call_contribution(item)
+                if call is None:
                     continue
                 total["calls"] += 1
-                total["model_seconds"] += float(record.get("seconds") or 0)
-                used = (record.get("response") or {}).get("usage") or {}
-                number = lambda *keys: next((v for v in (used.get(k) for k in keys) if isinstance(v, (int, float))), 0)
-                total["input"] += number("prompt_tokens", "input_tokens")
-                total["output"] += number("completion_tokens", "output_tokens")
-                total["reasoning"] += (used.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0
-                total["cached"] += ((used.get("prompt_tokens_details") or {}).get("cached_tokens")
-                                    or used.get("cache_read_input_tokens") or 0)
-                if isinstance(used.get("cost"), (int, float)):
-                    total["cost_usd"] += used["cost"]
-                    total["priced_calls"] += 1
+                total["model_seconds"] += call["seconds"]
+                for key in ("input", "output", "reasoning", "cached"):
+                    total[key] += call[key]
+                total["cost_usd"] += call["cost_usd"]
+                total["priced_calls"] += call["priced"]
         launcher, result = read_json(path / "launcher.json"), path / "result.json"
         started = launcher.get("started_at") or (read_run_spec(path) or {}).get("created_at")
         ended = (datetime.fromtimestamp(result.stat().st_mtime, timezone.utc).isoformat()

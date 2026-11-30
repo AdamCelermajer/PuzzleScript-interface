@@ -6,12 +6,13 @@ from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping, Protocol
+from typing import Any, Callable, Mapping, Protocol
 
 from harnesses.avo.core.profile import load_profile
+from harnesses.avo.core.run_store import RunStore
 from harnesses.avo.evolution.candidate import CandidateEvaluation, RunCandidate
 from harnesses.avo.run_once import PlayerRunSettings, execute_player_run
-from harnesses.avo.isolation import new_workspace, cleanup_private_directory
+from harnesses.avo.isolation import IsolationError, new_workspace, cleanup_private_directory
 
 
 class RunCandidateEvaluator(Protocol):
@@ -43,6 +44,9 @@ class CandidateEvaluator:
 
     def __init__(self, config: PlayerEvaluationConfig) -> None:
         self.config = config
+        # The campaign's remaining wall seconds (None = unlimited), set by evolve: a research session
+        # never outlives the campaign.
+        self.wall_remaining: Callable[[], float | None] | None = None
 
     def evaluate(
         self,
@@ -53,6 +57,11 @@ class CandidateEvaluator:
         # A research budget schedule (AVO3) sets this attempt's moves.
         player = self.config.player if research_moves is None else replace(
             self.config.player, max_environment_steps=research_moves)
+        remaining = self.wall_remaining() if self.wall_remaining is not None else None
+        if remaining is not None:  # 0 means unlimited, so the cap never goes below one second
+            cap = max(1.0, remaining)
+            player = replace(player, max_wall_seconds=min(player.max_wall_seconds, cap)
+                             if player.max_wall_seconds > 0 else cap)
         start_level = research_start_level(self.config.level_progress)
         # Loading here, rather than in __init__, constructs a fresh profile/environment
         # for every x_i.
@@ -61,6 +70,13 @@ class CandidateEvaluator:
         generation_dir = run_dir.resolve()
         clean_layout = generation_dir == candidate.root.resolve()
         research_dir = generation_dir / "research" if clean_layout else generation_dir
+        if research_dir.is_dir() and any(research_dir.iterdir()):
+            # A crashed attempt left its record here; a retry starts a fresh one beside it
+            # (appending evidence while frame numbering restarts would mix the two sessions).
+            number = 1
+            while research_dir.with_name(f"{research_dir.name}.crashed-{number}").exists():
+                number += 1
+            research_dir.rename(research_dir.with_name(f"{research_dir.name}.crashed-{number}"))
         research_dir.mkdir(parents=True, exist_ok=True)
         # Keep work outside the repository's AGENTS/config chain. Linux cleanup
         # follows verified archival; Windows retains its ACL-safe behavior.
@@ -68,15 +84,27 @@ class CandidateEvaluator:
             workspace = Path(raw).resolve()
             if candidate.workspace_path.is_dir():
                 shutil.copytree(candidate.workspace_path, workspace, dirs_exist_ok=True)
-            result = execute_player_run(
-                loaded_profile=loaded,
-                output_dir=research_dir,
-                workspace=workspace,
-                settings=player,
-                candidate_id=candidate.candidate_id,
-                candidate_strategy=candidate.strategy(),
-                run_metadata={"parent_ids": list(candidate.parent_ids)},
-            )
+            try:
+                result = execute_player_run(
+                    loaded_profile=loaded,
+                    output_dir=research_dir,
+                    workspace=workspace,
+                    settings=player,
+                    candidate_id=candidate.candidate_id,
+                    candidate_strategy=candidate.strategy(),
+                    run_metadata={"parent_ids": list(candidate.parent_ids)},
+                )
+            except BaseException:
+                # Keep what the failed session wrote with its record, then free the scratch workspace.
+                try:
+                    RunStore.create(research_dir).archive_agent_workspace(workspace)
+                except Exception:
+                    pass
+                try:
+                    cleanup_private_directory(workspace)
+                except IsolationError:
+                    pass  # never hide the session's own failure behind a cleanup refusal
+                raise
             if self.config.level_progress is not None:
                 # The next session starts at the level this one stopped on (never before this one's start).
                 reached, total = int(result.summary["best_levels_completed"]), int(result.summary["win_levels"])
@@ -123,6 +151,7 @@ class CandidateEvaluator:
         combined_score = {
             "research_levels_completed": levels,
             "actions_to_best": result.summary["actions_to_best"],
+            "levels_gained": result.summary.get("levels_gained"),
             "win_levels": win_levels,
             "research_fitness": result.task.fitness,
             "research_score": result.task.score,

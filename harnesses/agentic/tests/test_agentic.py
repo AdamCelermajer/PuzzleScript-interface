@@ -173,7 +173,7 @@ def test_the_prompt_is_the_shared_one_and_notes_are_mirrored_live(tmp_path, monk
     session = NoteTaker([[("do", "ACTION4")]])
     monkeypatch.setattr(player, "create_session", lambda agent_id: session)
     play(Corridor(), tmp_path / "out", agent="opencode", model="m", effort="low", provider="",
-         max_steps=10, max_wall_seconds=0, harness_dir=harness, notes=True)
+         max_steps=10, max_wall_seconds=0, harness_dir=harness)
     assert session.system_prompt == baseline_prompt.system_prompt("agent", False, session.script)  # no tools: its path
     assert session.instructions[0] == baseline_prompt.first_message(10, 1, Corridor().reset())
     assert (tmp_path / "out" / "workspace" / "notes" / "strategy.md").read_text() == "ACTION4 = right"

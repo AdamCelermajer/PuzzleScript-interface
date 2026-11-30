@@ -5,6 +5,7 @@ import json
 import math
 import os
 import subprocess
+import threading
 import time
 from pathlib import Path
 from urllib.parse import quote
@@ -329,16 +330,21 @@ def archived_runs(root: Path = ROOT) -> set[str]:
     return {r for r in runs if isinstance(r, str)} if isinstance(runs, list) else set()
 
 
+_archive_lock = threading.Lock()
+
+
 def set_archived(run_ids: list[str], archived: bool, root: Path = ROOT) -> set[str]:
-    for run_id in run_ids:
-        run_path(run_id, root)  # rejects ids outside the repository
-    current = archived_runs(root)
-    current = current | set(run_ids) if archived else current - set(run_ids)
-    path = root / ARCHIVED
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps({"runs": sorted(current)}, indent=2) + "\n", encoding="utf-8")
-    temporary.replace(path)
+    from workbench.experiments import write_json  # atomic, one staging file per save
+    with _archive_lock:
+        current = archived_runs(root)
+        for run_id in run_ids:
+            # Rejects ids outside the artifact roots; a deleted run may still leave the archive.
+            if not run_path(run_id, root).is_dir() and not (run_id in current and not archived):
+                raise ValueError(f"No such run: {run_id}")
+        current = current | set(run_ids) if archived else current - set(run_ids)
+        path = root / ARCHIVED
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_json(path, {"runs": sorted(current)})
     return current
 
 
@@ -355,6 +361,45 @@ def stopped_runs(job_dir: Path) -> set[str]:
 def job_run_name(row: dict) -> str:
     """A batch row's run folder name (`run-0001`), the key of the per-run stop."""
     return Path(str(row.get("output") or "")).name
+
+
+_recent: dict[str, tuple[float, dict]] = {}
+_recent_lock = threading.Lock()
+RECENT_LIMIT_SECONDS = 120  # an older copy (e.g. after a night) is rebuilt before it is served
+
+
+def remember_snapshot(root: Path, data: dict) -> None:
+    """Offer a fresh snapshot (e.g. the /catalog rebuild) to `recent_snapshot` readers."""
+    _recent[str(root)] = (time.monotonic(), data)
+
+
+def recent_snapshot(root: Path = ROOT, max_age: float = 15) -> dict:
+    """One shared run-tree scan for the pages that only need it every few seconds (results,
+    benchmarks, diary, comparisons). A copy older than `max_age` is still returned at once while one
+    background scan (without the Docker probe) replaces it; a missing copy, or one older than
+    RECENT_LIMIT_SECONDS, is rebuilt while the caller waits."""
+    def rebuild() -> dict:
+        data = snapshot(root, containers={})
+        remember_snapshot(root, data)
+        return data
+
+    def refresh() -> None:
+        try:
+            rebuild()
+        except Exception:  # keep the previous copy; the next caller retries
+            pass
+        finally:
+            _recent_lock.release()
+
+    limit = max(max_age, RECENT_LIMIT_SECONDS)
+    hit = _recent.get(str(root))
+    if hit is None or time.monotonic() - hit[0] > limit:
+        with _recent_lock:
+            hit = _recent.get(str(root))
+            return hit[1] if hit and time.monotonic() - hit[0] <= limit else rebuild()
+    if time.monotonic() - hit[0] > max_age and _recent_lock.acquire(blocking=False):
+        threading.Thread(target=refresh, daemon=True).start()
+    return hit[1]
 
 
 def snapshot(root: Path = ROOT, containers: dict | None = None) -> dict:
@@ -401,7 +446,9 @@ def snapshot(root: Path = ROOT, containers: dict | None = None) -> dict:
         is_avo = (path / "evolution_config.json").is_file()
         config = read_json(path / ("evolution_config.json" if is_avo else "run_config.json"))
         owner = owners.get(run_id)
-        recovery = read_json(path.parent / "recovery.json") if is_avo and owner else {}
+        # A resumed AVO campaign marks its run folder; a continued run marks itself (workbench/runs.py).
+        recovery = read_json(path.parent / "recovery.json") if is_avo and owner else (
+            read_json(path / "recovery.json") if not is_avo else {})
         # The container mounts the run folder at /results (AVO records into its campaign/ subfolder).
         container = containers.get(str((path.parent if is_avo else path).resolve()).casefold())
         status, status_source = "unconfirmed", "No current process confirmation"
@@ -448,7 +495,8 @@ def snapshot(root: Path = ROOT, containers: dict | None = None) -> dict:
         transition = last_record(path / "transitions.jsonl") if not is_avo else {}
         spec = normalized_spec(path, config, is_avo)
         rollouts = harness2_rollouts(path, spec["options"]) if spec["harness"] == "harness2" else None
-        fitness = [e["fitness"] for e in evaluations if isinstance(e.get("fitness"), (int, float))]
+        fitness = [e["fitness"] for e in evaluations if isinstance(e.get("fitness"), (int, float))
+                   and not isinstance(e["fitness"], bool) and math.isfinite(e["fitness"])]
         solved = result.get("success" if is_avo else "solved") is True or any(e.get("success") is True for e in evaluations)
         activity = modified([path / "run_config.json", path / "evolution_config.json", path / "lineage.json",
                              path / "result.json", path / "evolution_summary.json", path / "transitions.jsonl",
@@ -457,7 +505,8 @@ def snapshot(root: Path = ROOT, containers: dict | None = None) -> dict:
         batch = owner[0] if owner else ("/".join(run_id.split("/")[:2]) if run_id.startswith("output/avo-") else str(path.parent.relative_to(root)).replace("\\", "/"))
         can_resume = bool(is_avo and owner and owner[1].get("status") == "failed"
                           and not recovery.get("resumed_as") and not container and not needs_assistance)
-        can_continue = not is_avo and result.get("reason") == "step_budget_exhausted" and not solved
+        can_continue = (not is_avo and result.get("reason") == "step_budget_exhausted" and not solved
+                        and not recovery.get("resumed_as"))
         rows.append({"id": run_id, "kind": "avo" if is_avo else "codex", "batch": batch,
                      **agent_identity(config),
                      **({"agent_backend": spec["agent"]} if spec["spec_source"] == "run_spec" else {}),
@@ -473,7 +522,9 @@ def snapshot(root: Path = ROOT, containers: dict | None = None) -> dict:
                      "log_href": f"/api/workbench/experiments/log?job={quote(owner[0], safe='')}&run={quote(Path(owner[1]['output']).name)}" if owner else None,
                      # Per-run stop (`POST /experiments/stop-run?job=<batch>&run=<job_run>`).
                      "job_run": (job_run_name(owner[1]) or None) if owner else None,
-                     "can_stop": bool(owner and owner[2] and owner[1].get("status") in {"queued", "starting", "running"}
+                     # A stale worker cannot act, but its run's own container can still be removed.
+                     "can_stop": bool(owner and owner[1].get("status") in {"queued", "starting", "running"}
+                                      and (owner[2] or str(container or "").startswith("ps-agent-"))
                                       and run_id not in stopped_ids),
                      "game_id": ((config.get("profile_settings") or {}).get("game_id") if is_avo else config.get("game_id")) or spec["game_id"],
                      "model": ((config.get("player") or {}).get("model") if is_avo else config.get("model")) or spec["model"],
@@ -518,6 +569,9 @@ def snapshot(root: Path = ROOT, containers: dict | None = None) -> dict:
         job["needs_assistance"] = any(row.get("needs_assistance") for row in rows if row["id"] in child_ids)
         if job["needs_assistance"]:
             job["can_resume"] = False
+        if job["status"] == "unconfirmed" and any(str(row.get("container") or "").startswith("ps-agent-")
+                                                  for row in rows if row["id"] in child_ids):
+            job["can_stop"] = True  # the worker is gone; Stop removes these containers directly
         if job["status"] == "unconfirmed" and child_ids and all(child_id in terminal_children for child_id in child_ids):
             job["status"] = ("failed" if any(terminal_children[child_id] == "failed" for child_id in child_ids)
                              else "cancelled" if any(terminal_children[child_id] == "cancelled" for child_id in child_ids)

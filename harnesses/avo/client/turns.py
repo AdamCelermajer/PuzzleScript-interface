@@ -108,6 +108,8 @@ def drive_turns(
         with transcript_path.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps({"turn": turn_number, "recorded_at": datetime.now(timezone.utc).isoformat(),
                                      "response": final_response}, sort_keys=True) + "\n")
+        if getattr(gateway, "fatal", None) is not None:
+            break  # an infrastructure failure: no more turns and no report; the caller re-raises it
 
         status = gateway.handle("status")
         if reporting:
@@ -175,6 +177,8 @@ class CliAgent:
         transcript_path = workspace_path / "agent_transcript.jsonl"
         analysis = Path(self.config.analysis_dir or tempfile.mkdtemp(prefix="avo-analysis-")).resolve()
         session = create_session(self.config.agent)
+        # An infrastructure failure inside a tool ends the turn at the next model step.
+        session.stop_check = lambda: getattr(gateway, "fatal", None) is not None
         server = tool_server or FileToolServer(gateway, workspace_path)  # type: ignore[arg-type]
         server.start()
         try:
@@ -196,5 +200,8 @@ class CliAgent:
         finally:
             server.stop()
             session.close()
+        fatal = getattr(gateway, "fatal", None)
+        if fatal is not None:
+            raise fatal
         return AgentRunResult(finish_reason=gateway.finish_reason, terminal=gateway.terminal, turns=turns,
                               final_response=final_response, transcript_path=transcript_path)

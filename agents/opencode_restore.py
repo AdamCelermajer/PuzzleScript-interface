@@ -12,8 +12,10 @@ import time
 from pathlib import Path
 from typing import Any
 
+from agents.chat import image_type
+
 MEDIA_NOTE = "Attached media from tool result:"
-SAVED_IMAGE = re.compile(r"\[image saved as ([^\]]+)\]")
+SAVED_IMAGE = re.compile(r"\[image saved as ([^\]/\\]+)\]")  # a file name only (agents/recorder.py IMAGE_NOTE)
 VERSION = "1.19.5"
 
 
@@ -28,8 +30,10 @@ def _attachment(part: dict, images: Path) -> dict | None:
     found = SAVED_IMAGE.search(str((part.get("image_url") or {}).get("url", "")))
     if not found or not (images / found[1]).is_file():
         return None
-    data = base64.b64encode((images / found[1]).read_bytes()).decode()
-    return {"type": "file", "mime": "image/png", "filename": found[1], "url": f"data:image/png;base64,{data}"}
+    raw = (images / found[1]).read_bytes()
+    mime = (image_type(raw) or ("image/png", ""))[0]
+    data = base64.b64encode(raw).decode()
+    return {"type": "file", "mime": mime, "filename": found[1], "url": f"data:{mime};base64,{data}"}
 
 
 class _Ids:

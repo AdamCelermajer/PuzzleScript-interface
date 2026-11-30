@@ -48,3 +48,10 @@ export function firstSuccess(evaluations: Pick<EvaluationInput, 'success'>[]): n
   const index = evaluations.findIndex((e) => e.success === true)
   return index < 0 ? null : index + 1
 }
+
+/** Action of the last change in a `levelCurve` (for a solved run, the action that solved it), or null. */
+export function lastLevelAction(points: { x: number; y: number }[]): number | null {
+  let action: number | null = null
+  for (let i = 1; i < points.length; i++) if (points[i].y !== points[i - 1].y) action = points[i].x
+  return action
+}

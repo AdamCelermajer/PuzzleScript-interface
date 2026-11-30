@@ -3,6 +3,7 @@ served by record_routes.py, its recorded model calls and Prompt build by calls_r
 from __future__ import annotations
 
 import json
+import math
 import re
 import shutil
 import subprocess
@@ -18,7 +19,37 @@ from fastapi import APIRouter, Body, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
 from pydantic import BaseModel, Field, ValidationError, field_validator, model_validator
 
-from workbench.catalog import ROOT, STOPPED_RUNS, job_run_name, read_json, run_path, snapshot
+from workbench.catalog import ROOT, STOPPED_RUNS, job_run_name, read_json, remember_snapshot, run_path, snapshot
+
+ACTIVE_JOB = {"starting", "running", "stopping"}
+HEARTBEAT_SECONDS = 20
+
+
+def finite(value):
+    """JSON-safe copy: NaN and infinities recorded by a run become null instead of breaking /catalog."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if isinstance(value, dict):
+        return {key: finite(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [finite(item) for item in value]
+    return value
+
+
+def remove_container(name: str) -> str | None:
+    """`docker rm -f` one container; None when it is gone (removed now or already), else the error."""
+    try:
+        result = subprocess.run(["docker", "rm", "-f", name], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return str(exc) or type(exc).__name__
+    if result.returncode == 0 or "no such container" in (result.stderr or "").lower():
+        return None
+    return (result.stderr or "").strip()[:300] or f"docker exited with {result.returncode}"
+
+
+def worker_alive(manifest: dict) -> bool:
+    heartbeat = manifest.get("heartbeat", 0)
+    return isinstance(heartbeat, (int, float)) and time.time() - heartbeat < HEARTBEAT_SECONDS
 
 
 def resolve_model(model: str) -> tuple[str, str]:
@@ -281,9 +312,14 @@ def create_router(root: Path = ROOT) -> APIRouter:
 
     def build_catalog(token: object) -> bytes:
         data = snapshot(root)
+        remember_snapshot(root, data)  # results, benchmarks, diary and comparisons reuse this scan
         # Do not expose saved process commands through the public listing.
         public = {**data, "jobs": [{**job, "runs": [{k: v for k, v in row.items() if k not in {"command", "output"}} for row in job["runs"]]} for job in data["jobs"]]}
-        body = json.dumps(public, allow_nan=False, default=str).encode()
+        try:
+            body = json.dumps(public, allow_nan=False, default=str).encode()
+        except ValueError:  # a NaN or infinity somewhere in a run's recorded files
+            public = finite(public)
+            body = json.dumps(public, allow_nan=False, default=str).encode()
         # A launch/stop clears the cache (and its token); an older rebuild must not repopulate it.
         if token is not None and cache.get("token") is token:
             cache.update(body=body, data=public, at=time.monotonic())
@@ -421,49 +457,57 @@ def create_router(root: Path = ROOT) -> APIRouter:
         cache.clear()
         return resumed
 
-    @router.post("/experiments/preview")
-    def preview(config: ExperimentRequest):
-        try:
-            rows = plan_runs(config, root / "output/workbench/preview", root)
-        except (ValueError, OSError, KeyError) as exc:
-            raise HTTPException(400, str(exc)) from exc
-        return {"count": len(rows), "parallel": min(config.parallel, len(rows)), "max_hours": config.max_hours,
-                "comparison": config.comparison,
-                "campaigns": [{k: row[k] for k in ("game_id", "pair_id", "agent_backend", "model_provider", "model", "optimizer_model", "effort", "condition", "world_model_mode", "repeat")} for row in rows],
-                "commands": [row["command"] for row in rows]}
-
-    @router.post("/experiments", status_code=202)
-    def launch(config: ExperimentRequest):
-        directory = root / "output/workbench" / (datetime.now().strftime("%Y%m%dT%H%M%S") + "-" + uuid4().hex[:8])
-        try:
-            rows = plan_runs(config, directory, root)
-        except (ValueError, OSError, KeyError) as exc:
-            raise HTTPException(400, str(exc)) from exc
-        directory.mkdir(parents=True, exist_ok=False)
-        manifest = {"created_at": datetime.now(timezone.utc).isoformat(), "heartbeat": time.time(),
-                    "status": "starting", "config": config.model_dump(), "runs": rows}
-        write_json(directory / "job.json", manifest)
-        try:
-            with (directory / "worker.log").open("wb") as log:
-                subprocess.Popen([sys.executable, "-m", "workbench.experiment_job", str(directory)], cwd=root,
-                                 stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except OSError as exc:
-            manifest.update(status="failed", error=str(exc))
-            write_json(directory / "job.json", manifest)
-            raise HTTPException(503, "Could not start the experiment worker") from exc
-        cache.clear()
-        return {"id": directory.relative_to(root).as_posix(), "count": len(rows)}
+    # The pre-revamp launcher (avo.docker.launch, host-side harnesses.agentic.run) is gone: every launch
+    # goes through POST /runs. plan_runs/ExperimentRequest stay only to read and test old manifests.
+    @router.post("/experiments/preview", status_code=410)
+    @router.post("/experiments", status_code=410)
+    def retired_launch():
+        raise HTTPException(410, "This launcher is retired; launch runs with POST /api/workbench/runs")
 
     @router.post("/experiments/stop", status_code=202)
     def stop(job: str = Query(...)):
+        from workbench.experiment_job import owned_container
+        from workbench.catalog import live_containers
         try:
             path = run_path(job, root)
             if path.parent != root / "output/workbench" or not (path / "job.json").is_file():
                 raise ValueError("Only workbench-owned batches can be stopped here")
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+        manifest = read_json(path / "job.json")
+        status = manifest.get("status", "unknown")
+        if status not in ACTIVE_JOB:
+            raise HTTPException(409, f"This batch is no longer running (status: {status}); there is nothing to stop")
         (path / "stop.request").touch()
-        return {"stop_requested": True}
+        cache.clear()
+        if worker_alive(manifest):
+            return {"stop_requested": True, "worker_alive": True}
+        # No heartbeat: nothing will read stop.request, so remove the batch's own containers here and
+        # record the outcome the worker would have written (stopped, resumable as a batch).
+        mounts, warning = live_containers()
+        removed, failures = [], []
+        for row in manifest.get("runs", []):
+            if row.get("status") not in {"queued", "starting", "running"}:
+                continue
+            container = owned_container(row, mounts) if row.get("status") in {"starting", "running"} else ""
+            problem = remove_container(container) if container else None
+            if problem:
+                failures.append(f"{container}: {problem}")
+                row.update(status="unconfirmed", error=f"Could not remove container {container}: {problem}")
+                continue
+            if container:
+                removed.append(container)
+            row["status"] = "cancelled"
+        manifest["status"] = "cancelled"
+        manifest["stopped_without_worker_at"] = datetime.now(timezone.utc).isoformat()
+        if failures:
+            manifest["error"] = "Could not remove every container: " + "; ".join(failures)
+        try:
+            write_json(path / "job.json", manifest)
+        except OSError as exc:
+            failures.append(f"job.json not updated: {exc}")
+        return {"stop_requested": True, "worker_alive": False, "containers_removed": removed,
+                **({"failed": failures} if failures else {}), **({"warning": warning} if warning else {})}
 
     @router.post("/experiments/stop-run", status_code=202)
     def stop_run(job: str = Query(...), run: str = Query(...)):
@@ -494,7 +538,8 @@ def create_router(root: Path = ROOT) -> APIRouter:
         if container:
             subprocess.run(["docker", "rm", "-f", container], capture_output=True, timeout=20)
         cache.clear()
-        return {"stop_requested": True, "container_removed": bool(container)}
+        return {"stop_requested": True, "container_removed": bool(container),
+                "worker_alive": worker_alive(read_json(path / "job.json"))}
 
     @router.post("/experiments/pause", status_code=202)
     def pause(job: str = Query(...)):
@@ -508,7 +553,13 @@ def create_router(root: Path = ROOT) -> APIRouter:
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         (path / "pause.request").touch()
-        return {"pause_requested": True}
+        if not worker_alive(manifest):
+            # A worker whose manifest write is blocked is alive without a heartbeat; it acts on the request
+            # when it can. A dead one never will: Stop removes the containers.
+            return {"pause_requested": True, "worker_alive": False,
+                    "warning": "The batch worker has no recent heartbeat: it may be busy, or gone. "
+                               "If the batch does not pause, use Stop."}
+        return {"pause_requested": True, "worker_alive": True}
 
     @router.post("/experiments/dismiss")
     def dismiss(job: str = Query(...)):

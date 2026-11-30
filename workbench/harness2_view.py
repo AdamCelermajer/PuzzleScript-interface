@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 # Words the upstream mission uses for each stage (harness2.core.prompts).
 STAGES = (("integration judge", "compose"), ("INVARIANT", "INV"), ("DOMAIN", "DOM"),
           ("EXPERIENCE", "reflect"), ("Choose exactly one", "select"))
 EDIT_LIMIT = 40_000
+REUSED = re.compile(r"R[0-9]+/[A-Za-z0-9_][A-Za-z0-9_.-]*")  # reused.json same_as: "<round>/<rollout label>"
 
 
 def _stage(session: Path) -> str | None:
@@ -51,9 +53,23 @@ def coach_sessions(run: Path) -> list[dict]:
     return rows
 
 
+def _linked(path: Path) -> bool:
+    return path.is_symlink() or (hasattr(path, "is_junction") and path.is_junction())
+
+
 def _files(folder: Path) -> dict[str, str]:
-    return {p.relative_to(folder).as_posix(): p.read_text(encoding="utf-8", errors="replace")[:EDIT_LIMIT]
-            for p in sorted(folder.rglob("*")) if p.is_file() and p.name != "README.md" and p.stat().st_size}
+    """Non-empty files of a harness folder; links (the coach writes these folders) are skipped."""
+    if _linked(folder):
+        return {}
+    base = folder.resolve()
+    files = {}
+    for p in sorted(folder.rglob("*")):
+        relative = p.relative_to(folder)
+        if any(_linked(folder.joinpath(*relative.parts[:i])) for i in range(1, len(relative.parts) + 1)):
+            continue
+        if p.is_file() and p.name != "README.md" and p.resolve().is_relative_to(base) and p.stat().st_size:
+            files[relative.as_posix()] = p.read_text(encoding="utf-8", errors="replace")[:EDIT_LIMIT]
+    return files
 
 
 def harness_edits(run: Path) -> dict[str, dict[str, str]]:
@@ -102,12 +118,14 @@ def levels(run: Path) -> list[dict]:
     round's budget, rollouts (a reused rollout names the one it repeats) and coach views."""
     from workbench.catalog import last_record
     rows = []
-    for level in sorted((run / "levels").glob("L*"), key=lambda p: int(p.name[1:]) if p.name[1:].isdigit() else 0):
+    for level in sorted((p for p in (run / "levels").glob("L*") if p.name[1:].isdigit()), key=lambda p: int(p.name[1:])):
         rounds = []
         for folder in sorted((level / "rounds").glob("R*"), key=lambda p: int(p.name[1:]) if p.name[1:].isdigit() else 0):
             rollouts = []
             for rollout in sorted((p for p in (folder / "rollouts").glob("*") if p.is_dir()), key=lambda p: p.stat().st_mtime):
                 reused = _json(rollout / "reused.json").get("same_as")
+                if reused is not None and not (isinstance(reused, str) and REUSED.fullmatch(reused)):
+                    reused = None  # unreadable pointer: show the rollout as recorded
                 source = folder.parent / reused.split("/")[0] / "rollouts" / reused.split("/")[1] if reused else rollout
                 if not reused and not (rollout / "run_config.json").is_file():
                     continue

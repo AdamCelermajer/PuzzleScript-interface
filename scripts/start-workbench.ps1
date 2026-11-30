@@ -5,7 +5,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot "..")).Path
-$runtimePort = if ($env:PORT) { [int]$env:PORT } else { 3543 }
+$runtimePort = if ($env:PUZZLESCRIPT_RUNTIME_PORT) { [int]$env:PUZZLESCRIPT_RUNTIME_PORT } elseif ($env:PORT) { [int]$env:PORT } else { 3543 }
 $arcPort = if ($env:ARC_PROXY_PORT) { [int]$env:ARC_PROXY_PORT } else { 8000 }
 $apiPort = if ($env:WORKBENCH_API_PORT) { [int]$env:WORKBENCH_API_PORT } else { 8010 }
 $webPort = if ($env:WORKBENCH_WEB_PORT) { [int]$env:WORKBENCH_WEB_PORT } else { 5173 }
@@ -20,6 +20,9 @@ try {
 } catch {
     # Keep an explicitly configured hostname when Tailscale is temporarily unavailable.
 }
+# Host names the API (workbench/security.py) and Vite accept: the configured ones plus Tailscale's.
+$allowedHosts = (@(([string]$env:WORKBENCH_ALLOWED_HOSTS) -split ',') + @($tailscaleDnsName) |
+    ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique) -join ','
 
 $pythonFileName = "python"
 $pythonPrefix = ""
@@ -145,7 +148,7 @@ try {
             $apiUrl = "http://127.0.0.1:$apiPort/api/workbench/health"
             $apiPattern = '"ok"\s*:\s*true'
             if (-not (Test-KnownPortOwner -Port $apiPort -AllowedCommandParts @("workbench.main", "workbench/main.py") -HealthUrl $apiUrl -HealthPattern $apiPattern)) {
-                [void](Start-OwnedProcess -FileName $pythonFileName -Arguments "${pythonPrefix}-m workbench.main" -Environment @{ WORKBENCH_API_PORT = $apiPort })
+                [void](Start-OwnedProcess -FileName $pythonFileName -Arguments "${pythonPrefix}-m workbench.main" -Environment @{ WORKBENCH_API_PORT = $apiPort; WORKBENCH_ALLOWED_HOSTS = $allowedHosts })
                 Wait-HttpReady -Url $apiUrl -Pattern $apiPattern
             }
 
@@ -155,7 +158,7 @@ try {
                 # A failed port lookup must not start a second copy while ours is still alive.
                 if ($webServer -and -not $webServer.HasExited) { throw "Website PID $($webServer.Id) is not listening on port $webPort" }
                 $vite = "website/app/node_modules/vite/bin/vite.js"
-                $webEnvironment = @{ WORKBENCH_API_PORT = $apiPort; WORKBENCH_ALLOWED_HOSTS = $tailscaleDnsName }
+                $webEnvironment = @{ WORKBENCH_API_PORT = $apiPort; WORKBENCH_ALLOWED_HOSTS = $allowedHosts }
                 if ($env:WORKBENCH_WEB_DEV -eq "1") {
                     # Dev server: hot reload, but unbundled modules and React's development build.
                     $webServer = Start-OwnedProcess -FileName "node" -Arguments "$vite --config website/app/vite.config.ts --host 127.0.0.1 --port $webPort --strictPort" -Environment $webEnvironment

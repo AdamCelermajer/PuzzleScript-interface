@@ -1,16 +1,18 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
+const { RENDER_SCALE } = require('../../puzzlescript_interface/runtime/rendered_frame');
 
 const SERVER_PORT = Number(process.env.PUZZLESCRIPT_TEST_PORT || 3100);
 const SERVER_URL = `http://127.0.0.1:${SERVER_PORT}`;
 const ROOT = path.join(__dirname, '..', '..');
 const SERVER_ENTRY = 'puzzlescript_interface/runtime/server.js';
-const RUNTIME_DIR = path.join(ROOT, 'puzzlescript_interface', '.runtime');
+// Never the real puzzlescript_interface/.runtime: the running Docker runtime mounts it.
+const RUNTIME_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'ps-runtime-test-'));
 const HISTORY_PATH = path.join(RUNTIME_DIR, 'game_history.jsonl');
-const LEGACY_HISTORY_PATH = path.join(ROOT, 'game_history.jsonl');
 
 async function waitForServer(url, timeoutMs = 15000) {
     const startedAt = Date.now();
@@ -28,10 +30,16 @@ async function waitForServer(url, timeoutMs = 15000) {
     throw new Error('PuzzleScript server did not start in time');
 }
 
-function startServer() {
+function startServer(extraEnv = {}) {
     return spawn('node', [SERVER_ENTRY], {
         cwd: ROOT,
-        env: { ...process.env, PORT: String(SERVER_PORT) },
+        env: {
+            ...process.env,
+            PUZZLESCRIPT_RUNTIME_PORT: String(SERVER_PORT),
+            PUZZLESCRIPT_RUNTIME_DIR: RUNTIME_DIR,
+            PUZZLESCRIPT_GAME_HISTORY: '0',
+            ...extraEnv,
+        },
         stdio: 'ignore',
     });
 }
@@ -96,8 +104,9 @@ test('init and action include real rendered PNG data URLs', async () => {
 
         assert.equal(initBody.rendered_frame.mime_type, 'image/png');
         assert.match(initBody.rendered_frame.data_url, /^data:image\/png;base64,/);
-        assert.equal(initBody.rendered_frame.width, initBody.frame.at(-1)[0].length * 45);
-        assert.equal(initBody.rendered_frame.height, initBody.frame.at(-1).length * 45);
+        // Sokoban sprites are 5x5 pixels.
+        assert.equal(initBody.rendered_frame.width, initBody.frame.at(-1)[0].length * 5 * RENDER_SCALE);
+        assert.equal(initBody.rendered_frame.height, initBody.frame.at(-1).length * 5 * RENDER_SCALE);
         assert.equal(
             Buffer.from(initBody.rendered_frame.data_url.split(',')[1], 'base64')
                 .subarray(1, 4)
@@ -279,23 +288,35 @@ test('RESET returns the updated board immediately', async () => {
     }
 });
 
-test('history is written under puzzlescript_interface/.runtime', async () => {
-    fs.rmSync(RUNTIME_DIR, { recursive: true, force: true });
-    fs.rmSync(LEGACY_HISTORY_PATH, { force: true });
+async function initSokoban() {
+    return fetch(`${SERVER_URL}/init`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ gameName: 'ps_sokoban_basic-v1' }),
+    });
+}
+
+test('history is off by default', async () => {
+    fs.rmSync(HISTORY_PATH, { force: true });
     const server = startServer();
 
     try {
         await waitForServer(`${SERVER_URL}/observe?sessionId=missing`);
+        assert.equal((await initSokoban()).status, 200);
+        assert.equal(fs.existsSync(HISTORY_PATH), false);
+    } finally {
+        server.kill();
+    }
+});
 
-        const response = await fetch(`${SERVER_URL}/init`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ gameName: 'ps_sokoban_basic-v1' }),
-        });
+test('PUZZLESCRIPT_GAME_HISTORY=1 writes history under PUZZLESCRIPT_RUNTIME_DIR', async () => {
+    fs.rmSync(HISTORY_PATH, { force: true });
+    const server = startServer({ PUZZLESCRIPT_GAME_HISTORY: '1' });
 
-        assert.equal(response.status, 200);
+    try {
+        await waitForServer(`${SERVER_URL}/observe?sessionId=missing`);
+        assert.equal((await initSokoban()).status, 200);
         assert.equal(fs.existsSync(HISTORY_PATH), true);
-        assert.equal(fs.existsSync(LEGACY_HISTORY_PATH), false);
     } finally {
         server.kill();
     }

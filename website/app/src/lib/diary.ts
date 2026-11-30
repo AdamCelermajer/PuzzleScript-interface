@@ -12,7 +12,7 @@ const list = (values: string[]) => `[${values.join(', ')}]`
 const scalar = (value: string) => (/[:#[\]{}"',&*!|>%@`]/.test(value) || value.trim() !== value ? `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"` : value)
 
 /** Full markdown file (front matter + body) for the raw editor; PUT /diary/{slug} accepts it as {text}. */
-export function entryText(entry: Pick<DiaryEntry, 'date' | 'title' | 'threads' | 'explicit_runs' | 'commits' | 'docs' | 'reconstructed'> & { body?: string }): string {
+export function entryText(entry: Pick<DiaryEntry, 'date' | 'title' | 'threads' | 'explicit_runs' | 'commits' | 'docs' | 'reconstructed'> & { brief?: boolean; body?: string }): string {
   return [
     '---',
     `date: ${entry.date}`,
@@ -22,6 +22,8 @@ export function entryText(entry: Pick<DiaryEntry, 'date' | 'title' | 'threads' |
     `commits: ${list(entry.commits)}`,
     `docs: ${list(entry.docs)}`,
     `reconstructed: ${entry.reconstructed ? 'true' : 'false'}`,
+    // Same as workbench/diary.py serialize: the line only when set.
+    ...(entry.brief ? ['brief: true'] : []),
     '---',
     (entry.body ?? '').trim(),
     '',

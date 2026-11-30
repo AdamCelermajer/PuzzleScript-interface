@@ -42,6 +42,13 @@ Workflow:
 5. Register the child, making it immutable.
 6. Evaluate it from a fresh environment.
 
+`evaluate` answers only when the candidate's whole research session has ended, which can
+take as long as the campaign's remaining wall time. Run it with the longest command timeout
+your shell allows. If your shell stops waiting, the evaluation keeps running and is recorded
+when it ends; do not evaluate, register or fork it again. Every command waits until a running
+evaluation has finished, so run `status`, repeating it whenever your shell stops waiting, and
+then `inspect` the candidate.
+
 Fitness and success come only from the environment profile. Never report an
 improvement before evaluation. A failed evaluation is still a completed x_i result:
 inspect it and fork x_(i+1); never restart the whole experiment to erase the failure.
@@ -139,6 +146,12 @@ class EvolutionFileToolServer:
 
     def install(self) -> None:
         self.workspace.mkdir(parents=True, exist_ok=True)
+        # The workspace outlives a stopped session: a request left by a killed command (an evaluate,
+        # say) must not run unasked in this one.
+        if self.rpc_root.is_dir() and not self.rpc_root.is_symlink():
+            for stale in self.rpc_root.iterdir():
+                if stale.is_file() or stale.is_symlink():
+                    stale.unlink()
         self.rpc_root.mkdir(parents=True, exist_ok=True)
         (self.workspace / "avo_evolve_tool.py").write_text(
             OPTIMIZER_CLI,

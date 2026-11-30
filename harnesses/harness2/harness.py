@@ -29,8 +29,9 @@ def check_restart(spec: dict, output: Path) -> None:
     if not saved.is_file():
         raise ValueError(f"--resume needs a saved Harness² run at {output}")
     old = json.loads(saved.read_text(encoding="utf-8"))
+    # max_wall_seconds (each session's limit) may change: a resume can give later sessions longer.
     for key in ("agent", "model", "effort", "optimizer_model", "optimizer_effort", "game_id",
-                "backend_url", "provider", "max_wall_seconds"):
+                "backend_url", "provider"):
         # Runs saved before run-spec-v3 named the agent "harness".
         if old.get(key, old.get("harness") if key == "agent" else None) != spec.get(key):
             raise ValueError(f"Cannot change {key} while resuming Harness²")

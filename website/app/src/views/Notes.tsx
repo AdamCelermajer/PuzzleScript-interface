@@ -4,6 +4,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { api } from '../api/client'
 import { Markdown } from '../components/Markdown'
 import { Button, Card, Empty, ErrorBox, Loading, Notice, PageHeader, Tabs } from '../components/ui'
+import { DISCARD_PROMPT, useUnsavedGuard } from '../lib/unsaved'
 
 interface NotesResponse {
   files: { file: string; markdown: string }[]
@@ -16,6 +17,12 @@ export function NotesView() {
   const files = notes.data?.files ?? []
   const file = params.get('file') ?? files[0]?.file ?? ''
   const current = files.find((f) => f.file === file)
+  const [dirty, setDirty] = useState(false)
+  const openTab = (next: string) => {
+    if (next === file || (dirty && !window.confirm(DISCARD_PROMPT))) return
+    setDirty(false)
+    setParams({ file: next }, { replace: true })
+  }
   return (
     <div className="mx-auto flex max-w-[1180px] flex-col gap-4">
       <Link to="/tools" className="text-[12px] text-muted">← Tools</Link>
@@ -24,15 +31,15 @@ export function NotesView() {
         <Empty title="No notes files found" />
       ) : (
         <>
-          <Tabs value={file} onChange={(f) => setParams({ file: f }, { replace: true })} tabs={files.map((f) => ({ id: f.file, label: f.file.replace(/\.md$/, '') }))} />
-          {current && <NoteEditor key={current.file} file={current.file} markdown={current.markdown} />}
+          <Tabs value={file} onChange={openTab} tabs={files.map((f) => ({ id: f.file, label: f.file.replace(/\.md$/, '') }))} />
+          {current && <NoteEditor key={current.file} file={current.file} markdown={current.markdown} onDirty={setDirty} />}
         </>
       )}
     </div>
   )
 }
 
-function NoteEditor({ file, markdown }: { file: string; markdown: string }) {
+function NoteEditor({ file, markdown, onDirty }: { file: string; markdown: string; onDirty: (dirty: boolean) => void }) {
   const client = useQueryClient()
   const [text, setText] = useState(markdown)
   const [editing, setEditing] = useState(false)
@@ -56,13 +63,9 @@ function NoteEditor({ file, markdown }: { file: string; markdown: string }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [dirty, save])
 
-  // Warn before leaving the page with unsaved edits.
-  useEffect(() => {
-    if (!dirty) return
-    const onUnload = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener('beforeunload', onUnload)
-    return () => window.removeEventListener('beforeunload', onUnload)
-  }, [dirty])
+  // Warn before leaving the page or the note with unsaved edits.
+  useUnsavedGuard(dirty)
+  useEffect(() => onDirty(dirty), [dirty, onDirty])
 
   return (
     <div className="flex flex-col gap-3">

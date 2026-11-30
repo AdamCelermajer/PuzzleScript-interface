@@ -12,6 +12,8 @@ from harnesses.avo.core.profile import LoadedProfile, TaskEvaluation
 from harnesses.avo.core.run_store import RunStore
 from harnesses.avo.core.tool_gateway import AvoToolGateway, GatewayBudget
 from harnesses import world_model
+from agents.base import AgentError
+from harnesses.avo.isolation import IsolationError
 
 
 @dataclass(frozen=True)
@@ -136,13 +138,29 @@ def execute_player_run(
         },
     )
     agent = CliAgent(agent_config)
-    agent_result = agent.run(gateway, workspace_path)
+    transcript_path = workspace_path / "agent_transcript.jsonl"
+    try:
+        agent_result = agent.run(gateway, workspace_path)
+        finish_reason, agent_turns = agent_result.finish_reason, agent_result.turns
+        transcript_path = agent_result.transcript_path
+    except AgentError as exc:
+        if gateway.fatal is not None:
+            raise gateway.fatal from exc
+        if gateway.environment_steps == 0:
+            # No game action at all (the player's model endpoint down, say): an infrastructure failure that
+            # stops the campaign, not a 0-level attempt that would use up a schedule slot.
+            raise IsolationError(f"Player agent failed before any game action: {exc}") from exc
+        # A failed agent turn still leaves the moves it made: archive and score them like any other attempt.
+        finish_reason = f"agent error: {exc}"
+        agent_turns = len(transcript_path.read_text(encoding="utf-8").splitlines()) if transcript_path.is_file() else 0
+        if laboratory.current is not None:
+            gateway.handle("finish", {"reason": finish_reason})
     snapshots.final()
     store.archive_agent_workspace(workspace_path)
 
     current = laboratory.current
     if current is None:
-        raise RuntimeError("AVO run ended before the environment was initialized")
+        raise RuntimeError(f"AVO run ended before the environment was initialized ({finish_reason})")
     task = profile.evaluate(tuple(laboratory.history), current)
     summary: dict[str, JsonValue] = {
         "candidate_id": candidate_id,
@@ -150,11 +168,11 @@ def execute_player_run(
         "terminal": task.terminal,
         "fitness": task.fitness,
         "score": _jsonable(task.score),
-        "finish_reason": agent_result.finish_reason,
-        "agent_turns": agent_result.turns,
+        "finish_reason": finish_reason,
+        "agent_turns": agent_turns,
         "environment_steps": gateway.environment_steps,
         "final_status": current.status,
-        "transcript": str(store.root / "workspace" / agent_result.transcript_path.name),
+        "transcript": str(store.root / "workspace" / transcript_path.name),
         "evidence": str(store.evidence_file),
         "analysis": str(store.root / "analysis"),
         "session_manifest": str(store.root / "analysis" / "session.json"),
@@ -162,12 +180,12 @@ def execute_player_run(
         "output_dir": str(store.root),
     }
     # The candidate's score, and where a continue_levels campaign's next session starts.
-    summary.update(research_score.best_progress(laboratory.history))
+    summary.update(research_score.best_progress(laboratory.history, current))
     store.write_json("final_summary.json", summary)
     return PlayerRunResult(
         task=task,
-        finish_reason=agent_result.finish_reason,
-        agent_turns=agent_result.turns,
+        finish_reason=finish_reason,
+        agent_turns=agent_turns,
         environment_steps=gateway.environment_steps,
         output_dir=store.root,
         summary=summary,

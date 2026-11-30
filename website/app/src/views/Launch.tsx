@@ -33,11 +33,18 @@ export function LaunchView() {
   const catalog = useCatalog(30000)
   const recent = useMemo(() => recentModels(catalog.views), [catalog.views])
   const [saved, setForm] = useState<LaunchForm>(loadForm)
-  const form = useMemo(() => (harnesses.length ? withHarnesses(saved, harnesses) : saved), [saved, harnesses])
+  // Every registered harness, and only agents the API still lists (saved forms may name removed ones).
+  const full = (f: LaunchForm) => (harnesses.length ? withHarnesses(f, harnesses) : f)
+  const form = useMemo(() => {
+    const known = agents.data ? new Set<string>(agents.data.map((a) => a.id)) : null
+    const f = harnesses.length ? withHarnesses(saved, harnesses) : saved
+    return known ? { ...f, agents: f.agents.filter((a) => known.has(a)) } : f
+  }, [saved, harnesses, agents.data])
   const navigate = useNavigate()
   const client = useQueryClient()
-  const set = <K extends keyof LaunchForm>(key: K, value: LaunchForm[K]) => setForm(() => ({ ...form, [key]: value }))
-  const setHarness = (id: string, entry: HarnessForm) => set('harnesses', { ...form.harnesses, [id]: entry })
+  // Functional updates: two changes in one event both apply.
+  const set = <K extends keyof LaunchForm>(key: K, value: LaunchForm[K]) => setForm((prev) => ({ ...full(prev), [key]: value }))
+  const setHarness = (id: string, entry: HarnessForm) => setForm((prev) => { const f = full(prev); return { ...f, harnesses: { ...f.harnesses, [id]: entry } } })
 
   useEffect(() => localStorage.setItem(STORAGE, JSON.stringify(form)), [form])
 

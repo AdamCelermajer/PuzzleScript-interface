@@ -14,7 +14,10 @@ no .env, no outputs), the output directory at /results, and only the chosen
 agent's credentials. It runs as the non-root user ``agent`` with all capabilities
 dropped and normal network access. The launcher writes ``run_spec.json`` and
 ``launcher.json`` (container name) into the output directory and removes its own
-container on exit.
+container on exit (also on SIGTERM, Ctrl+C and, on Windows, Ctrl+Break). A hard kill of the
+launcher cannot run that cleanup: every container it starts carries the labels
+``puzzlescript-agents=1`` and ``puzzlescript-agents.launcher-pid=<pid>``, so an orphan is found with
+``docker ps -a --filter label=puzzlescript-agents`` (and its name is in ``launcher.json``).
 """
 from __future__ import annotations
 
@@ -52,6 +55,9 @@ SKIPPED_PARTS = {"output", "outputs", "__pycache__", ".venv", "tests", "games", 
 SUFFIXES = {".py", ".md", ".txt", ".toml"}
 CONTAINER_GEMINI = "/home/agent/.gemini"
 LOGIN_MARKER = ".puzzlescript-login-ok"
+# Every container the launcher starts carries this label (and the launcher's pid), so one orphaned by a
+# hard kill of the launcher can be found: docker ps -a --filter label=puzzlescript-agents
+CONTAINER_LABEL = "puzzlescript-agents"
 # Default: print mode (verified to show the sign-in URL and read a pasted code, but
 # agy gives it only 60 s). --tui runs the interactive CLI instead (no such timeout;
 # quit it with /quit). Afterwards a probe verifies the login and marks the volume.
@@ -156,6 +162,7 @@ def stage_credentials(agent: str, models: list[str], credentials: Path,
 def docker_command(name: str, controller: Path, output: Path, extra: list[str], arguments: list[str], *,
                    memory: str = "4g", cpus: str = "2", interactive: bool = False) -> list[str]:
     command = ["docker", "run", "--name", name, "--rm", "--init",
+               "--label", f"{CONTAINER_LABEL}=1", "--label", f"{CONTAINER_LABEL}.launcher-pid={os.getpid()}",
                "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
                "--memory", memory, "--cpus", cpus, "--pids-limit", "1024",
                "--tmpfs", "/tmp:rw,exec,nosuid,size=1g",
@@ -175,14 +182,16 @@ def _remove(name: str) -> None:
 
 
 def _run_owned(command: list[str], name: str, env: dict[str, str] | None = None) -> int:
-    def stop(signum, frame):  # make SIGTERM run the finally block
+    def stop(signum, frame):  # make SIGTERM (and Windows' Ctrl+Break) run the finally block
         raise SystemExit(128 + signum)
 
-    previous = signal.signal(signal.SIGTERM, stop)
+    signals = [signal.SIGTERM] + ([signal.SIGBREAK] if hasattr(signal, "SIGBREAK") else [])
+    previous = {number: signal.signal(number, stop) for number in signals}
     try:
         return subprocess.run(command, cwd=ROOT, env={**os.environ, **(env or {})}).returncode
     finally:
-        signal.signal(signal.SIGTERM, previous)
+        for number, handler in previous.items():
+            signal.signal(number, handler)
         _remove(name)
 
 
@@ -198,7 +207,8 @@ def build_parser(harness: Harness | None = None) -> argparse.ArgumentParser:
     parser.add_argument("--output-dir", default="")
     parser.add_argument("--max-wall-seconds", type=int, default=0, help="0 = unlimited")
     parser.add_argument("--provider", default="",
-                        help="Upstream host pin: OpenRouter (opencode/bare) or NanoGPT (opencode)")
+                        help="Upstream host pin: OpenRouter (opencode, opencode-lean, bare, lean-loop) "
+                             "or NanoGPT (opencode, opencode-lean)")
     parser.add_argument("--memory", default="4g")
     parser.add_argument("--cpus", default="2")
     parser.add_argument("--dry-run", action="store_true", help="print the docker command and exit")
