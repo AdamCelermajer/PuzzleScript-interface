@@ -1,0 +1,297 @@
+# planner_loop r2 call 17 | move 13 | level 1 | 8066 thinking tokens | 296 lines
+L0001| From (0,4), A7 moved down → (1,4).
+L0002| 
+L0003| Interesting! So from (0,4), A7 = down. From (1,4), A7 = L, R, U, D, none, none, none (in that order), but after doing A1 (going to (0,4)) then A7 (going back to (1,4))...
+L0004| 
+L0005| Hmm, wait, let me reconsider. What if A7 is "move in the direction opposite to the last movement action"?
+L0006| - A7 after A1(U): the robot is at (0,4), and the last action was U → A7 moves D ✓ (just observed!).
+L0007| - Previously: A4(R) → A7 moves L ✓ (P1!).
+L0008| - P2: the last action was A7 (moved L) → opposite = R ✓!
+L0009| - P3: last A7 moved R → opposite = L? ✗ actually it was U.
+L0010| 
+L0011| Still breaks at P3.
+L0012| 
+L0013| Hmm, what if it's "opposite to the movement 2 actions ago"?
+L0014| P3: the action 2 steps before P3 = P1 (A7 L) → opposite = R ✗.
+L0015| 
+L0016| What if "opposite to the last movement in the opposite direction"... let me think about P3 differently. P3 was (1,4)→(0,4) = U. What was "last"? At P3, the last action was P2 = A7 moved R. What in the game state corresponds to U?
+L0017| 
+L0018| Hmm, wait: what if A7 = "move in the direction that the robot was facing, and the robot's facing is set by A1 through A4, and A7 doesn't change the facing, but movement only occurs when facing the direction of an open tile"... Let's say A1-A4 set the facing direction (U, D, L, R). The last before P1: A4 → facing R. P1 should move R — but (1,5) is OOB, so no move? But P1 moved L! ✗.
+L0019| 
+L0020| Unless facing R at (1,4) is... no, wrong.
+L0021| 
+L0022| New idea: what if A7 = "push"? The robot pushes an object? Is there any object nearby? The checker is at (1,2). Hmm, but the robot itself moved.
+L0023| 
+L0024| What if A7 = "jump: moves up to 2 tiles in the facing direction, and if the 2nd tile is blocked, stops at 1 tile"? Facing L from (1,4): jump → 2nd tile (1,2) checker is blocked → stop at 1st tile (1,3) ✓!! Facing is now? If the facing persists = L: P2: from (1,3) jump L: 1st tile (1,2) blocked → 0 tiles? Stays at (1,3)? ✗ (actually it was R).
+L0025| 
+L0026| If the facing flips (180) after each A7: P2: facing R: from (1,3) jump R: 1st tile (1,4) empty, 2nd tile (1,5) OOB → stop at (1,4) ✓!! P3: facing L: from (1,4) jump L: 1st (1,3) empty, 2nd (1,2) blocked → stop at (1,3)? ✗ (actually it was U).
+L0027| 
+L0028| Damn, P3 again.
+L0029| 
+L0030| What if the jump is 2 tiles, but the jump direction changes (alternates): P1: jump L (facing L, set by A3? My last A1-A4 was A4=R, hmm).
+L0031| 
+L0032| Wait, let me reconsider. Actually, let me list all A7 observations together with the last "regular" directional action before each A7:
+L0033| 
+L0034| P1: last regular action = A4 (R) → A7 moved L (= opposite of R ✓)
+L0035| P2: last regular action = still A4 (R) [P1 was A7] → A7 moved R. Opposite of R = L ✗.
+L0036| Hmm, so no.
+L0037| 
+L0038| Let me try yet another approach: let's think about the robot's "facing" as visible state. The sprite of the robot is currently... I've only been seeing the front-facing robot. But maybe the sprite rotates and I just couldn't tell? The sprite had a black antenna, orange face, gray band, blue body. No directionality. OK.
+L0039| 
+L0040| Let's try to view A7 as a state machine with inputs = current position + facing, and outputs = movement + new facing, and find a consistent one. Data (position → movement):
+L0041| (1,4)→L
+L0042| (1,3)→R
+L0043| (1,4)→U
+L0044| (0,4)→D
+L0045| (1,4)→none
+L0046| (1,4)→none
+L0047| (1,4)→none
+L0048| (0,4)→D   [after A1]
+L0049| 
+L0050| Let facing f ∈ {N,E,S,W}. Assume movement = f if not blocked, else none (facing stays the same? Or changes?).
+L0051| 
+L0052| From the data: at (1,4): f=L once, f=U once, f=R (blocked→none) 3 times, and at (0,4): f=U once (P4... no, P4 moved from (0,4) with D). Let me list the facing at each point in time (the facing during the press):
+L0053| t1 (1,4): f=L
+L0054| t2 (1,3): f=R
+L0055| t3 (1,4): f=U
+L0056| t4 (0,4): f=D
+L0057| t5 (1,4): f=R (blocked)
+L0058| t6 (1,4): f=R
+L0059| t7 (1,4): f=R
+L0060| t8 (0,4) [after A1]: f=D
+L0061| 
+L0062| Facing sequence: L, R, U, D, R, R, R, D.
+L0063| 
+L0064| Now, transitions:
+L0065| t1→t2: L→R (180). Position (1,4)→(1,3) (moved L).
+L0066| t2→t3: R→U (90 CCW). Moved R.
+L0067| t3→t4: U→D (180). Moved U.
+L0068| t4→t5: D→R (90 CW). Moved D.
+L0069| t5→t6: R→R (0). No movement (blocked).
+L0070| t6→t7: R→R (0). No movement.
+L0071| t7→t8: R→D (90 CCW). But in between, A1 (U) was pressed!
+L0072| 
+L0073| Interesting!! t7→t8 had A1 in between. A1 moved U and set... f=R→D? Hmm, A1 = U move. If A1 sets facing to U: t8 should be f=U, and moving U from (1,4) → (0,4)? ✗ (actually it was D).
+L0074| 
+L0075| What if A1 (up move) sets facing to D?? Weird, but let's tentatively check: then A2 (D) sets facing N, A3 (L) sets facing R, A4 (R) sets facing L — meaning each directional action sets the facing to its opposite! Let's verify against t1: before P1, my last directional action = A4 → sets facing L. t1: f=L ✓!!!
+L0076| 
+L0077| t1→t2: after A7 moves L, facing becomes R. So A7 reverses the facing (180)!
+L0078| t2: f=R, move R ✓ (1,3)→(1,4).
+L0079| t2→t3: A7 reverses → f=L. t3 should move L. ✗ (actually it was U).
+L0080| 
+L0081| Damn. t3. Ugh.
+L0082| 
+L0083| Let me try: A7's transition depends on... position? t2 (1,3)→facing R; t3 (1,4)→facing U; t4 (0,4)→facing D; t5 (1,4)→facing R; t8 (0,4)→facing D.
+L0084| 
+L0085| (1,4) appeared with facing L (t1), U (t3), R (t5-7). (0,4) with facing D (t4, t8).
+L0086| 
+L0087| Hmm, what if the facing is a function of position only? (1,4): {L, U, R} — not a function. So the facing is not a function of position.
+L0088| 
+L0089| What if A7 = "rotate 90° clockwise, then move; if blocked, no movement, and facing = the rotated one"?
+L0090| Facing sequence: t1: pre-rotation = ? f=L means rotated (CW) from f_prev = S. t1 f=L, move L ✓. After t1, facing is L.
+L0091| t2: rotate CW: L→N, f=N, should move U. ✗ (actually it was R).
+L0092| 
+L0093| Rotate CCW: t2: L→S ✗.
+L0094| 
+L0095| "Move then rotate CW": t1: f=L, move L, facing → N. t2: f=N, move U ✗.
+L0096| "Move then rotate CCW": t1: f=L move L, facing → S. t2: f=S move D ✗.
+L0097| "Move then 180": t1: f=L → move → facing R. t2: f=R move R ✓! Facing → L. t3: f=L, (1,4) move L to (1,3)? ✗ (actually it was U).
+L0098| 
+L0099| I keep getting caught at t3. t3 = U, from (1,4). What state transition yields U there? t2 ended at (1,4) with facing R (in the 180 model). R→U is a 90 CCW rotation.
+L0100| 
+L0101| What if the rotation alternates: 180, 90CCW, 180, 90CCW...?
+L0102| t2→t3: 90 CCW: R→U ✓ (t3 f=U, move U ✓).
+L0103| t3→t4: 180: U→D ✓ (t4 f=D, move D ✓).
+L0104| t4→t5: 90 CCW: D→R ✓ (t5 f=R, blocked → no move)!!
+L0105| t5→t6: 180: R→L → should move L to (1,3). ✗ (no move!).
+L0106| 
+L0107| Ugh, t6. Unless facing doesn't change on blocked moves? t5: f=R blocked; t6: no change in facing? Or the rotation is skipped when blocked: t6 f=R blocked (no move) ✓, t7 f=R ✓, t8 (after A1): f=R → A1's effect? t8 f=D.
+L0108| 
+L0109| If the alternating rotation only applies when movement occurs:
+L0110| t1: f=L (from A4→L), move L ✓. Alternate to "180"? Let me define: A7 = move in facing direction; if successful: toggle rotation mode (180 ↔ 90CCW) and apply rotation... too contrived.
+L0111| 
+L0112| Let me try another clean model: A7 = "rotate 90° clockwise and move; if blocked, rotate another 90° clockwise and move; repeat up to 4 times" (wall-following clockwise):
+L0113| Let the initial facing (before t1) = X. t1: rotate CW → f, move.
+L0114| t1 moved L: f=L → X = S (CW: S→W? no: CW = N→E→S→W→N. So CW from S = W? Let me define CW: N→E, E→S, S→W, W→N. Yes, CW(S)=W=L ✓). X=S.
+L0115| After t1, facing = L.
+L0116| t2: CW(L) = N → move U to (0,3)? ✗ (actually it was R).
+L0117| 
+L0118| CCW wall-follow: t1: f=L → X = N (CCW: N→W=L ✓). After t1, facing L.
+L0119| t2: CCW(L) = S → move D ✗.
+L0120| 
+L0121| t2 = R requires f=R at t2. From post-t1 facing L: L→R is 180. Then t3 = U: R→U is 90CCW. t4 = D: U→D is 180. t5 = R: D→R is 90CW. t8 = D (after A1): ?
+L0122| 
+L0123| Rotations: 180, 90CCW, 180, 90CW, …, then A1 → D.
+L0124| 
+L0125| Hmm, hmm. 180, 90CCW, 180, 90CW. Weird.
+L0126| 
+L0127| Let me try assuming A7 = "move in facing direction; if blocked: no movement, no facing change", and the facing is set only by A1-A4 (as itself, not as opposite):
+L0128| Last directional action before t1 = A4 (R) → f=R at t1. t1 should move R (blocked, OOB) → no move. ✗ (moved L).
+L0129| 
+L0130| If A1-A4 set the facing to the opposite: t1 f=L ✓ (from A4). t1 move L ✓. Then does A7 not change the facing? t2 f=L: from (1,3), L = checker blocked → no move? ✗ (actually it was R).
+L0131| 
+L0132| So the facing must change with A7 in some way.
+L0133| 
+L0134| OK, another angle: maybe I should check whether the robot sprite's orientation changes. Let me move the robot to a different tile and compare the sprite pixel by pixel across two frames. I could also crop the robot region from the current frame... I only have the current frame. But the read tool displays the image — I could crop with bash (PIL? maybe available). Let me crop the robot region at (1,4) and (1,3) and compare. Actually simpler: save current frame, move robot, save, diff.
+L0135| 
+L0136| Actually — wait. Let me reconsider the problem. What if ACTION7 is not "move in facing direction" at all, but rather "move in the direction that reduces |x - checker_x|, then |y - checker_y|" (i.e., step toward the checker tile in L∞/L1 order)?
+L0137| 
+L0138| t1: (1,4) → toward (1,2): dx=-2: move L ✓ (to (1,3)).
+L0139| t2: (1,3) → dx=-1: L to (1,2)? Checker — if checker is blocked: alternative: reduce dy? dy=0. Hmm, if checker blocks L: options that increase nothing... actually it moved R (away). ✗.
+L0140| 
+L0141| "Step away from the checker": t1: (1,4): away = R (OOB), then U/D: actually it was L. ✗.
+L0142| 
+L0143| The blue square (0,0)? "Step toward (0,0)": t1 (1,4): reduce max(dx,dy): L or U (tie). Actually L ✓ (tiebreaker?). t2 (1,3): L (to (1,2) checker, blocked?) or U (to (0,3)). If L is blocked → U? ✗ (actually it was R).
+L0144| 
+L0145| Step away from the blue: t1: R OOB → D? ✗.
+L0146| 
+L0147| Orbit around the checker? t1 (1,4) → L (along row 1 toward checker). t2 (1,3): next in orbit = U (to (0,3))? ✗ (actually it was R).
+L0148| 
+L0149| Hmm, OK, completely new idea: what if ACTION7 is a "random" move (like a shuffling drunkard walk)? t1 L, t2 R, t3 U, t4 D could be random! And t5, t6, t7 = "stay" also random? With 5 options (L, R, U, D, stay), 3 consecutive stays has probability (1/5)^3 = 0.8% — unlikely but possible? Hmm, and t8 (from (0,4)) = D. Random doesn't help with planning, but the game must be deterministic for the plan tool...
+L0150| 
+L0151| Actually, is it possible this is a puzzle with a deterministic rule, and ACTION7 is deterministic but I just haven't found the rule yet? The plan tool needs my rules.py to predict. If ACTION7 is random, I can't plan through it — I'd have to solve the level with A1-A4 alone. That's plausible! Maybe A1-A4 are the "real" controls and ACTION7 is a special move (like a "dash" or "boost") with limited uses.
+L0152| 
+L0153| Let me reconsider: ACTION7 = "dash/jump": moves up to 2 tiles in the last direction pressed?
+L0154| t1: last directional action = A4 (R). Dash R from (1,4): OOB, so nothing? ✗ (moved L).
+L0155| 
+L0156| ACTION7 = "dash in the opposite of the last direction"? t1: opposite of R = L, 1 tile (or 2 tiles? 2 tiles → (1,2) checker blocked → 1 tile (1,3) ✓!). t2: last directional action is still R (A7 might not count) → L again? ✗ (actually it was R).
+L0157| 
+L0158| Hmm, what if A7 counts as "direction L" (the direction moved)? t2: opposite of L = R ✓!! t3: opposite of R = L? ✗ (actually it was U).
+L0159| 
+L0160| t3 is still U. What produces U at t3? The robot just arrived at (1,4) via R (from (1,3)).
+L0161| 
+L0162| What if A7 = "jump over the robot's previous position" (reverse direction, 2 tiles)? t3: previous position (1,3), jump R 2 tiles from (1,4) → (1,5) OOB → 1 tile → (1,5)? OOB. ✗.
+L0163| 
+L0164| If A7 = "jump in the direction opposite to the jump direction just used"? t1: no previous jump... default L? t2: opposite of t1 (L) = R ✓. t3: opposite of R = L ✗.
+L0165| 
+L0166| OK, t3=U from R... 90° turn. t4=D from U: 180. t5-7=R blocked: D→R is 90° CW. Hmm.
+L0167| 
+L0168| Actually, hmm, wait. Let me revisit the idea that ACTION7 is a "bounce off walls with 90° reflection", i.e., the robot slides along walls like in a maze. The robot's facing:
+L0169| t1: f=L (from A4 setting it? or initial value).
+L0170| t2: at (1,3), f=L hits checker → bounces... to R (180) → move to (1,4), f=R.
+L0171| t3: at (1,4), f=R hits edge → bounces to U (90 CCW) → move (0,4), f=U.
+L0172| t4: at (0,4), f=U hits edge → bounces to D (180) → move (1,4), f=D.
+L0173| t5: at (1,4), f=D: (2,4) is open → should move D. ✗.
+L0174| 
+L0175| t5 killed this too. But t5-t7 were 3 no-moves, then after A1, at (0,4) it moved D. In the bounce model, the facing before t8 would be... A1's move (U) — does A1 change the facing? If A1-A4 set the facing to their own direction: t8 f=U, at (0,4) → blocked (edge) → bounce... CCW: U→L: move L to (0,3)? ✗ (actually it was D). If A1 sets facing to opposite (D): t8 f=D: (0,4)→D is open → move D ✓!!!
+L0176| 
+L0177| Interesting! So "A1-A4 set the facing to their opposite" worked at t1 (A4→f=L ✓) and t8 (A1→f=D ✓). Let me re-check the whole sequence with the model:
+L0178| - A1-A4: move 1 tile if possible; always set the facing to the opposite of the pressed direction.
+L0179| - A7: move 1 tile in the facing direction; if blocked: no movement, no change in facing. (No rotation from A7 at all!)
+L0180| 
+L0181| t1: before P1, facing = L (A4 sets it). Move L: (1,3) open ✓.
+L0182| t2: facing is still L (A7 doesn't change facing). At (1,3): L = checker, blocked → no move. ✗✗ (actually it was R!).
+L0183| 
+L0184| Damn. t2.
+L0185| 
+L0186| Unless the checker isn't a block to A7... t2 moved R from (1,3). If the facing at t2 was R...
+L0187| 
+L0188| What if A7 changes the facing? Argh.
+L0189| 
+L0190| Let me tabulate the required facings again: t1 L, t2 R, t3 U, t4 D, t5 R, t6 R, t7 R, t8 D. And the A1-A4 presses: before t1: A1(A), A2(A), A3(A), A4(A) [4 directional moves]. Between t7 and t8: A1 (1 move).
+L0191| 
+L0192| Facing transitions via A7: L→R→U→D→R→R→R, then A1: R→D.
+L0193| A1 maps R→D. If A1 maps any facing → D (set to opposite): consistent with t1 (A4: any → L) and t8 (A1: R→D).
+L0194| A7 transitions: L→R (180), R→U (90CCW), U→D (180), D→R (90CW), R→R (0, blocked), R→R (0, blocked).
+L0195| 
+L0196| If A7's rotation depends on what blocked it?
+L0197| L→R: robot at (1,4) moved L to (1,3), nothing blocked. 180.
+L0198| R→U: robot at (1,3) moved R to (1,4). 90CCW.
+L0199| U→D: at (1,4) moved U to (0,4). 180.
+L0200| D→R: at (0,4) moved D to (1,4). 90CW.
+L0201| R→R: at (1,4) R blocked. 0.
+L0202| 
+L0203| Pattern of successful moves: 180, 90CCW, 180, 90CW?? Alternating 180 and 90 (with the sign of the 90 alternating?)? Next should be 180: from R → L. But at t6 (blocked, R) — no successful move, so no change ✓ (t6, t7 stay at R, blocked). t8: A1 resets the facing → D. Consistent so far, but the rotation pattern 180, 90CCW, 180, 90CW is weird — maybe the actual pattern is 180, 90, 180, 90 (same sign), and I should double-check the signs: R→U: R (E) to U (N) = 90 CCW (N→W→S→E; E→N is CCW). D→R: D (S) to R (E) = 90 CCW!! S→E: CCW order is N→W→S→E, so S→E is CCW ✓. So the pattern = 180, 90CCW, 180, 90CCW — alternating!!
+L0204| 
+L0205| So A7: on a successful move, alternate: 1st time 180°, 2nd time 90° CCW, 3rd time 180°, 4th time 90° CCW…? And when blocked: no change.
+L0206| 
+L0207| But wait — the "alternation" counter — does it reset? And does it depend on the robot, or is it global? It's too weird for a game. Let me reconsider...
+L0208| 
+L0209| Actually, you know what? Let me step back and consider that ACTION7's movement might not be "facing-based" at all, but instead a deterministic function of (position, board state, some global counter)... or ACTION7 = "move the robot toward the robot's initial spawn point"...? Spawn = (1,4). t3, t5-7 are at (1,4) — moving toward the spawn = stay? t3 was at (1,4)?? No, t3 was the press from (1,4). ✗ (moved U).
+L0210| 
+L0211| Let me try "toward the orange square (1,0)": t1 (1,4): L ✓ (toward (1,0) is L). t2 (1,3): L to (1,2) checker blocked → ... actual was R. If checker is blocked: alternative move? Toward target with L blocked: D? U? Actual R (opposite!). ✗.
+L0212| 
+L0213| Hmm, if the checker isn't a block and A7 treats it as a "repeller"... same as the block.
+L0214| 
+L0215| Let me look at it from the "what makes a good puzzle" angle. There are 4 levels. Controls: 4 directions + a special move. Special move = ACTION7. In many puzzle games (like "Sokoban"), the special is "push". Here the robot moved with A7...
+L0216| 
+L0217| Oh, wait. What if ACTION7 = "push the robot itself"? That is, the player's avatar is a hand/crane, and A7 "pushes" the robot in a fixed direction (say left), or in the direction the hand is facing... The hand moves with the directional keys? But the directional keys moved the robot (5→2 swap)...
+L0218| 
+L0219| Hmm, actually, do A1-A4 move the robot, or do they move a "hand"? Grid: initially 5 is at (1,4). After A1: 5 at (0,4), (1,4) became 2. So 5 (the robot glyph) moved. The robot = the moving entity.
+L0220| 
+L0221| New idea: A7 = "the robot jumps 2 tiles in the facing direction (facing is set by A1-A4, to the opposite, as we saw)... let me re-verify the jump model with opposite-facing:
+L0222| Before t1: A4 → f = L. A7: jump 2 tiles L from (1,4): tiles (1,3), (1,2); (1,2) checker → blocked → jump 1 tile? → (1,3) ✓ (t1!). After A7: f = ? If A7 keeps f=L: t2: jump L from (1,3): (1,2) blocked → 0 tiles → stay. ✗ (actually it was R).
+L0223| If A7 reverses f after the jump: t2 f=R: jump R from (1,3): (1,4) open, (1,5) OOB → jump 1 → (1,4) ✓!! t3 f=L: jump L from (1,4): (1,3) open, (1,2) checker blocked → 1 → (1,3)? ✗ (actually it was U to (0,4)).
+L0224| 
+L0225| t3. Always t3.
+L0226| 
+L0227| Hmm, what if a jump in direction d goes 2 tiles, and if the 2nd is blocked, it "bounces" and goes 2 tiles in the reverse direction?? t3: f=L: 2nd tile is blocked → bounce to f=R: 2 tiles R from (1,4) → (1,6)? OOB → 1 tile (1,5)? OOB → 0 → stay? ✗ (actually it was U).
+L0228| 
+L0229| If it bounces perpendicularly (CCW)? f=L → bounce CCW → D? ✗ (actually it was U = CW bounce).
+L0230| 
+L0231| t3: f=L, jump blocked by checker at (1,2) → bounce CW → U: jump 2 tiles U from (1,4): (0,4) open, (-1,4) OOB → 1 tile → (0,4) ✓!!!
+L0232| 
+L0233| Whoa, let me re-verify the whole sequence with the model:
+L0234| A7 = jump 2 tiles in the facing direction (1 if 2nd is blocked, 0 if 1st is blocked). If the 2nd tile is blocked by a non-edge, bounce 90° CW and jump in the new facing (2 tiles). If the 2nd tile is an edge (OOB), just move 1 tile, no bounce.
+L0235| A1-A4: move 1 tile in that direction if open (checker blocks? assume so), and set facing to the opposite direction?? Hmm, wait — but why opposite? Let me re-check t1: before t1, the last directional action = A4 (moved R). If A4 sets f=R: A7 t1: jump 2 R from (1,4): 1st (1,5) OOB → 0 → stay. ✗. So we need f=L at t1 → A4 sets f = L = opposite. And t8: A1 (U) sets f=D; at (0,4): jump D: 1st (1,4) open, 2nd (2,4) open → 2 tiles → (2,4)?? ✗✗ (actually it was (1,4), 1 tile!).
+L0236| 
+L0237| Hmm! t8 moved exactly 1 D. In the jump model: 2nd tile (2,4) is open dark floor → should be 2 tiles. ✗.
+L0238| 
+L0239| Unless jumps are... t1: 1 tile (1,3) (checker 2nd → 1 tile ✓). t8: 1 tile D (2nd (2,4) open → should be 2). ✗.
+L0240| 
+L0241| Ugh.
+L0242| 
+L0243| Let me try yet another model: A7 = "move 1 tile in facing direction; after a successful move, rotate the facing: 180° if the tile you just entered is ..., 90° CCW if..."?
+L0244| t1: enter (1,3) [dark, 2] → rotate 180: L→R ✓ (t2 f=R).
+L0245| t2: enter (1,4) [dark, 2] → same tile type as t1! But the rotation was 90CCW (R→U). ✗. Same tile type, different rotation. So the rotation isn't a function of the entered tile.
+L0246| 
+L0247| The rotation is... 180, 90CCW, 180, 90CCW alternating. A simple "global alternation counter". Maybe the game is literally: A7 = "move in facing; then alternate the next facing = reverse / 90° left". Honestly, maybe the rule is "the robot's facing cycles: reverse, left turn, reverse, left turn…" — that's just a pattern a game could implement? Unusual, but possible.
+L0248| 
+L0249| Alternatively — wait. What if A7's facing is determined by the order of the last 4 directional inputs?! My A1-A4 press order: A1(U), A2(D), A3(L), A4(R). And the A7 sequence: L, R, U, D... and then? A1, A2, A3, A4's opposite order: L, R, U, D = exactly the opposite of (U, D, L, R)!!! A7 is replaying the opposite of the recent directional history!!!
+L0250| 
+L0251| Let me verify: my directional history (last 4, in chronological order): U (A1), D (A2), L (A3), R (A4). Opposites: D, U, R, L. A7 moves observed: L, R, U, D. Hmm: reverse order of opposites = L, R, U, D ✓!!!!
+L0252| 
+L0253| So A7 = "replay the opposite of the last N directional actions in reverse order"?! N = ? I had 4 directional actions, and the first 4 A7 presses consumed all 4: L, R, U, D. Then no more directional history → A7 = no movement (t5, t6, t7 ✓!!!). Then I pressed A1 (U) → history: [U]. A7 t8: opposite of U in reverse order = D ✓!!!!
+L0254| 
+L0255| Everything fits. The history is a queue (FIFO?) of directional actions; each A7 pops the oldest? Let me check the order: history (chronological): U, D, L, R. Opposites: D, U, R, L. Observed A7 moves: L, R, U, D = reverse chronological (newest first): R→L, L→R, D→U, U→D. Yes, LIFO (stack): pop the newest directional action, move in the opposite direction.
+L0256| 
+L0257| t5: stack empty → no movement. t6, t7: no movement. Then A1(U) pushed. t8: pop U → move D ✓.
+L0258| 
+L0259| Wow. Let me re-verify t1-t4 with the LIFO stack:
+L0260| Before t1, stack (chronological): [U, D, L, R].
+L0261| t1: pop R → move L ✓ (1,4)→(1,3).
+L0262| t2: pop L → move R ✓ (1,3)→(1,4).
+L0263| t3: pop D → move U ✓ (1,4)→(0,4).
+L0264| t4: pop U → move D ✓ (0,4)→(1,4).
+L0265| t5: empty → no movement ✓. t6 ✓, t7 ✓.
+L0266| A1: push U. (Robot moves to (0,4) ✓.)
+L0267| t8: pop U → move D ✓ (0,4)→(1,4).
+L0268| 
+L0269| Perfect. ACTION7 = "move in the direction opposite to the most recent directional action (undo the last move)". It's an UNDO action!! A7 = undo the last A1-A4 move (reversing it). Makes total sense as a game mechanic!
+L0270| 
+L0271| Let me re-verify the earlier sequence:
+L0272| - Start (1,4). A1: (1,4)→(0,4). A2: (0,4)→(1,4). A3: (1,4)→(1,3). A4: (1,3)→(1,4).
+L0273| - A7 t1: undo A4 (R) → move L → (1,3) ✓.
+L0274| - A7 t2: undo A3 (L) → move R → (1,4) ✓.
+L0275| - A7 t3: undo A2 (D) → move U → (0,4) ✓.
+L0276| - A7 t4: undo A1 (U) → move D → (1,4) ✓.
+L0277| - t5, t6, t7: nothing left to undo → no movement ✓.
+L0278| - A1: (1,4)→(0,4), push U.
+L0279| - A7 t8: undo U → D → (1,4) ✓.
+L0280| 
+L0281| All 13 observations explained perfectly.
+L0282| 
+L0283| Now, does undoing also undo state changes? For example, if the robot picks up a key on a move and then the move is undone — does the key come back? Unclear. Probably the undo only reverts the position (it's a movement undo). Also: does the undo stack persist across level boundaries / resets? Unclear.
+L0284| 
+L0285| Does an undo of a blocked move (e.g., A1 pressed while against the top edge, no move) get pushed? Unclear. Also, when moving onto a special tile (like the checker), maybe the checker does something.
+L0286| 
+L0287| So what is the checker (tile 4)? Let me test: walk into it. From the current state, the robot is at (1,4). To reach the checker at (1,2): L, L. Let me do A3 twice and see what happens.
+L0288| 
+L0289| Also the goal: probably reach the blue square (0,0)? And the orange (1,0) = a key needed for the blue? Or the goal = reach the blue square. 4 levels. Let me explore level 1.
+L0290| 
+L0291| Current board:
+L0292| 0 1 2 2 2
+L0293| 3 1 4 2 5
+L0294| 1 1 1 2 2
+L0295| Robot at (1,4). Let me move left toward the checker.
+L0296| 

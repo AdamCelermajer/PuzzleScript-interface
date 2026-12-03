@@ -1,0 +1,218 @@
+# planner_loop oc-r1 call 108 | move 63 | level 2 | 5624 thinking tokens | 217 lines
+L0001| CHECKER→WHITE works! The player moved from (3,1) checker to (2,1) white. The checker is a fully two-way door between the white region and the dark region.
+L0002| 
+L0003| Summary of verified dark rules (level 2, box-on-dark level):
+L0004| - Before stepping on checker: dark is a wall (can't enter from white/checker).
+L0005| - After stepping on checker: player can enter dark from checker.
+L0006| - Dark→dark: allowed.
+L0007| - Dark→white: blocked.
+L0008| - Dark→checker: allowed.
+L0009| - Checker→white: allowed.
+L0010| - Checker→dark: (originally tested: (3,1)→(3,2) worked — yes, move 57 was checker→dark).
+L0011| - White→dark (after switch): untested.
+L0012| - Push-landing onto dark (player lands on box's old dark tile via push): untested.
+L0013| - Box pushed onto white: untested.
+L0014| - Box pushed onto dark: untested (though box is already on dark at start).
+L0015| - Box pushed off dark (box dark→white): untested.
+L0016| 
+L0017| Interesting hypothesis: "switch" is not actually a global switch — maybe the rule is simply "player can only enter dark tiles from checker tiles" (checker is a portal). And dark→white is always blocked. In that case "after the switch" is irrelevant — entry from checker is always allowed! Let me check the pre-checker evidence: move 37: player (1,4) white → (1,3) dark: blocked ✓ consistent with "enter dark only from checker". Move 43: push (0,2) white → (1,2) dark landing: blocked ✓ (white→dark). So yes — the rule may be: "entering a dark tile is only allowed if coming from a checker tile" (and dark→white is always blocked). The "switch" was a red herring — I just happened to enter dark from checker!
+L0018| 
+L0019| This is a cleaner rule! And it's fully board-state-free (no hidden state needed!). The checker is a portal to the dark region, and once inside you can only move through dark tiles and out via checker.
+L0020| 
+L0021| Now, what's the purpose of the dark region? The box is inside it (on dark at (1,2)). Hmm — the box is inside the dark region. To move the box, the player must push from within the dark region (pushes where the player stands on dark… wait: to push box (1,2)→(1,1) [left], the player needs to be at (1,3) dark — the player can be there (enter via checker, walk the dark path). The player lands on (1,2) dark — the player is already "in dark mode" — allowed? Dark→dark movement is allowed, so landing on (1,2) dark should be fine (it's a dark→dark move).
+L0022| 
+L0023| So pushes within the dark region should work:
+L0024| - Box (1,2)→(1,1): player (1,3)→(1,2). ✓ (dark→dark)
+L0025| - Box (1,1)→(1,0) white: player (1,2)→(1,1). Box dark→white: untested. Player dark→dark: fine.
+L0026| - Box (1,2)→(2,2) white: player (0,2) white→(1,2) dark: this is white→dark — likely blocked (entering dark only from checker)! So this push is blocked (consistent with move 43).
+L0027| - Box (2,2)… etc.
+L0028| 
+L0029| So the only box moves possible from within dark: left pushes along row 1 (box →(1,1) →(1,0) if dark→white box moves are allowed), and down pushes… box (1,1)→(2,1) white: player (0,1) white → landing on (1,1) dark: white→dark — blocked. Box (1,0)→(2,0) blue: player (0,0) white → landing on (1,0) white: fine! But the player at (0,0) must be reachable in white: yes (via white route).
+L0030| 
+L0031| So the winning route (box→blue via (1,0)):
+L0032| 1. Player (2,1) → enter dark: (2,1)→(3,1) checker →(3,2) dark →(3,3) →(2,3) →(1,3). [5 moves]
+L0033| 2. Push left: box (1,2)→(1,1), player →(1,2). [1]
+L0034| 3. Push left: box (1,1)→(1,0), player →(1,1). [1] (box dark→white — untested; if blocked, alternative: box (1,1)→(2,1) is not possible (white→dark landing blocked)… dead end → alternative goal?)
+L0035| 4. Exit to white: (1,1)→(1,2)→(1,3)→(2,3)→(3,3)→(3,2)→(3,1)→(2,1)→(2,0)→(1,0)?? box! → hmm. Route from (1,1) dark to (0,0) white: exit via checker to (2,1) or (3,0) or (4,1). Then white route to (0,0): (2,1)→(2,0)→(1,0)?? box at (1,0)! Blocked. (2,1)→(3,1)→(3,0)→(2,0) same. Ugh: (1,0) has the box; (0,0) is only reachable from (0,1) and (1,0). (0,1) is reachable from (0,2)… and (0,2) from (0,3), (0,4), (1,2)?? (1,2) is dark. So the route: (2,1)→(3,1)→(3,0)→(4,0)→(4,1)→(4,2)→(4,3)→(4,4)→(3,4)→(2,4)→(1,4)→(0,4)→(0,3)→(0,2)→(0,1)→(0,0). [16 moves]
+L0036| 5. Push down: box (1,0)→(2,0) blue, player →(1,0). [1] Victory!
+L0037| 
+L0038| Total: 5+1+1+16+1 = 24 moves. About 737 remaining. OK!
+L0039| 
+L0040| Alternative route (if box dark→white is blocked): then the box can only stay within dark: (1,2)→(1,1). And then… the goal might be "box on (1,1)" or "box on checker" — box (1,1)→? (1,1)→(2,1) white blocked?, (1,1)→(0,1) white (push up: player (2,1) white → landing (1,1) dark: white→dark blocked!). So if dark→white box moves are blocked, the box can only be at (1,2) or (1,1). If the goal is box on (1,1)… that would be a weird goal.
+L0041| 
+L0042| More thoughts: if the goal is box→blue, is there a shorter route? Box (1,2)→(2,2) requires player at (0,2)→landing (1,2): white→dark blocked. So no. Box via row 1 is the only route. 24 moves is the cost. No problem.
+L0043| 
+L0044| Now — I should also re-examine "white→dark (after switch) untested": under the new rule "enter dark only from checker", white→dark is blocked even after the switch. My model should encode: entering a dark tile is allowed only if the player's current tile is a checker (6). Dark→anything: only dark→dark and dark→checker allowed. Checker→dark: allowed. Checker→white: allowed. White→white/checker: allowed. White→dark: blocked.
+L0045| 
+L0046| Hmm wait — but what about level 1?! In level 1, dark was walkable (moves 1-3, 30: the player moved onto dark from white!). In level 1 the box was on white. So the dark-portal rule applies only to box-on-dark levels. My conditional structure (box-on-dark ⇒ special dark rules; box-on-white ⇒ dark normal) still holds.
+L0047| 
+L0048| Hmm, but actually — wait. Is the special behavior tied to "box on dark" or to "level 2" in general? In the current level the box is on dark (8). Let me keep the condition: box-on-dark ⇒ portal rule.
+L0049| 
+L0050| Now let me rewrite rules.py properly:
+L0051| 
+L0052| ```python
+L0053| def _box_on_dark(b):
+L0054|     return any(t == 8 for row in b for t in row)
+L0055| 
+L0056| def step(board, action):
+L0057|     # no more global _SWITCH needed!
+L0058|     ...
+L0059|     special = _box_on_dark(board)  # hmm — note: after box moves to white, special becomes False
+L0060| ```
+L0061| 
+L0062| Note: in the middle of a level, if the box moves from dark to white (1,0), _box_on_dark becomes False, and the dark tiles become "normal walkable" — wrong. The specialness is a property of the level, not the box's current position. Ugh — board-state-free problem again.
+L0063| 
+L0064| Alternative condition: "level has a dark region" = the board contains at least one dark tile (2) or player-on-dark (5) or box-on-dark (8)? In level 1 there were also dark tiles (the player was standing on dark, 5; there were dark floor tiles too…). Hmm — what did level 1 look like? Level 1 (5 rows × 3 columns?) had dark tiles (2) and the player started on dark (5). So "has dark tiles" is true in level 1 too → special rule → wrong for level 1.
+L0065| 
+L0066| Hmm. What distinguishes level 1 and level 2 structurally? Level 1: box on white (3). Level 2: box on dark (8) from the start. In the middle of a level 2, after the box leaves dark, the board has no 8s… but there are still dark 2s and… the checker (4) — level 1 also had a checker. Ugh.
+L0067| 
+L0068| Option: use "dark region" = dark tiles form a region that contains a box, or… too complex.
+L0069| 
+L0070| Practical approach: special = "box-on-dark OR player-on-dark". In mid-level-2, if the box has moved to (1,0) white but the player is still on dark → special stays true. If both the box leaves dark and the player exits via checker → special becomes false → dark becomes fully walkable → model is wrong (in reality dark→white is still blocked). But at that point in the solution, does it matter? After the box is at (1,0), the remaining moves: player exits dark via checker → white route to (0,0) → push box down → win. The player never re-enters dark, and doesn't need to walk on dark either. The only issue: the model might find a "shortcut" plan that walks through dark (now modeled as walkable) — e.g., player (1,1) dark → (2,1) white directly (in the model: special=False → dark walkable → allowed). That shortcut doesn't exist in reality → the plan breaks in the game!
+L0071| 
+L0072| To be safe: special = "board has a dark tile (2) AND (box-on-dark OR player-on-dark OR …)" — hmm, when the box is at (1,0) and the player is on white: board has 2s (dark tiles), no 5, no 8 → special=False → wrong.
+L0073| 
+L0074| OK, another idea: special = "dark tiles exist on the board" — but level 1 also had dark tiles… did it really? Level 1 grid: I don't have it! The notes say "floor (all walkable): 1=white, 2=dark, 4=checker" — so level 1 had dark tiles (2). And the player walked on them (5). So "dark exists" ⇒ special is wrong for level 1.
+L0075| 
+L0076| Hmm… what if special = "dark tiles exist AND box-on-dark OR player-on-dark OR player-adjacent-to-checker…" no.
+L0077| 
+L0078| Let me think differently. What actually makes level 2's dark special? Looking at the geometry: level 2's dark tiles form a cage (1,1), (1,3), (2,3), (3,2), (3,3) + (1,2) box. Level 1's dark tiles: unknown layout, but the player walked on them freely.
+L0079| 
+L0080| The cleanest board-derived proxy: special = "box-on-dark OR player-on-dark OR box-adjacent-to-dark"… after the box moves to (1,0): box (1,0) is adjacent to (1,1) dark → special=true ✓. And the win state: box on blue (2,0) (WIN sentinel 99), no 8/5… board: box on blue = 99 at (2,0); dark tiles are 2; player at (1,0). Box (99) adjacent to dark (1,1)? (2,0) is adjacent to (1,0), (3,0), (2,1) — no dark → special=false. But that's the final winning state — no moves after that → no problem!
+L0081| 
+L0082| And the dangerous window: box at (1,0) (3? no — box on white (1,0) = tile 3), player on white. Board: 3 at (1,0), 2s at dark, no 5, no 8. Box (3) adjacent to dark (1,1) ✓ → special=true. Good.
+L0083| 
+L0084| When does "box-adjacent-to-dark" fail? If the box moves farther from dark (e.g., box (2,0) blue — win, done). In this level the box only moves (1,2)→(1,1)→(1,0)→(2,0)win. (1,1) is box-on-dark (8) ✓. (1,0) is box-on-white adjacent to (1,1) dark ✓. So the proxy works for this level.
+L0085| 
+L0086| Also player-on-dark (5) → special ✓ (while the player is in the dark region).
+L0087| 
+L0088| Let me define: special = any(t in (5,8)) or (box tile adjacent to dark tile). Implement box-adjacent: for each box tile (3 or 8), check orthogonal neighbors for 2.
+L0089| 
+L0090| Hmm, getting complex, but OK. Actually, let me simplify: in this level, the sequence is: 8 exists (box on dark) until the box is pushed to (1,1) [still 8! wait — (1,1) is dark, box on dark = 8 ✓]. Box leaves dark only when it goes to (1,0) [3]. So: special = any(t==8) OR any(t==5) OR (any 3 adjacent to 2). Covers everything.
+L0091| 
+L0092| Next, encoding movement rules under special:
+L0093| - Player on white/checker (7/1, 6/4… i.e., non-dark): can move to white/checker/blue ✓; to dark (2): blocked (unless from checker? no wait — the player can't be on both checker and white… let me define by the player's current tile:
+L0094|   - Player on dark (5): can move to dark (2) ✓, to checker (4) ✓, to white/checker/blue: blocked.
+L0095|   - Player on checker (6): can move to white ✓, to dark ✓ (portal both ways), to checker n/a.
+L0096|   - Player on white/blue (7): can move to white/checker/blue ✓, to dark: blocked (special mode), to checker ✓.
+L0097| - Non-special mode (level 1 style): everything walkable.
+L0098| 
+L0099| Pushes (special mode):
+L0100| - Player pushes box: player's move legality = the player's landing tile (box's old tile) must be legal as a move from the player's current tile:
+L0101|   - Player on white (7) → landing on box's old dark (8): white→dark: blocked. (Move 43 ✓)
+L0102|   - Player on checker (6) → landing on dark: allowed (like move 57, but a push).
+L0103|   - Player on dark (5) → landing on dark (box on dark): allowed (dark→dark).
+L0104|   - Player on dark (5) → landing on white (box on white): dark→white: blocked! (e.g., a box on white adjacent to dark… in this level, after the box goes to (1,0), can the player on dark push it back right? (1,1) dark → box (1,0)→(1,1)?? Wait, that's the box moving into the player's tile — no. Push right: player (1,-1) out of bounds. No issue.)
+L0105| - Box's destination legality: box onto dark ✓ (box is already on dark; box (1,1)→? there's no dark-dark box push in this level other than the start… box (1,2)→(1,1) both dark: allowed ✓). Box onto white: untested — allow it (needed for the solution: (1,1)→(1,0)). Box onto blue: win. Box onto checker: untested — allow? (box can't reach the checker in this level anyway). Box onto player/box: blocked (standard).
+L0106| 
+L0107| So in special mode, the box's destination is always fine (any floor), and the player's landing is subject to the movement rules. Let me encode it:
+L0108| 
+L0109| ```python
+L0110| def _special(b):
+L0111|     if any(t in (5, 8) for row in b for t in row):
+L0112|         return True
+L0113|     for r in range(len(b)):
+L0114|         for c in range(len(b[0])):
+L0115|             if b[r][c] in (3, 8):
+L0116|                 for dr, dc in ((1,0),(-1,0),(0,1),(0,-1)):
+L0117|                     rr, cc = r+dr, c+dc
+L0118|                     if 0 <= rr < len(b) and 0 <= cc < len(b[0]) and b[rr][cc] == 2:
+L0119|                         return True
+L0120|     return False
+L0121| 
+L0122| def _can_beat(s, t, special):
+L0123|     # s = source tile value, t = target tile value (floor, box handled separately)
+L0124|     if not special:
+L0125|         return True
+L0126|     if s == 5:   # on dark
+L0127|         return t in (2, 4)
+L0128|     if s == 6:   # on checker
+L0129|         return t in (1, 2, 4, 0)
+L0130|     return t != 2  # on white/blue: dark blocked
+L0131| ```
+L0132| 
+L0133| Wait, the player on checker (6) moving to checker (4)? There's only one checker… well, allow it.
+L0134| 
+L0135| Hmm, player on blue — how is it represented? The player on blue shows as 7 (hidden). So source 7 covers white + blue. OK.
+L0136| 
+L0137| Now step():
+L0138| 
+L0139| ```python
+L0140| def step(board, action):
+L0141|     if action not in DIRS:
+L0142|         return None
+L0143|     _observe(board)
+L0144|     p = player_pos(board)
+L0145|     if p is None:
+L0146|         return None
+L0147|     special = _special(board)
+L0148|     pr, pc = p
+L0149|     s = board[pr][pc]  # player's composite: 5, 6, or 7
+L0150|     dr, dc = DIRS[action]
+L0151|     nr, nc = pr + dr, pc + dc
+L0152|     if not (0 <= nr < len(board) and 0 <= nc < len(board[0])):
+L0153|         return [row[:] for row in board]
+L0154|     t = board[nr][nc]
+L0155|     b = [row[:] for row in board]
+L0156|     if t in BOX_FLOOR:
+L0157|         # push: box's floor = BOX_FLOOR[t]; player lands there
+L0158|         land = BOX_FLOOR[t]
+L0159|         if not _can_beat(s, land, special):
+L0160|             return [row[:] for row in board]
+L0161|         br, bc = nr + dr, nc + dc
+L0162|         if 0 <= br < len(b) and 0 <= bc < len(b[0]):
+L0163|             bt = b[br][bc]
+L0164|             if bt not in BOX_FLOOR and bt not in PLAYER_FLOOR and bt != 2 or bt == 2:
+L0165|                 ...
+L0166| ```
+L0167| 
+L0168| Hmm wait, box's destination bt: can be 2 (dark) ✓, 1 white ✓, 4 checker (allow), 0 blue → WIN. Just exclude box/player. In special mode, should the box's destination be restricted? Box onto dark: fine (it's on dark now). Box onto white: allow (untested). Box onto checker: allow (untested). So no restriction on bt other than box/player.
+L0169| 
+L0170| ```python
+L0171|         if 0 <= br < len(b) and 0 <= bc < len(b[0]):
+L0172|             bt = b[br][bc]
+L0173|             if bt not in BOX_FLOOR and bt not in PLAYER_FLOOR:
+L0174|                 new = WIN if bt == 0 else FLOOR_BOX.get(bt)
+L0175|                 if new is None:
+L0176|                     new = ... # box on checker: unknown composite!
+L0177| ```
+L0178| 
+L0179| FLOOR_BOX = {1:3, 2:8} — box on checker (4) → None → unknown composite. In this level the box can't reach the checker, so return None (model doesn't know) — but that prunes plan… plan only avoids unknowns when it needs them. No issue, leave it.
+L0180| 
+L0181| ```python
+L0182|                 b[br][bc] = new
+L0183|                 b[nr][nc] = BOX_FLOOR[t]
+L0184|                 b[pr][pc] = _leaves(b, pr, pc)
+L0185|                 b[nr][nc] = FLOOR_PLAYER[b[nr][nc]]
+L0186|                 return b
+L0187|         return [row[:] for row in board]
+L0188|     # walk
+L0189|     if not _can_beat(s, t, special):
+L0190|         return [row[:] for row in board]
+L0191|     b[pr][pc] = _leaves(b, pr, pc)
+L0192|     b[nr][nc] = FLOOR_PLAYER[t] if t in FLOOR_PLAYER else 7
+L0193|     return b
+L0194| ```
+L0195| 
+L0196| Wait, _can_beat for walk in non-special: always True → dark walkable in level 1 ✓. In special: white→dark blocked ✓, dark→white blocked ✓, dark→dark ✓, dark→checker ✓, checker→dark ✓, checker→white ✓.
+L0197| 
+L0198| Hmm, one more: in special mode, player on checker (6) → dark: `_can_beat(6, 2, True)` = t in (1,2,4,0) ✓ allowed. And non-special (level 1): _can_beat always True ✓.
+L0199| 
+L0200| And in special mode, the box's destination dark: FLOOR_BOX[2]=8 ✓ exists.
+L0201| 
+L0202| Now, the won() function: box-on-blue (WIN) — unchanged.
+L0203| 
+L0204| Also, remove the _SWITCH global and its use.
+L0205| 
+L0206| Let me also re-verify the full history in my head… actually let me just write it and let the checker verify (52 moves + the new ones). New moves 56-63 under the new model:
+L0207| - 56: player (2,1) 7 → (3,1) 4 checker: _can_beat(7, 4, special) — special at that point: box on dark (8) → True. _can_beat(7,4,True): t != 2 → True ✓. b: (3,1)=6, (2,1)=1. ✓ matches observed.
+L0208| - 57: player (3,1) 6 → (3,2) 2: _can_beat(6,2,True): t in (1,2,4,0) ✓. → 5 ✓.
+L0209| - 58: player (3,2) 5 → (2,2) 1: _can_beat(5,1,True): t in (2,4)? 1 not included → blocked ✓ (observed: blocked!).
+L0210| - 59: player (3,2) 5 → (3,3) 2: _can_beat(5,2,True) ✓ → 5 at (3,3) ✓.
+L0211| - 60: player (3,3) 5 → (4,3) 1: _can_beat(5,1,True): blocked ✓ (observed: blocked!).
+L0212| - 61: player (3,3) 5 → (3,2) 2 ✓.
+L0213| - 62: player (3,2) 5 → (3,1) 4: _can_beat(5,4,True): t in (2,4) ✓ → 6 ✓.
+L0214| - 63: player (3,1) 6 → (2,1) 1: _can_beat(6,1,True) ✓ → 7 ✓.
+L0215| 
+L0216| All match. Let me rewrite rules.py.
+L0217| 

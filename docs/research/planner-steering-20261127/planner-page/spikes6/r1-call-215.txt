@@ -1,0 +1,275 @@
+# planner_loop r1 call 215 | move 244 | level 4 | 18444 thinking tokens | 274 lines
+L0001| Let me update rules.py with the L4 hypothesis (tile 9 = goal frame), and then run plan().
+L0002| 
+L0003| Board:
+L0004| ```
+L0005| row0: 2 2 2 9 2 2 2 2 2 2 2
+L0006| row1: 2 2 2 1 2 2 2 2 2 2 2
+L0007| row2: 2 1 2 1 2 1 2 2 2 1 1
+L0008| row3: 2 1 2 1 1 1 1 2 2 1 1
+L0009| row4: 7 3 4 1 1 2 2 1 1 1 1
+L0010| row5: 2 1 2 1 1 2 2 2 1 1 1
+L0011| row6: 2 1 2 1 2 2 2 2 1 1 1
+L0012| row7: 2 1 2 2 2 2 2 2 1 1 1
+L0013| row8: 2 1 1 1 1 1 1 1 1 1 1
+L0014| ```
+L0015| 
+L0016| Player (4,0) white (value 7). Crate (4,1) white (value 3). Checker (4,2) (value 4).
+L0017| 
+L0018| To win (my guess): put the crate on 9 at (0,3). The 9 tile is on row 0, in a dark row, surrounded by dark tiles. The crate needs to be pushed to (0,3). The tile below (0,3) is (1,3) which is white (1). So the crate could be pushed upward from (1,3), but… (1,3) is white, (0,3) is dark — pushing from white to dark is allowed (the destination can be on either side), but the pusher must stand on the crate's same side… no wait, the rule is: the pusher's tile and the crate must be on the same side. Pushing the crate at (1,3) (white) upward to (0,3): pusher at (2,3) (white). (2,3) is 1 = white. So push: pusher (2,3), crate (1,3), destination (0,3) — all good, pusher steps onto (1,3), crate goes to (0,3) = on top of 9.
+L0019| 
+L0020| Alternative: push from the left: crate at (0,2) (dark), pusher at (0,1) (dark), push right to (0,3). (0,2) is dark. But getting a crate onto dark row 0 requires pushing from a white corridor… actually, pushing the crate from (1,3) up to (0,3) is simpler: the crate crosses white→dark, but this has been demonstrated possible (L3's crate went white→dark at m214, m244? Actually at m244 the crate went from dark side (3,1) to frame (3,2) on white side, and at m214 from dark to white; at m203 from white to dark). Yes, cross-side push is fine.
+L0021| 
+L0022| How to get the crate from (4,1) to (1,3)? Let me map the white area:
+L0023| 
+L0024| White tiles (1, 0/9 frame, and base of 3,4,7):
+L0025| - (0,3): 9 — is 9 walkable? Unknown. It's the goal. Assume it's a frame, walkable like 0.
+L0026| - (1,3): 1
+L0027| - (2,1): 1, (2,3): 1, (2,5): 1, (2,9): 1, (2,10): 1
+L0028| - (3,1): 1, (3,3): 1, (3,4): 1, (3,5): 1, (3,6): 1, (3,9): 1, (3,10): 1
+L0029| - (4,0): 7 (player, white), (4,1): 3 (crate, white), (4,2): 4 (checker), (4,3): 1, (4,4): 1, (4,7): 1, (4,8): 1, (4,9): 1, (4,10): 1
+L0030| - (5,1): 1, (5,3): 1, (5,4): 1, (5,8): 1, (5,9): 1, (5,10): 1
+L0031| - (6,1): 1, (6,3): 1, (6,8): 1, (6,9): 1, (6,10): 1
+L0032| - (7,1): 1, (7,8): 1, (7,9): 1, (7,10): 1
+L0033| - (8,1): 1, (8,2): 1, (8,3): 1, (8,4): 1, (8,5): 1, (8,6): 1, (8,7): 1, (8,8): 1, (8,9): 1, (8,10): 1
+L0034| 
+L0035| White connections: (1,3) connects to (2,3); (2,3)-(3,3); (3,3)-(3,4)-(4,4); (4,4)-(4,3)-(4,2 checker)... (4,3) connects to (3,3), (4,4), (5,3). Column 3: (1,3),(2,3),(3,3),(4,3),(5,3),(6,3),(8,3) — (7,3) is 2 (dark), so column 3 is broken between rows 6 and 8! (7,3)=2. So (6,3) and (8,3) are separate white pockets unless they connect via the bottom row: (8,3) connects along row 8 to (8,4),(8,5),… and (8,2),(8,1) to (7,1),(6,1),(5,1),(4,1 crate),(3,1),(2,1). The left pocket connects to (4,1) crate. (8,4)…(8,7) connects to (7,8)? (7,8)=1, (8,8)=1: yes, row 8 is all white from columns 1 to 10. So the entire bottom row is one big white pocket, which also includes the left column (via (8,1)-(7,1)) and the right-side columns (via (8,8)-(7,8)).
+L0036| 
+L0037| Right pocket: (2,9),(2,10),(3,9),(3,10),(4,7)-(4,10),(5,8)-(5,10),(6,8)-(6,10),(7,8)-(7,10) — (4,7) connects to (3,7)? (3,7)=2 dark. (4,7) connects to (4,8) and (5,7)? (5,7)=2. (5,8) to (4,8), yes. And (4,6)? =2. So the right pocket is separate from the middle? (4,7): above is (3,7)=2, below is (5,7)=2, left is (4,6)=2, right is (4,8). So the right pocket connects down to row 8 via (5,8)-(8,8). All white areas connect via row 8, but… let me check the column 3 break: (6,3) connects down to (7,3)? No, (7,3)=2. (6,3)'s neighbors: (5,3) up, (7,3) down (dark), (6,2) left (dark), (6,4) right (dark). So the (6,3)-(5,3)-(4,3)… column-3 corridor is only reachable via row 8 through (8,3)? (8,3) is in the bottom row, yes. And (3,3) is in the same component via (4,3). OK, so all white is one connected component via row 8. Good.
+L0038| 
+L0039| Plan: move the crate from (4,1) to (1,3), then push up from (2,3) to (0,3)=9.
+L0040| 
+L0041| Wait, but can the player even get to the top? The player has to push the crate. Let me think:
+L0042| 
+L0043| Crate is at (4,1). Pusher must be on same side (white) to push.
+L0044| 
+L0045| Goal: crate (1,3). Path for crate: (4,1) → (3,1) → (2,1) → ? (2,1) to (1,1)? (1,1)=2 dark. Hmm, from (2,1) can it go right? (2,2)=2. So pushing the crate up column 1 dead-ends at (2,1): (1,1) is dark — pushing the crate into dark is allowed as destination! Push crate from (2,1) up to (1,1) (dark), pusher at (3,1) white — the destination may be on either side. But (1,1) is a dead-end dark (0… wait, (1,1)=2 dark; neighbors (0,1)=2, (1,2)=2, (2,1) white, (1,0)=2). Dead-end, useless.
+L0046| 
+L0047| Alternative: push crate right: crate (4,1) → pusher at (4,0) (player start!), push right: crate goes (4,1)→(4,2)?? (4,2) is a checker! Is a checker tile allowed as crate destination? Unknown — "crate value on checker" is listed as untested. Hmm. Crate onto checker: probably allowed? Risky. Also, pushing a crate onto a checker might give a crate-on-checker value… unknown. Let me avoid putting the crate on the checker if possible.
+L0048| 
+L0049| Alternative path: crate (4,1) pushed right to (4,2) checker — avoid.
+L0050| 
+L0051| Alternative: push crate down: (4,1)→(5,1), pusher at (3,1). Then (5,1)→(6,1), pusher at (4,1). Then (6,1)→(7,1), pusher at (5,1). Then (7,1)→(8,1), pusher at (6,1). Then push right along row 8: (8,1)→(8,2)→(8,3)→(8,4)… wait, we need crate at (8,3), then push up column 3: (8,3)→(7,3)? (7,3) is dark! Pushing crate from white to dark: allowed (destination can be on either side). Push crate at (8,3) (white) up to (7,3) (dark), pusher at (8,4)? No wait — pushing up means pusher is below crate: pusher at (8,4)? No! Pushing up: pusher south of crate. Crate (8,3), pusher (9,3)? Row 8 is the last row (9 rows: 0..8). So can't push up from row 8… wait, rows are 0..8, and row 8 is the bottom. Crate at (8,3) can't be pushed up, since pusher would have to be at (9,3) which doesn't exist.
+L0052| 
+L0053| Hmm. So to push the crate up column 3 from row 8, impossible. Need the crate at (6,3) with pusher at (7,3)? (7,3) is dark — pusher must be on same side as crate! Crate (6,3) white, pusher (7,3) dark → blocked (m102 rule).
+L0054| 
+L0055| Hmm. To push the crate up from (6,3) to (5,3), pusher must be at (7,3) — dark. Not allowed.
+L0056| 
+L0057| What about from the right side? (6,4)=2 dark. Dead end.
+L0058| 
+L0059| So how does the crate reach (1,3) and (2,3)? The only white tiles in column 3 are (1,3),(2,3),(3,3),(4,3),(5,3),(6,3),(8,3). To push crate up from (2,3) to (1,3), pusher at (3,3) (white ✓). Then pusher (3,3) pushes crate (1,3) up to (0,3)? Wait, that's two pushes: first crate (2,3)→(1,3) (pusher (3,3)→(2,3)), then crate (1,3)→(0,3) (pusher (2,3)→(1,3)). Pusher at (2,3) white, crate at (1,3) white, destination (0,3)=9. Pusher's and crate's sides must be same: both white ✓. Destination on either side: 9 assumed walkable frame.
+L0060| 
+L0061| How to get crate to (2,3)? Options:
+L0062| - Push right from (2,1)? (2,2)=2 dark in between. Crate (2,1) pushed right to (2,2) (dark), then pusher has to be dark to push it again: pusher (2,3) is white — no. Push crate (2,2) right to (2,3): pusher must be at (2,1), which is… after first push pusher is at (2,1) (white) and crate (2,2) is dark — different sides → blocked.
+L0063| 
+L0064| - Push crate right along row 4: crate (4,1)→(4,2) checker (unknown!)→(4,3)→(4,4). Then push up from (4,3): pusher (5,3) white, crate (4,3) white → crate (3,3), pusher (4,3). Then pusher (3,3) pushes crate (3,3)→(2,3)? Wait, that pushes up: pusher at (4,3), crate (3,3), crate goes to (2,3), pusher (3,3). Then pusher (3,3) pushes crate (2,3)→(1,3): pusher moves to (2,3). Then push crate (1,3)→(0,3): pusher (2,3).
+L0065| 
+L0066| So the key move is crate (4,1)→(4,2) (onto checker). Is that allowed? Crate onto checker — untested. Hmm. Alternatively, push crate (4,1) right to (4,2)… that's the checker. Hmm.
+L0067| 
+L0068| Alternative: crate (4,1) down to (5,1), then right? (5,2)=2 dark. No. (5,1) down to (6,1)→(7,1)→(8,1), then right along row 8: (8,2),(8,3). Crate to (8,3): pusher behind each time. From (8,3) up: (7,3) dark — pusher at (9,3) needed, doesn't exist. So no.
+L0069| 
+L0070| Via (8,4)→up? (7,4)=2. No. (8,5)→(7,5)=2 no. (8,7)→(7,7)=2 no. (8,8)→(7,8) white! Crate up (8,8)→(7,8)→(6,8)→(5,8)→(4,8)→? (3,8)=2 dark. Pusher: at (9,8) for the first… no wait, pushing up: pusher below crate. Crate (8,8) can't be pushed up (pusher would be at row 9). Ugh. So can't even start pushing up from row 8.
+L0071| 
+L0072| Hmm, what about pushing the crate left/right along row 4? From (4,4) left: crate (4,4)→(4,3)→(4,2) checker… to get crate at (4,4), we'd push right from (4,1) passing through the (4,2) checker. Or get crate to (4,4) from below? (5,4)=1 white! Crate at (5,4), push up: pusher (6,4)=2 dark — blocked. Hmm.
+L0073| 
+L0074| How to get crate to (5,4)? From (5,3) push right: pusher (5,2)=2 dark — blocked. From (4,4) push down: pusher (3,4) white, crate (4,4) white → crate (5,4), pusher (4,4). But then can't push it up (pusher (6,4) dark).
+L0075| 
+L0076| From (5,5)? (5,5)=2 dark. (5,4) right → (5,5) dark, then stuck (pusher (5,6)?=2).
+L0077| 
+L0078| Hmm, so getting crate to (5,4) dead-ends. Getting crate to (4,4): how? Only from (4,3) push right (pusher (4,2)=checker! Is player on checker able to push? "Player on checker pushing" untested) or (5,4) push up (pusher (6,4) dark, blocked) or (3,4) push down (pusher (2,4)=2 dark, blocked) or (4,5) push left (pusher (4,6)=2 dark, blocked). So (4,4) only reachable from (4,3) with pusher standing on checker (4,2).
+L0079| 
+L0080| So the route requires: crate (4,1)→(4,2) checker→(4,3), then pusher to checker (4,2) to push crate (4,3)→(4,4)? Wait, do we even need (4,4)? Let me re-verify.
+L0081| 
+L0082| Actually, wait — the crate doesn't need to go via row 4. Let me reconsider: get crate to (3,3) via column 3: push right from (3,1)? (3,2)=2 dark. No. Column 1: (2,1)→(3,1)→(4,1) crate start. Push right from (3,1): (3,2) dark → crate (3,1)→(3,2) (dark), then stuck (pusher (3,3) white can't push dark crate).
+L0083| 
+L0084| Push up from (2,1): crate (2,1)→(1,1) (dark dead-end).
+L0085| 
+L0086| Hmm, what if we push the crate left? From (4,2) checker with pusher… crate (4,1), pusher (4,2)? Wait, to push crate left from (4,1) to (4,0): pusher at (4,2) (checker) and crate at (4,1). But (4,0) is where the player is… no, the player has to be on the crate's opposite side. This is getting complex; player starts at (4,0) anyway, so player needs to get around first.
+L0087| 
+L0088| OK, cleanest route given constraints:
+L0089| 1. Crate (4,1) → (4,2) [checker] → (4,3): pusher (4,0) white pushes right; crate on checker (unknown value), then pusher at (4,2) on checker pushes right — "player on checker pushes" untested. Two unknowns!
+L0090| 
+L0091| Hmm, wait, actually let me re-verify: is there a path to avoid crate on checker?
+L0092| 
+L0093| To get the crate into the (2,3)-(1,3)-(0,3) corridor, the crate must pass through (4,3) or (3,3) or (2,3). Entering (3,3): from (3,4) push left (pusher (3,5) white ✓!), from (2,3) push down (pusher (1,3) ✓), from (4,3) push up (pusher (5,3) ✓), from (3,2)? Dark.
+L0094| 
+L0095| Getting crate to (3,4): from (3,5) push left (pusher (3,6) ✓), from (4,4) push up (pusher (5,4) ✓ white!), from (3,3) push right (pusher (3,2) dark ✗), from (2,4)? (2,4)=2 dark → crate (2,4) dark… push down from (2,4) to (3,4): pusher at (1,4)=2 dark, and crate on dark — pusher dark ✓ crate dark ✓, destination (3,4) white allowed ✓. Interesting: crate path via dark! Crate to (2,4)? From (3,4) push up: pusher (4,4) white, crate (3,4) white → crate (2,4) (dark!), pusher (3,4). Then push down: pusher (1,4)?? To push crate (2,4) down to (3,4), pusher at (1,4) which is dark — how to get pusher onto (1,4) dark? Only via checker (4,2) — too far. No.
+L0096| 
+L0097| Getting crate to (3,5): from (4,5)? (4,5)=2 dark → crate (4,5) dark; push up: pusher (5,5)=2 dark ✓ same side, destination (3,5) white ✓. Crate to (4,5): from (3,5) push down (pusher (2,5) white, crate (3,5) white → crate (4,5) dark, pusher (3,5)) — but that's the reverse; circular. From (4,4) push right: pusher (4,3) white, crate (4,4) white → crate (4,5) (dark), pusher (4,4) ✓. Then pusher must go dark to (5,5) to push up… (5,5) dark, reachable? Only via checker (4,2)? (4,2) checker connects dark: (4,5)? No, adjacency: (4,2) neighbors (4,1) white, (4,3) white, (3,2) dark, (5,2) dark. So from checker to dark: (3,2),(5,2) → (3,2)→(2,2)? (2,2)=2 dark → (2,2)→(2,1)? No (2,1) white. (3,2)→(3,3)? white. Hmm, dark region: (3,2) neighbors (2,2),(4,2),(3,1),(3,3). (2,2) neighbors (1,2),(2,1),(2,3),(3,2). So the dark "pocket" near checker is small: (3,2),(5,2),(2,2),(1,2),(1,1)? (1,1) neighbors (0,1),(1,2),(2,1),(1,0). Hmm, actually how big is the dark region connected to checker? Let me map dark tiles:
+L0098| 
+L0099| Row 0: all dark except (0,3)=9.
+L0100| Row 1: (1,0),(1,1),(1,2),(1,4),(1,5),(1,6),(1,7),(1,8),(1,9),(1,10) dark; (1,3) white.
+L0101| Row 2: (2,0),(2,2),(2,4),(2,6),(2,7),(2,8) dark; (2,9)? =1 white. Wait, row 2: "2 1 2 1 2 1 2 2 2 1 1" → (2,0)=2,(2,1)=1,(2,2)=2,(2,3)=1,(2,4)=2,(2,5)=1,(2,6)=2,(2,7)=2,(2,8)=2,(2,9)=1,(2,10)=1.
+L0102| Row 3: (3,0)=2,(3,2)=2,(3,7)=2,(3,8)=2 dark.
+L0103| Row 4: (4,5)=2,(4,6)=2 dark.
+L0104| Row 5: (5,0)=2,(5,2)=2,(5,5)=2,(5,6)=2,(5,7)=2 dark.
+L0105| Row 6: (6,0)=2,(6,2)=2,(6,4)=2,(6,5)=2,(6,6)=2,(6,7)=2 dark.
+L0106| Row 7: (7,0)=2,(7,2)=2,(7,3)=2,(7,4)=2,(7,5)=2,(7,6)=2,(7,7)=2 dark.
+L0107| Row 8: (8,0)=2 dark.
+L0108| 
+L0109| Dark connectivity from checker (4,2)→(3,2): (3,2)→(2,2)→(1,2)→(1,1)→(1,0)→(2,0)→(3,0)→(4,0)? No, (4,0) white (player). (3,0)→(3,1)? White. So that pocket: (1,0),(1,1),(1,2),(2,0),(2,2),(3,0),(3,2),(4,2 checker). Also (5,2)→(5,1)? White. (5,2) neighbors (4,2)✓,(6,2),(5,1)W,(5,3)W. (6,2) neighbors (7,2),(6,3)W,(5,2),(6,1)W. (7,2)→(7,3)? Dark: (7,3) neighbors (8,3)W,(7,4) dark,(6,3)W. (7,4) neighbors (7,5),(8,4)W. (7,5)→(7,6)→(7,7)→(8,7)W… (7,7) neighbors (6,7),(7,8)W. (6,7)→(6,6)→(6,5)→(6,4)→(5,4)? White. (6,4) neighbors (5,4)W,(6,3)W,(7,4)✓. (5,5)→(5,6)→(5,7)→(4,7)? White. (5,7) neighbors (4,7)W,(5,8)W,(6,7)✓. (5,5) neighbors (4,5)✓,(5,4)W. (4,5) neighbors (4,4)W,(3,5)W,(4,6)✓. (4,6) neighbors (3,6)W,(5,6)✓. (6,5),(6,6) neighbors (5,5),(5,6) and (7,5),(7,6).
+L0110| 
+L0111| Also the top row: (0,*) all dark, connect via row 1: (0,0)→(1,0) ✓. So actually the entire dark region is one connected blob: top rows + right side? (1,4)-(1,10) row 1: (1,4) neighbors (0,4)✓,(1,5),(2,4)✓,(1,3)W. (1,10) neighbors (2,10)W. (2,7),(2,8) neighbors (3,7),(3,8) ✓. (3,7),(3,8) neighbors (4,7)W,(4,8)W. (4,5),(4,6) connect (3,5)W… yes all connected via row 1: (1,1)-(1,10) is dark contiguous? Row 1: "2 2 2 1 2 2 2 2 2 2 2" → (1,3)=1 white only break. So (1,0),(1,1),(1,2) and (1,4)..(1,10) separate at row 1, but (1,2)→(2,2)→(2,4)? (2,3) white breaks. (2,2) neighbors (2,1)W,(2,3)W. Hmm, (1,2)→(1,4)? No, (1,3) between. Dark left pocket: (1,0),(1,1),(1,2),(0,0..2),(2,0),(2,2),(3,0),(3,2),(5,2),(6,2),(7,2),(7,3),(7,4),(7,5),(7,6),(7,7),(6,7),(6,6),(6,5),(6,4),(5,5),(5,6),(5,7),(4,5),(4,6),(5,2)… wait, (1,2) connects to (2,2), and (7,3) connects to (6,3)? (6,3) white. Left dark pocket: {(0,0),(0,1),(0,2),(1,0),(1,1),(1,2),(2,0),(2,2),(3,0),(3,2),(4,2 checker),(5,2),(6,2),(7,2),(7,3),(7,4),(7,5),(7,6),(7,7),(6,7),(6,6),(6,5),(6,4),(5,7),(5,6),(5,5),(4,6),(4,5)}. Right dark region: {(0,4..10),(1,4..10),(2,4),(2,6),(2,7),(2,8),(3,7),(3,8)} plus (0,3)=9? And (8,0)? (8,0) neighbors (7,0) dark ✓ → (8,0) joins left pocket via (7,0)→(6,0)→(5,0)→(4,0)? White. (5,0)→(5,1)W. So (7,0),(6,0),(5,0),(8,0) join left pocket via (7,0)→(7,1)? White; (7,0)→(7,2)? Wait (7,1)=1 white. (7,0) neighbors: (6,0),(8,0),(7,1)W. (7,2) neighbors (7,1)W,(7,3),(8,2)W,(6,2). So (7,0),(8,0),(6,0),(5,0) connect via… (6,0) neighbors (6,1)W,(5,0),(7,0),(6,… only left column. (5,0) neighbors (4,0)W. So chain: (8,0)-(7,0)-(6,0)-(5,0): connected to (7,2)? No! (7,1) white blocks. (6,1) white, (5,1) white blocks. Hmm, so {(5,0),(6,0),(7,0),(8,0)} is its own dark island? (6,0)→(6,1)W, (5,0)→(5,1)W, (8,0)→(8,1)W, (7,0)→(7,1)W. Yes! Left edge column 0 rows 5-8 dark island, plus (4,0) is white (player start). So player starting (4,0): can go up to (3,0) dark! And (3,0)→(3,2)→(2,2)→(1,2)→… and (3,0)→(2,0)→(1,0)→(0,0) etc.
+L0112| 
+L0113| Interesting: so player can cross to dark via (4,0)→(3,0)?? Wait, (4,0) is white, (3,0) is dark — adjacent white-dark = wall (m99-244 rule). Can't cross. Only via checker.
+L0114| 
+L0115| So player from (4,0) white: white pocket via row 8 (as mapped). To get to dark: cross at checker (4,2): from white (4,1),(4,3), or (4,2)→dark (3,2),(5,2).
+L0116| 
+L0117| OK, so let me think about the actual winning route. Crate goal (0,3)=9. To push crate up to (0,3): pusher at (1,3) white, crate at (2,3)? No wait: to push crate at (1,3) up to (0,3), pusher must be at (2,3). Both white ✓. Crate must be at (1,3).
+L0118| 
+L0119| Crate to (1,3): from (2,3) push up (pusher (3,3)) ✓ white. Crate to (2,3): from (3,3) push up (pusher (4,3)) ✓. Crate to (3,3): from (4,3) push up (pusher (5,3)) ✓, or from (3,4) push left (pusher (3,5)) ✓, or from (2,3) push down (pusher (1,3)) ✓.
+L0120| 
+L0121| Crate to (4,3): from (4,2) push right?? (4,2) is checker. Pusher on checker… crate (4,2) checker pushed right by pusher at (4,1): is pusher's tile same-side? Checker — side unclear. Untested. Crate to (4,2): from (4,1) push right (pusher (4,0) white, crate white, destination checker — "crate value on checker" untested).
+L0122| 
+L0123| Alternatively, crate to (3,4): from (3,5) push left (pusher (3,6)) ✓ all white. Crate to (3,5): from (4,5) push up (pusher (5,5) dark ✗ crate white… wait, pushing up: pusher below crate: crate (4,5), pusher (5,5): crate dark, pusher dark ✓ same side! Destination (3,5) white allowed ✓. So crate (4,5) (dark) pushed up to (3,5) (white) by pusher (5,5) (dark) — valid! Crate to (4,5): from (4,4) push right (pusher (4,3) white, crate (4,4) white → crate (4,5) dark) ✓, or from (4,6) push left (pusher (4,7) white, crate (4,6) dark — different sides ✗), or from (5,5) push down? (5,5) dark → crate (4,5)→(5,5)? That's going the wrong way… actually pushing down: pusher (3,5) white, crate (4,5) dark — ✗ different sides. Or from (3,5) push down (pusher (2,5) white, crate (3,5) white → crate (4,5) dark) ✓ but that's backwards.
+L0124| 
+L0125| So: crate to (4,4): only from (4,3) push right (pusher (4,2) on checker — untested) or (3,4) push down (pusher (2,4) dark ✗… wait, pushing down: pusher above crate: crate (3,4), pusher (2,4): pusher dark, crate white ✗) or (5,4) push up (pusher (6,4) dark, crate (5,4) white ✗) or (4,5) push left (pusher (4,6) dark, crate (4,5) dark ✓ same side! Destination (4,4) white allowed ✓). Ooh! Crate (4,5) dark, pusher (4,6) dark, push left → crate (4,4) white, pusher (4,5). That works! And crate to (4,5): from (4,4) push right (pusher (4,3) white, crate (4,4) white → crate (4,5)) — circular. Or from (5,5) push up?? Push up: pusher below: crate (5,5) dark, pusher (6,5) dark ✓ → crate (4,5) dark, pusher (5,5) ✓!! Crate to (5,5): from (5,4) push right (pusher (5,3) white, crate (5,4) white → crate (5,5) dark) ✓, or from (5,6) push left (pusher (5,7) dark, crate (5,6) dark ✓ → crate (5,5)) — circular. Crate to (5,4): from (4,4) push down (pusher (3,4) white, crate (4,4) white → crate (5,4)) ✓, or from (5,3) push right (pusher (5,2) dark ✗), or from (6,4) push up (pusher (7,4) dark, crate (6,4) dark ✓ → crate (5,4) white) ✓!, or from (5,5) push left (pusher (5,6) dark, crate (5,5) dark ✓ → crate (5,4) white) — nearly circular. Crate to (6,4): from (7,4) push up (pusher (8,4) white, crate (7,4) dark ✗ different sides!), from (6,3) push right (pusher (6,2) dark, crate (6,3) white ✗), from (6,5) push left (pusher (6,6) dark, crate (6,5) dark ✓ → crate (6,4)) circular, from (5,4) push down (pusher (4,4) white, crate (5,4) white → crate (6,4) dark) ✓. Crate to (5,4) [white]: from (4,4) push down or from (6,4) push up (both need crate (4,4)/(6,4)).
+L0126| 
+L0127| This is getting circular: all the dark middle tiles form a closed loop: (4,5),(4,6),(5,5),(5,6),(5,7),(6,4),(6,5),(6,6),(6,7). Entering the dark loop requires a white pusher pushing a white crate onto a dark tile (allowed!), and then subsequent pushes require a dark pusher — which requires the player to be on dark. Can player reach dark? Only via checker (4,2) → dark (3,2)/(5,2) etc. Yes! Player crosses at checker to dark, e.g., to (5,2)→(5,3)? White. Dark dark: from checker to (3,2)→(2,2)→(1,2)→… or (5,2)→(6,2)→(7,2)→(7,3)→(7,4)→(6,4)→(6,5)→(5,5)→… wait, (7,4)→(6,4) ✓, (6,4)→(6,5)→(5,5)→(5,6)→(5,7)→(6,7)→(7,7)→(7,6)… yes, player can reach the dark loop via checker → (5,2)→(6,2)→(7,2)→(7,3)→(7,4)→(6,4)→(6,5)→(5,5). Or via (3,2)→(2,2)→(1,2)→(1,1)…
+L0128| 
+L0129| So the overall plan:
+L0130| 
+L0131| Phase A: player gets to position to push crate right along row 4: crate (4,1)→(4,2)?? No wait, now I have a cleaner route:
+L0132| 
+L0133| Route option 1 (via checker for crate — 2 unknowns):
+L0134| 1. Player (4,0) pushes crate right: crate (4,1)→(4,2) [checker, unknown value], player (4,1).
+L0135| 2. Player (4,1) pushes crate right: crate (4,2)→(4,3), player (4,2) [on checker].
+L0136| 3. Player from checker (4,2)… crate (4,3); push right: player (4,2) → crate (4,4), player (4,3). ("Player on checker pushes" — step 2 required player at (4,1) white pushing crate on checker; step 3 player on checker pushing crate. Untested.)
+L0137| 4. Push crate up: player goes to (5,3), pushes crate (4,3)→(3,3), (2,3), (1,3), (0,3)?? Wait, that's crate (4,3) and I pushed it to (4,4) in step 3 — mistake. Let me redo: after step 2, crate (4,3), player (4,2). Player to (5,3): (4,2)→(4,3)? Crate there. (4,2)→(5,2)? Checker to dark! Wait, checker walkable to dark: (4,2)→(3,2) or (5,2). (5,2) dark → (5,3)? Dark-white adjacency = wall!! Hmm, from dark (5,2) can't go to white (5,3). Ugh. So from checker (4,2), player goes to dark (5,2) → (6,2)→(7,2)→(7,3)→(8,3)? White wall. (7,3)→(7,4)→(8,4) wall. Dark loop: (7,4)→(6,4)→(6,5)→(5,5)→(5,6)→(5,7)→(4,7) wall… (5,7)→(4,7) white wall. (5,6)→(4,6)→(3,6) white wall. (5,5)→(4,5)→(3,5) wall. (5,5)→(6,5)… (4,5)→(4,4) wall. Hmm, dark loop is closed except for (7,7)→(7,8)? White. (5,7)→(5,8) white. So to come back to white, player must go back to checker (4,2): (7,3)→(7,2)→(6,2)→(5,2)→(4,2) checker → white (4,3)/(4,1). Or via (3,2)→(4,2).
+L0138| 
+L0139| OK, so: after crate at (4,3), player needs (5,3) to push up. Player route: player (4,2) checker → (5,2) dark → (6,2) → (7,2) → (7,3) → … no. Alternative: player (4,2) checker → back to white (4,1)?? Then (3,1)→(2,1)… to (5,3)? White pocket: (4,1)→(3,1)→… row 8 → (8,3)→? (7,3) dark. (8,3)→(8,4)→… all row 8 white, and (8,2)→(7,1)? No, (8,2)→(8,1)→(7,1)→(6,1)→(5,1)→(4,1)→(3,1)→(2,1). To (5,3): (5,3) neighbors (5,2) dark, (5,4) white, (4,3) crate, (6,3) white. (6,3) neighbors (6,2) dark, (6,4) dark, (5,3), (7,3) dark. So (5,3)-(6,3) pocket only connects via (5,4) and (4,3) (crate!). (5,4) neighbors (5,3), (4,4), (5,5) dark, (6,4) dark. (4,4) neighbors (4,3) crate, (4,5) dark, (3,4), (5,4). (3,4) neighbors (3,3), (3,5), (2,4) dark, (4,4). (3,3) neighbors (3,2) dark, (2,3), (3,4), (4,3) crate. (2,3) neighbors (1,3), (3,3), (2,2) dark, (2,4) dark. (1,3) neighbors (0,3)=9, (2,3), (1,2) dark, (1,4) dark.
+L0140| 
+L0141| So the "column 3 + (4,4),(5,4),(5,3),(6,3)" region connects to the rest of white via (4,3) [crate] and (3,4)/(3,5)/(3,6) row 3 → (3,6)→(4,6)? Dark. (3,5)→(2,5)→(2,5) neighbors (2,4) dark,(2,6) dark,(1,5) dark,(3,5). Hmm (2,5) is isolated white! (2,5) only connects to (3,5). And (3,5)→(3,6)→(4,6) dark; (3,6)→(2,6) dark, (3,7) dark, (4,6) dark. So (3,5),(3,6),(2,5) connect to rest via (3,4)→(4,4)→(5,4)→(5,3)→… or (3,4)→(3,3)→(2,3)→(1,3)→9? And via (3,4)→(4,4)→(4,5) dark no.
+L0142| 
+L0143| So the entire middle region {(1,3),(2,3),(3,3),(3,4),(3,5),(3,6),(2,5),(4,3)C,(4,4),(5,3),(5,4),(6,3)} is a separate white component, only connecting to the rest of white through… (4,4)→(4,5) dark no; (3,6)→(4,6) dark no; (2,5)→(1,5) dark no; (1,3)→(1,2)/(1,4) dark no; (6,3)→(6,2)/(6,4)/(7,3) dark no; (5,4)→(5,5) dark no; (4,3)→(4,2) checker ← here! (4,3)→(4,2) checker. So the middle white component connects to the rest only via the (4,2) checker!!
+L0144| 
+L0145| So the player must use the checker to enter this component. And the crate enters it via… (4,2) checker (crate on checker — unknown), or via a push crossing from dark? A white crate pushed by a dark pusher (same-side rule: pusher must be same side as crate — dark pusher can only push a dark crate). A dark crate pushed by dark pusher can land on white (destination on either side). How does crate get dark in the middle? E.g., crate (3,5) white pushed… to (2,5) white no. To make crate dark: push from white (3,5) to (2,5)? No. Hmm: push a crate from (3,5) up to (2,5) [both white]. Push crate from (2,5) to (1,5)?? (1,5) dark! Pusher (3,5) white, crate (2,5) white → crate (1,5) dark ✓. Then dark crate (1,5) pushed… down by (0,5) dark pusher: (0,5)→(1,5)→(2,5)… circular. Push crate (1,5) right/left: pusher (1,4)/(1,6) dark → crate (1,5)→(1,4)/(1,6) dark. (1,4)→(2,4) down (pusher (0,4) dark) → crate (2,4) dark. (2,4)→(3,4) down (pusher (1,4) dark) → crate (3,4) white!! Pusher (2,4). Then crate (3,4) white pushed left by (3,5) white → (3,3), then up: (2,3),(1,3),(0,3).
+L0146| 
+L0147| But wait — the dark crate route requires the player (pusher) to reach the dark tiles: (0,5),(1,4),(1,5),(1,6),(0,4)… The dark region above is connected to checker via (1,2)→(2,2)→(3,2)→(4,2). Yes! Player: checker (4,2)→(3,2)→(2,2)→(1,2)→(0,2)→(0,3)?? (0,3) is 9 — unknown walkability. Avoid; (1,2)→(1,1)→(1,0)… hmm, to reach (1,4),(1,5): (1,2)→? (1,3) white wall. (0,2)→(0,3)=9 unknown→(0,4). Ugh, to cross from left dark to right dark, need to go through (0,3)=9 or through lower dark: (3,2)→(5,2)? No, (3,2)→(4,2) checker→(5,2)→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(7,6)→(7,7)→(6,7)→(5,7)→(5,6)→(5,5)→(4,5)→(4,6)→(3,6)? White wall. (4,6)→(3,6) white. (5,5)→(4,5)→(3,5) white wall. (5,6)→(4,6)→(3,6) wall. (5,7)→(4,7) wall. (6,7)→(5,7) done; (6,6)→(5,6) done; (6,5)→(5,5) done; (6,4)→(5,4) white wall. So the lower dark loop doesn't reach the top right dark either. Top right dark {(0,4..10),(1,4..10),(2,4),(2,6),(2,7),(2,8),(3,7),(3,8)} connects to top left dark {(0,0..2),(1,0..2),(2,0),(2,2),(3,0),(3,2),...} only via (0,3)=9!
+L0148| 
+L0149| So tile 9 at (0,3) is a chokepoint for dark travel. If 9 is walkable (frame), dark left ↔ dark right connect. If 9 is not walkable… dark regions disconnected and the right dark pocket unreachable.
+L0150| 
+L0151| Hmm, OK, wait. Let me step back and think about what the intended solution might be. The level has: player (4,0), crate (4,1), checker (4,2), frame-9 (0,3), and a white pocket around column 3 leading up to (0,3).
+L0152| 
+L0153| The simplest intended route is probably:
+L0154| 1. Push crate right: (4,1)→(4,2) checker→(4,3). (Crate on checker, player on checker — maybe intended, since checker is the "bridge" tile, and the name "checker (bridge)" suggests it's for crossing, and crate on checker is probably fine.)
+L0155| 
+L0156| Hmm wait, actually maybe simpler: the crate doesn't need to go onto the checker! What if the player first crosses to dark, and then…? No — the player must push the crate and the crate is at (4,1) white. The only way to move the crate from (4,1) without it touching the checker: push up (4,1)→(3,1)→(2,1) [dead-end, (1,1) dark], push down (4,1)→(5,1)→(6,1)→(7,1)→(8,1) [row 8 loop], push left (4,1)→(4,0) [pusher (4,2) checker]. Push right → checker.
+L0157| 
+L0158| Via row 8: crate to (8,1), then right (8,2),(8,3): crate (8,3), then up? Pusher (9,3) needed. Impossible. Push right: (8,4)…(8,10): dead-end. So row 8 route dead-ends for crate. Push up column 1: (3,1)→(2,1) then (1,1) dark: crate (2,1) white pushed up to (1,1) dark (pusher (3,1) white ✓). Then crate (1,1) dark: to push it, pusher must be dark: pusher (1,0) dark → push right: crate (1,1)→(1,2) dark, pusher (1,1). Pusher (0,1)→? Push up: crate (1,1)→(0,1) dark (pusher (2,1) white ✗ dark pusher needed: (2,1) white, no). Pusher (2,1) white can't push dark crate. Crate (1,2) dark: push right → (1,3) white! Pusher (1,1) dark, crate (1,2) dark ✓ same side, destination (1,3) white ✓ allowed! Crate (1,3) white, pusher (1,2). Then… crate (1,3) up to (0,3): pusher (2,3) white ✓! Player must get from (1,2) to (2,3): player (1,2) dark → (2,2)→(3,2)→(4,2) checker→(4,3) white→(3,3)→(2,3) ✓!! Then push crate (1,3) up: crate (0,3) on 9, win (if crate-on-9 = win)!
+L0159| 
+L0160| This route avoids crate-on-checker entirely!! Only uses: crate crossing white→dark (verified pattern m203), dark crate pushed by dark player to white (verified m244), player crossing via checker (verified), dark travel (verified).
+L0161| 
+L0162| Let me write it out fully:
+L0163| 
+L0164| Board:
+L0165| ```
+L0166|      0 1 2 3 4 5 6 7 8 9 10
+L0167| r0:  2 2 2 9 2 2 2 2 2 2 2
+L0168| r1:  2 2 2 1 2 2 2 2 2 2 2
+L0169| r2:  2 1 2 1 2 1 2 2 2 1 1
+L0170| r3:  2 1 2 1 1 1 1 2 2 1 1
+L0171| r4:  7 3 4 1 1 2 2 1 1 1 1
+L0172| r5:  2 1 2 1 1 2 2 2 1 1 1
+L0173| r6:  2 1 2 1 2 2 2 2 1 1 1
+L0174| r7:  2 1 2 2 2 2 2 2 1 1 1
+L0175| r8:  2 1 1 1 1 1 1 1 1 1 1
+L0176| ```
+L0177| 
+L0178| Player (4,0) [white, value 7]. Crate (4,1) [white, 3].
+L0179| 
+L0180| Goal: crate to (0,3).
+L0181| 
+L0182| Plan:
+L0183| 1. Push crate up column 1:
+L0184|    - A2 (down)? No wait, push crate up: player at (3,1), crate (4,1). Player (4,0)→(3,0)? Dark wall. Player (4,0)→(3,1)?? (3,1) white, (4,0) white: diagonal, no. Player (4,0)→(4,1)? Crate. Player (4,0)→(5,0)? Dark wall. Hmm!! Player at (4,0) can only move to (3,0) [dark wall], (5,0) [dark wall], (4,1) [crate], (4,-1) [out of bounds]! Player is in a corner with the crate to the right!
+L0185| 
+L0186|    To push crate up, player needs (3,1). Route: (4,0)→(4,1) blocked by crate. So first: push crate right or left or down? Down: pusher at (3,1) — same problem. Left: pusher at (4,2) checker: player (4,0)→(4,1)? Blocked. Player to (4,2): from (4,1)? Blocked by crate! From where else is (4,2) reachable? (4,3)→(4,2), (3,2)→(4,2), (5,2)→(4,2). (4,3) from white middle component… which player can't reach without going through (4,1)/(4,2)?? Middle white component only connects via (4,2) checker. Player (4,0) white rest-component: {(4,0),(3,1),(2,1),(5,1),(6,1),(7,1),(8,1..8,10),(8,0)? no (8,0) dark,(3,3)?? no, (3,3) is middle component} wait, let me recompute: white rest component = everything white except the middle component {(1,3),(2,3),(3,3),(3,4),(3,5),(3,6),(2,5),(4,3),(4,4),(5,3),(5,4),(6,3)}. Rest: (4,0),(3,1),(2,1),(5,1),(6,1),(7,1),(8,1),(8,2),(8,3)?? Wait, (8,3) is white — is (8,3) middle or rest? (8,3) neighbors (8,2)rest,(8,4)rest,(7,3)dark. So (8,3) is rest component (connects via (8,2)). Yes. (8,4)..(8,10), (7,8..10),(6,8..10),(5,8..10),(4,7..10),(3,9),(3,10),(2,9),(2,10).
+L0187| 
+L0188|    So player (4,0): neighbors (3,0)D,(5,0)D,(4,1)C,(4,-1)X. Player is boxed in! Must first move the crate: push crate left: pusher at (4,2) — unreachable (middle/dark only). Push crate right: pusher at (4,0) = player ✓! Push crate down: pusher (3,1) ✓ reachable? (3,1) from (4,1)? Blocked. (3,1) neighbors: (3,0)D,(3,2)D,(2,1),(4,1)C. (2,1) from (3,1)… circular. (2,1) neighbors: (2,0)D,(2,2)D,(1,1)D,(3,1). So {(3,1),(2,1)} sub-pocket only connects via (4,1)!! Player boxed in with crate: only move is push right (A4), crate (4,1)→(4,2) checker, player (4,1).
+L0189| 
+L0190| So the game forces: crate onto checker. That makes "crate on checker" and "player on checker" (well, player onto checker is known to work m174/m181) verified-by-necessity. So after A4: player (4,1), crate (4,2) [checker, value ?].
+L0191| 
+L0192| 2. Now push crate right again: A4: crate (4,2)→(4,3), player (4,2) [checker]. ("Player on checker pushes" — new test!)
+L0193| 3. Now crate (4,3), player (4,2). Plan from here:
+L0194| 
+L0195| Option 1 (crate via (3,1)?? No, crate (4,3) is in middle component. Let me think where to push crate from (4,3):
+L0196|    - Right: A4: crate (4,3)→(4,4), player (4,3). Then from (4,4): up (pusher (5,4)) → (3,4) → left (pusher (3,5)) → (3,3) → up (pusher (4,3)) → (2,3) → up (pusher (3,3)) → (1,3) → up (pusher (2,3)) → (0,3) win.
+L0197|      Check each:
+L0198|      a) Push crate (4,4) up: pusher (5,4) white, crate (4,4) white, dest (3,4) white ✓. Player must get to (5,4): from (4,3): (4,3)→(3,3)→(3,4)?? Then (3,4)→(4,4)? Crate! Player to (5,4): route (4,3)→(3,3)→(3,4)→(3,5)→(3,6)? Dead-end. Hmm (5,4) neighbors: (4,4)C,(5,3),(5,5)D,(6,4)D. (5,3) neighbors: (5,4),(4,3)P,(6,3),(5,2)D. (6,3) neighbors: (5,3),(6,2)D,(6,4)D,(7,3)D. So to reach (5,4): via (5,3) from (4,3)… wait, player is at (4,3) — (4,3)→(5,3) ✓! Then (5,3)→(5,4) ✓. Then A1 (up): push crate (4,4)→(3,4), player (4,4).
+L0199|      b) Push crate (3,4) left: pusher (3,5), crate (3,4)→(3,3), player (3,4). Player (4,4)→(3,4)?? Crate moving to (3,3), player steps to (3,4). Wait: push left: player is right of crate: player (3,5), crate (3,4). After push: player (3,4), crate (3,3). Player from (4,4) to (3,5): (4,4)→(3,4)→(3,5) ✓ (both white, (3,4) now empty).
+L0200|      c) Push crate (3,3) up: pusher (4,3): player (3,4)→(4,4)→(4,3) ✓. A1: crate (3,3)→(2,3), player (3,3).
+L0201|      d) A1 again: player (3,3), crate (2,3) → crate (1,3), player (2,3).
+L0202|      e) A1 again: player (2,3), crate (1,3) → crate (0,3)=9, player (1,3). WIN? (Crate on 9.)
+L0203|    - This is clean! All white-white-white pushes, no dark involved.
+L0204| 
+L0205| So full plan:
+L0206| 1. A4: crate (4,1)→(4,2) checker [crate-on-checker value unknown], player (4,1).
+L0207| 2. A4: crate (4,2)→(4,3) [checker pusher… player (4,1) white pushing crate on checker — same-side rule with checker: hmm, crate on checker — what's checker's "side"? Unknown. If checker counts as neither white nor dark, might be blocked. Risk! Alternative after step 1: push crate down: pusher (3,2)? Dark: crate (4,2) on checker… push down: player (3,2), crate (4,2) → (5,2) dark. Or push left: player (4,3)?? Crate (4,2)→(4,1), player (4,3): back to (4,1) but player on other side — then from (4,3) push… no wait, that's pointless. Or push up: player (5,2) dark, crate (4,2)→(3,2) dark. Hmm.
+L0208| 
+L0209| Actually, safest: after step 1 (crate on checker at (4,2)), try step 2 = A4 (push right). If blocked (no-op), alternatives: push crate down (player at (3,2) dark: player route (4,1)→(3,1)→? (3,1)→(3,2)? White-dark wall! (3,1) white, (3,2) dark. Ugh, player can't get to (3,2) from white! (3,2) is only reachable from (4,2) [checker] or (2,2) [dark]. Player (4,1) white → (4,2)? Crate. So to get to dark, player must stand on the checker. After step 1 player at (4,1): to cross: (4,1)→(4,2)? Crate! Blocked. Hmm!! So after step 1, player (4,1): options: A4 pushes crate right (test), A3 pushes crate left (back), A1? (3,1) up move (player (4,1)→(3,1) walkable ✓ white), A2 (5,1) ✓, and (4,0) ✓. If A4 is blocked… player to (3,1),(2,1) dead-end; or back to (4,0); or (5,1)… around row 8 to… to reach (4,3)? Middle component only via (4,2) checker — blocked by crate. Dead-end. So if A4 in step 2 is blocked, we're stuck (except for RESET). Since this is a designed puzzle, A4 in step 2 must work (crate on checker is pushable, and pusher on white adjacent to checker is fine).
+L0210| 
+L0211| Actually wait, alternative after step 1: A3 (push crate left): player (4,1)?? No: A3 = left move: player (4,1) moves left to (4,0)?? No — A3 with crate at (4,2)? Player (4,1) moving left goes to (4,0) (empty, no crate there) — just walk. To push crate left, player needs to be at (4,3) (right of crate). Not there. OK.
+L0212| 
+L0213| So plan: A4, A4, then:
+L0214| 3. Player (4,2) [checker], crate (4,3). Player to (5,4): (4,2)→(4,3)? Crate! (4,2)→(3,2) dark ✓ or (5,2) dark ✓. From (5,2): (6,2)→(7,2)→(7,3)→? White wall. To (5,4): must cross back: (5,2)→(4,2)→? Crate at (4,3) blocks (4,2)→(4,3). (4,2)→(4,1) white ✓! Then (4,1)→(3,1)→(2,1) dead-end… (4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→? (7,3) dark. Row 8 → (8,10) etc. From row 8 to (5,4): (8,4)→(7,4) dark wall. (8,3)→(7,3) dark. (8,2)→(7,2) dark. (5,4) reachable only from (5,3) [(5,2) dark wall, (6,4) dark wall, (4,4) ✓ white!]. (4,4) reachable from (4,3) [crate], (3,4) ✓ white, (5,4), (4,5) dark. (3,4) from (3,3) [middle component] / (3,5) / (2,4) dark / (4,4). (3,3) from (3,2) dark, (2,3), (3,4), (4,3) crate. (2,3) from (1,3), (3,3), (2,2)D, (2,4)D. So to reach (5,4)/(3,4) etc. from player (4,2) checker: (4,2)→(4,1)→(3,1)… dead-end. Wait, is that right?! After step 2, player on checker (4,2), crate (4,3): white neighbor of (4,2): (4,1) ✓ (4,3) crate. (4,1) connects to {(3,1),(2,1),(5,1),(6,1),(7,1),(8,1..10),(right side)}. From rest component to middle component {(5,4),(3,4),...}: only via (4,3) [crate] or (4,2) [player is here]! Player on (4,2): (4,2)→(4,3) blocked by crate. Stuck?!?!
+L0215| 
+L0216| Wait, that can't be. Let me re-verify (4,2) checker adjacency: (3,2) dark, (5,2) dark, (4,1) white, (4,3) white [crate]. So from player on checker: (4,1) white side or (3,2)/(5,2) dark side. From (4,1): (3,1) white… (3,1) neighbors (3,0)D,(3,2)D. So from white rest, player can reach: (4,1),(3,1),(2,1),(5,1),(6,1),(7,1),(8,1),(8,2),...(8,10),(7,8..10),...,(2,9),(2,10). To get to (5,4) or any middle component tile: only through (4,3) [crate] or (4,2) [player is here]. So after step 2, to continue pushing the crate, player must get to (5,3) [to push (4,3)→(3,3) up] or (4,4) [push left] or (5,4) [push (4,4) up, after pushing (4,3)→(4,4) right, requiring player at (4,3)].
+L0217| 
+L0218| - Push crate (4,3) right: player at (4,2) ✓ player is there! A4: crate (4,3)→(4,4), player (4,3).
+L0219| - Then player (4,3) to (5,4): (4,3)→(5,3) ✓ → (5,4) ✓!! ((5,3) is white, unoccupied).
+L0220| - Then A1: push crate (4,4)→(3,4), player (4,4).
+L0221| - Then push left: player to (3,5): (4,4)→(3,4)→(3,5) ✓. A3: crate (3,4)→(3,3), player (3,4).
+L0222| - Then push up ×3: player to (4,3): (3,4)→(4,4)→(4,3) ✓. A1: crate (3,3)→(2,3), player (3,3). A1: crate (2,3)→(1,3), player (2,3). A1: crate (1,3)→(0,3)=9, player (1,3). Win (hopefully).
+L0223| 
+L0224| Full move list:
+L0225| 1. A4 (crate (4,1)→(4,2) checker; player (4,0)→(4,1))
+L0226| 2. A4 (crate (4,2)→(4,3); player (4,1)→(4,2))
+L0227| 3. A4 (crate (4,3)→(4,4); player (4,2)→(4,3))
+L0228| 4. A2 (player (4,3)→(5,3))
+L0229| 5. A4 (player (5,3)→(5,4))
+L0230| 6. A1 (push crate (4,4)→(3,4); player (5,4)→(4,4))
+L0231| 7. A1 (player (4,4)→(3,4))
+L0232| 8. A4 (player (3,4)→(3,5))
+L0233| 9. A3 (push crate (3,4)→(3,3); player (3,5)→(3,4))
+L0234| 10. A2 (player (3,4)→(4,4))
+L0235| 11. A3 (player (4,4)→(4,3))
+L0236| 12. A1 (push crate (3,3)→(2,3); player (4,3)→(3,3))
+L0237| 13. A1 (push crate (2,3)→(1,3); player (3,3)→(2,3))
+L0238| 14. A1 (push crate (1,3)→(0,3); player (2,3)→(1,3)) → WIN?
+L0239| 
+L0240| Wait, let me double-check step 6: player (5,4), crate (4,4), A1 = up: pusher (5,4) up → crate (4,4) up → (3,4). Pusher's tile (5,4) white, crate (4,4) white ✓ same side. Dest (3,4) white empty ✓. Pusher steps to (4,4) ✓.
+L0241| 
+L0242| Step 9: player (3,5), crate (3,4), A3 = left: dest (3,3) white empty ✓. Pusher → (3,4).
+L0243| 
+L0244| Step 12: player (4,3), crate (3,3), A1 up: dest (2,3) empty white ✓. Pusher → (3,3).
+L0245| Step 13: player (3,3), crate (2,3), A1: dest (1,3) empty ✓. Pusher → (2,3).
+L0246| Step 14: player (2,3), crate (1,3), A1: dest (0,3)=9. Is 9 empty (no crate/player) ✓. Pusher → (1,3). Crate on 9 → if 9 is the goal frame → LEVEL COMPLETED (4/4)!
+L0247| 
+L0248| 14 actions.
+L0249| 
+L0250| But wait — is it really OK for the crate to go onto the checker in step 1? "Crate value on checker" untested — the value might be something weird, but as long as the crate stays there and push mechanics work, it's fine. Step 2: crate (4,2) checker pushed right by player (4,1) white. Same-side rule: crate on checker — checker is the bridge; my guess is the push works (checker is treated as walkable/neutral, and the side rule applies only to white vs dark). If it fails, no-op, and we'd have to re-think (RESET?). Budget: 800-244=556 left. Plenty.
+L0251| 
+L0252| Hmm, one more consideration: is 9 really the goal? On L4 no 0 tile exists. The 9 tile is at (0,3) with a unique look. Most likely it's the goal frame for this level (crate on 9 = win). Also possible: 9 = gem source (leap target?) — but ACTION7 (leap) without a gem does nothing per my guess, and there's no visible gem. On L1-L3 the goal was 0 (blue frame). 9 might be a differently-colored frame (e.g., gold) = the final-level goal. I'll go with crate-on-9 = win.
+L0253| 
+L0254| Also, is 9 walkable for the player? In my plan, the player doesn't step on 9 (final player position (1,3), crate (0,3)). ✓ Good — sidestep that uncertainty.
+L0255| 
+L0256| OK, before executing, I need to update rules.py:
+L0257| 1. Add tile 9 as a frame variant (walkable white-side frame, goal).
+L0258| 2. Fix `_FRAMES` cache: frames_of must include 9 tiles. Currently rules.py hardcodes _FRAMES per level with (9,11) missing. Let me rewrite rules.py more robustly: derive frames from the board (treat 0 and 9 as frame tiles) — better than a cache.
+L0259| 
+L0260| Actually let me first read the current rules.py to see what's there.
+L0261| 
+L0262| Then run plan() to verify the 14-action sequence, and execute.
+L0263| 
+L0264| Let me also re-verify the "pusher same side" rule for step 1: player (4,0) white pushes crate (4,1) white → dest (4,2) checker. My rules.py step() needs to allow crate-on-checker as dest (my current rule: dest must be empty (no crate/player) — is the side check only for the pusher vs crate? Per my notes: "pusher's tile and crate must be same side; crate dest can be either side". For checker: pusher white, crate white → OK; dest checker → allowed (not white or dark). Let me encode checker as a valid dest (neutral) and as pusher side: neutral — allow push from checker? "Player on checker pushing" untested — in my plan the player pushes from checker at step 3! (Player (4,2) checker, A4, pushes crate (4,3).) That's a new untested mechanic! If player on checker can't push, step 3 fails, and we'd have to re-plan: after step 2 (player (4,2), crate (4,3)), player can't get to (4,2) again unless crate moves… hmm, actually if pushing from checker is blocked, alternative: push crate (4,3) up: pusher (5,3) white: crate (4,3)→(3,3), player (5,3)→(4,3). Can player reach (5,3)? From (4,2) checker: (4,2)→(4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→? (7,3) dark wall. To (5,3): via (5,4) or (4,3) [crate] or (6,3). (5,4) via (4,4)/(3,4)… middle component, unreachable (only via (4,3) crate). So if step 3 (push from checker) is blocked → stuck → RESET and… but there's no other first move! A4 is forced (player boxed in). So the design must allow push from checker. OK.
+L0265| 
+L0266| Actually hmm, wait: let me re-verify that player (4,0) really is boxed in: (4,0) white (7). Up (3,0)=2 dark → wall. Down (5,0)=2 dark → wall. Left out-of-bounds. Right (4,1)=3 crate → push if dest (4,2) empty ✓ (checker). So yes, A4 forced. And the crate-on-checker value will be revealed in the next observation.
+L0267| 
+L0268| Now let me update rules.py. Let me read it first.
+L0269| 
+L0270| Then: plan() should output the 14-move sequence (if my step() models all of this correctly):
+L0271| - step() must model: checker walkable from both sides ✓ (already), crate on checker as dest ✓ (needs: allow dest tile 4), push from checker ✓ (needs: pusher on checker allowed), 9 as walkable frame ✓ (needs: 9 ∈ walkable white), crate on 9 → won() ✓.
+L0272| 
+L0273| Let me read rules.py now.
+L0274| 

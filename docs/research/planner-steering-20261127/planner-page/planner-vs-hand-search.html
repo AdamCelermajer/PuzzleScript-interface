@@ -1,4 +1,5 @@
 <title>Planner vs Hand Search</title>
+<meta charset="utf-8">
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <style>
@@ -10,6 +11,7 @@
   --accent:#2160ae; --accent-wash:#e8eff8; --hot:#c4471c; --hot-wash:#fbebe4;
   --c-compact:#c99000;--c-hand:#eb6834; --c-solver:#6250d6; --c-rules:#1baf7a; --c-other:#d6cfbf;
   --add:#e3f3e8; --del:#fbe5de;
+  --lv1:#b9d3ef; --lv2:#7aa9da; --lv3:#3d79bd; --lv4:#1b3f6e; --lvs:#c99000;
   --sans:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
   --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
 }
@@ -27,6 +29,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 
 /* story cards = navigation */
+[hidden]{display:none!important}
 nav.story{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:28px 0 36px}
 nav.story a{display:grid;gap:6px;align-content:start;text-decoration:none;color:var(--ink);background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:14px 16px 16px}
 nav.story a:hover{border-color:var(--accent)}
@@ -36,7 +39,68 @@ nav.story .num{font-weight:700;font-size:26px;line-height:1.1;letter-spacing:-.0
 nav.story .num.hot{color:var(--hot)}
 nav.story .num.cool{color:var(--accent)}
 nav.story .what{font-size:13.5px;color:var(--muted);line-height:1.4}
-@media (max-width:820px){nav.story{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:820px){nav.story,nav.story.main,nav.story.arch{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.qs{display:grid;gap:0}
+.tl{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 16px;position:relative}
+.tl:not(:last-child)::before{content:"";position:absolute;left:21px;top:44px;bottom:0;width:2px;background:var(--rule)}
+.tl-n{width:44px;height:44px;border-radius:50%;background:var(--ink);color:var(--paper);display:grid;place-items:center;font-weight:700;font-size:18px}
+.tl-body{display:grid;gap:8px;padding:6px 0 30px}
+.tl-part{display:grid;gap:4px}
+.tl-part .tag{font-size:11.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.tl-part h3{margin:0;font-size:17px}
+.tl-part ul{margin:0;padding-left:18px;display:grid;gap:3px;font-size:14.5px;max-width:90ch}
+.tl-part p{margin:0;font-size:14.5px;max-width:90ch}.tl-part p.ds{color:var(--muted);font-size:13.5px}
+.rcs{display:flex;flex-wrap:wrap;gap:8px}
+.rc{display:grid;gap:1px;min-width:150px;background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:8px 12px;text-decoration:none;color:var(--ink);font-size:12.5px;font-variant-numeric:tabular-nums}
+.rc:hover{border-color:var(--accent)}.rc b{color:var(--accent);font-size:13px}.rc .big{font-size:19px;font-weight:700}.rc span{color:var(--muted)}.rc .big{color:var(--ink)}
+.sec2{margin:28px 0 0}
+.tl-lean{margin:0 0 30px 60px;border:1px solid var(--rule);border-radius:10px;background:var(--surface);padding:10px 14px}
+.tl-lean>summary{cursor:pointer;font-size:14.5px;color:var(--muted)}.tl-lean>summary b{color:var(--ink)}
+.tl-lean[open]>summary{margin-bottom:14px}
+@media (max-width:760px){.tl-lean{margin-left:0}}
+.pc-wrap{max-height:360px;overflow:auto}.pc-tab tr.pc-none td,.pc-tab tr.pc-error td{color:var(--hot)}
+.tl.todo .tl-n{background:var(--hot-wash);color:var(--hot);border:2px dashed var(--hot);font-size:11px;letter-spacing:.04em}
+.tl.todo .tl-body{border:2px dashed var(--hot);border-radius:10px;padding:10px 14px;margin:0 0 30px;background:var(--hot-wash)}
+.tl.todo .tag{color:var(--hot)}
+.tl-doc{margin-top:4px;max-width:100ch}.tl-doc>summary{cursor:pointer;color:var(--accent);font-size:13.5px;font-weight:600}
+.tl-doc[open]>summary{margin-bottom:8px}
+.doc-b{display:grid;gap:4px;margin-bottom:12px}.doc-b h4{margin:0;font-size:13px;color:var(--muted);font-weight:600}
+.df,.doc-b pre{background:var(--surface);border:1px solid var(--rule);border-radius:8px;font-family:var(--mono);font-size:12px;line-height:1.55;max-height:420px;overflow:auto;margin:0}
+.doc-b pre{padding:10px 12px;white-space:pre-wrap;word-break:break-word}.doc-b pre.code-b{background:var(--wash);white-space:pre}
+.df{padding:6px 0}.dl{display:grid;grid-template-columns:22px minmax(0,1fr);padding:0 10px 0 0}
+.dl .sg{color:var(--faint);text-align:center;user-select:none}.dl .tx{white-space:pre-wrap;word-break:break-word}
+.dl.add{background:var(--add)}.dl.del{background:var(--del)}.dl.del .tx{text-decoration:line-through;text-decoration-color:rgba(0,0,0,.25)}
+.dl.add .sg,.dl.del .sg,.dl.chg .sg{color:var(--ink);font-weight:700}
+.dl.fold{display:block;color:var(--faint);padding:2px 10px 2px 22px;font-style:italic}
+.dl.chg ins{background:var(--add);text-decoration:none}.dl.chg del{background:var(--del)}
+.hyps{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+@media (max-width:760px){.hyps{grid-template-columns:1fr}}
+.run-top{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center}
+.run-head h2{margin:0}.run-head p{margin:4px 0 0;color:var(--muted)}
+.hl-list{display:grid;gap:8px}
+.hl-item{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:4px 12px;align-items:baseline;background:var(--surface);border:1px solid var(--rule);border-left:4px solid var(--hk);border-radius:8px;padding:8px 12px;font-size:14px}
+.hl-item .kd{font-weight:600;color:var(--hk);white-space:nowrap;font-size:12.5px;text-transform:uppercase;letter-spacing:.03em}
+.hl-item .wh{color:var(--muted);font-size:13px;white-space:nowrap}
+.hl-item details{grid-column:1/-1}.hl-item summary{cursor:pointer;color:var(--accent);font-size:13px}
+.hl-item pre{margin:6px 0 0;max-height:320px;overflow:auto;background:var(--wash);padding:8px 10px;border-radius:6px;font-size:12px;white-space:pre-wrap;word-break:break-word}
+@media (max-width:760px){.hl-item{grid-template-columns:1fr}}
+.annot mark.hlm{display:block;background:color-mix(in srgb,var(--hk) 13%,transparent);color:inherit;border-left:3px solid var(--hk);margin:2px -16px 2px -13px;padding:4px 16px 4px 10px}
+.annot .hlb{display:block;font-family:var(--sans);font-size:12.5px;font-weight:600;color:var(--ink);margin-bottom:2px;white-space:normal}
+.hl-sum{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13.5px;color:var(--muted)}
+.hl-sum i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--hk)}
+#cmp-table a{color:var(--accent);font-weight:600;text-decoration:none}
+.concl{display:grid;gap:10px}.concl ol{margin:0;padding-left:20px;display:grid;gap:8px;max-width:80ch}
+.hyp{background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:12px 16px;display:grid;gap:4px}
+.hyp h4{margin:0;font-size:15px}.hyp p{font-size:14px}.hyp .test{color:var(--accent)}
+nav.story.main{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:820px){nav.story.main,nav.story.arch{grid-template-columns:repeat(2,minmax(0,1fr))}}
+nav.story.arch{grid-template-columns:repeat(3,minmax(0,1fr));margin:-20px 0 36px;padding:14px;background:var(--wash);border-radius:12px}
+nav.story.arch .num{font-size:20px}
+@media (max-width:1000px){nav.story.arch{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.arch-h{grid-column:1/-1;font-size:13px;font-weight:600;color:var(--muted)}
+.lab-sum td.r{white-space:nowrap}
+.mini{display:inline-flex;width:64px;height:8px;gap:1px;vertical-align:middle;margin-right:8px;border-radius:2px;overflow:hidden}
+.mini i{display:block;height:100%}
 /* tabs */
 nav.tabs{display:flex;flex-wrap:wrap;gap:4px 28px;margin:28px 0 36px;border-bottom:1px solid var(--rule)}
 nav.tabs a{display:grid;gap:1px;padding:10px 0 12px;text-decoration:none;color:var(--muted);border-bottom:2px solid transparent;margin-bottom:-1px}
@@ -71,6 +135,7 @@ dl.facts dd{margin:0}
 .st-bar{display:grid;grid-template-columns:64px minmax(0,1fr) 70px;gap:10px;align-items:center;font-size:13.5px}
 .st-bar span{color:var(--muted)}.st-bar i{display:block;height:12px;width:var(--w);background:var(--k);border-radius:3px}.st-bar b{font-variant-numeric:tabular-nums;font-weight:600;text-align:right}
 @media (max-width:760px){.rl-cards,.rl-card dl{grid-template-columns:1fr}}
+.rl-cards{grid-template-columns:repeat(3,minmax(0,1fr))}@media (max-width:1000px){.rl-cards{grid-template-columns:1fr}}
 .jump{all:unset;cursor:pointer;color:var(--accent);font-weight:600;border-bottom:1px solid currentColor}
 .jump:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 
@@ -216,13 +281,20 @@ footer{margin-top:56px;font-size:13px;color:var(--muted);border-top:1px solid va
     <p class="sub">Qwen 3.8-27B on Modality, no thinking cap</p>
   </header>
 
-  <nav class="story" aria-label="Views">
+  <nav class="story main" aria-label="Views">
     <a href="#old-run"><span class="step">1. The run without the tool</span><span class="num hot">23,528</span><span class="what">thinking tokens in one turn of hand search, OpenCode, level 4</span></a>
     <a href="#tool"><span class="step">2. The tool</span><span class="num cool">Planner</span><span class="what">what changes in OpenCode: prompt, tools, rules.py</span></a>
-    <a href="#lean-run"><span class="step">3. A full run with the tool</span><span class="num cool">4 levels</span><span class="what">OpenCode + planner on DeepInfra, finished, 546 moves so far</span></a>
-    <a href="#issues"><span class="step">4. Issues and fixes</span><span class="num hot">3 issues</span><span class="what">planner unused, compaction, small picture</span></a>
-    <a href="#rules"><span class="step">5. Rule learning</span><span class="num cool">turn 107 / 166</span><span class="what">when it knew enough rules to solve, both runs</span></a>
-    <a href="#steer"><span class="step">6. Steering</span><span class="num cool">4 of 4 levels</span><span class="what">rules.py asked at calls 52, 150, 209; at 209 it solves every level</span></a>
+    <a href="#results"><span class="step">3. Results</span><span class="num hot">12 runs</span><span class="what">6 steps, each a change and then its runs; every run on its own page</span></a>
+    <a href="#archive" id="arch-card"><span class="step">Archive</span><span class="num">6 tabs</span><span class="what">earlier views of the same runs</span></a>
+  </nav>
+  <nav class="story arch" aria-label="Archive" id="arch-nav" hidden>
+    <span class="arch-h">Archive: earlier tabs</span>
+    <a href="#runs"><span class="step">Four runs</span><span class="num cool">4 of 4 levels</span><span class="what">5 Nov without plan against the 3 morning runs of 2 Dec</span></a>
+    <a href="#lean-run"><span class="step">A full run with the tool</span><span class="num cool">4 levels</span><span class="what">OpenCode + planner on DeepInfra, finished, 546 moves so far</span></a>
+    <a href="#issues"><span class="step">Issues and fixes</span><span class="num hot">3 issues</span><span class="what">planner unused, compaction, small picture</span></a>
+    <a href="#rules"><span class="step">Rule learning</span><span class="num cool">turn 107 / 166</span><span class="what">when it knew enough rules to solve, both runs</span></a>
+    <a href="#steer"><span class="step">Steering</span><span class="num cool">4 of 4 levels</span><span class="what">rules.py asked at calls 52, 150, 209; at 209 it solves every level</span></a>
+    <a href="#solved"><span class="step">The run that solved it</span><span class="num cool">4 levels</span><span class="what">planner on our own lean loop, 29 Nov: plan solved levels 1 and 3</span></a>
   </nav>
 
   <!-- 1 -->
@@ -239,7 +311,7 @@ footer{margin-top:56px;font-size:13px;color:var(--muted);border-top:1px solid va
       <div class="graph-head"><h3>Thinking tokens per turn</h3>
         <div class="legend"><span><i class="c-hand"></i>Hand planning</span><span><i class="c-solver"></i>Creating a solver</span><span><i class="c-rules"></i>Fixing rules</span><span><i class="c-other"></i>Other</span><span><i class="c-compact"></i>Compaction</span></div></div>
       <div class="lc" id="r1-chart"></div>
-      <figcaption>One point per model call; the lower line is the running total of thinking. Turns over 3,000 tokens are bars split by what the thinking did, as a share of its text (GPT-6 Luna read each of these turns in full). Black squares mark turns that wrote a file. Click anywhere on the graph to open that turn below.</figcaption>
+      <figcaption>One point per model call; the lower line is the running total of thinking. Turns over 3,000 tokens are bars split by what the thinking did, as a share of its text (GPT-6 Luna read each of these turns in full). Ticks under the axis mark turns that called plan (blue: found a plan, red: no plan) and turns that wrote or edited a file. Click anywhere on the graph to open that turn below.</figcaption>
     </figure>
     <div class="trace-tools"><h3>Every turn</h3><div class="seg" id="r1-filters" role="group" aria-label="Filter by level"></div></div>
     <div class="trace" id="r1-flow"><p class="loading">Loading 505 turns…</p></div>
@@ -375,6 +447,63 @@ CHECK(rules, every move so far):
     </div>
   </section>
 
+  <!-- new 3: four runs -->
+  <section class="view" id="v-runs">
+    <div class="head">
+      <h2>Four runs: without plan on 5 November, with plan on 2 December</h2>
+      <dl class="facts">
+        <div><dt>5 Nov, without plan</dt><dd>OpenCode, agent-driven: Qwen plays through <code>do</code> and can run shell commands and write files. No rules.py, no plan. The run of tab 1.</dd></div>
+        <div><dt>2 Dec, with plan (r1, r2, r3)</dt><dd><code>planner_loop</code> on lean-loop, our own agent: rules.py checked automatically each time it changes, the <code>plan</code> tool, Qwen's own summary at each new level, the picture at scale 28. Three runs of the same setup.</dd></div>
+        <div><dt>Model</dt><dd>Qwen 3.8-27B FP8, self-hosted with vLLM, effort xhigh, no cap, no thinking limit. Modality, 800 moves. 5 Nov ran on 4×RTX 5090, 2 Dec on our current server, so time is not compared.</dd></div>
+      </dl>
+    </div>
+    <div class="stack"><h3>Side by side</h3>
+      <div class="tbl"><table id="runs-compare" class="lab-sum"><tbody><tr><td class="loading">Loading…</td></tr></tbody></table></div>
+      <p class="rl-note">What the thinking did: every turn over 3,000 thinking tokens (summary calls left out) was read in full by GPT-6 Luna and cut into hand planning, creating a solver, fixing rules and other, with the same brief for all four runs; shares are weighted by each turn's thinking tokens. Input tokens for 5 Nov are counted from its recorded calls.</p>
+      <p class="rl-note" id="runs-summ-note">Summary calls on 2 Dec: 7 of 19 came back with thinking only and no text (r1 4 of 8, r2 2 of 6, r3 1 of 5), and the harness asked once more two calls later. In r1 both tries at the end of level 1 were empty (turns 123 and 125), so the whole conversation was kept until it filled the context at turn 155.</p>
+    </div>
+    <div id="runs-graphs" class="view"></div>
+    <div class="trace-tools"><h3>Every turn</h3><div class="seg" id="runs-pick" role="group" aria-label="Choose the run"></div></div>
+    <div id="runs-flows"></div>
+  </section>
+
+  <!-- new 4: results (changes + comparison) -->
+  <section class="view" id="v-results">
+    <div class="head">
+      <h2>What we changed, and what each change did</h2>
+      <p class="rl-note">In order: each change, then the runs that tested it. Every run: Qwen 3.8-27B on Modality (4 levels, 800 moves), effort xhigh, no thinking cap, all 4 levels solved. Long turns = turns over 3,000 thinking tokens, split by what the thinking did (hand planning, fixing rules…). Click a run to open it.</p>
+    </div>
+    <div class="qs" id="qs"><p class="loading">Loading…</p></div>
+    <div class="stack concl"><h3>Conclusion</h3><ol id="concl">
+      <li>Without rules.py (OpenCode, 5 and 26 Nov) Qwen thought 128k–168k. Every run with rules.py: 223k–484k.</li>
+      <li>The 2 Dec changes did not lower thinking, and the ban on planning in the thinking was not followed: hand planning is still 45–52% of the long turns on our loop and 62–70% on OpenCode.</li>
+      <li>OpenCode is the steadiest (345k–379k, 286–325 moves). Three runs per side cannot tell the loops apart.</li>
+      <li>Level 4 takes the most thinking in 10 of the 12 runs.</li>
+    </ol></div>
+    <div class="stack"><h3>Hypotheses</h3><div id="hyps" class="hyps">
+      <div class="hyp"><h4>H1. Fixing rules.py costs what plan saves</h4><p><b>Partly.</b> Fixing rules is 13–46% of the long turns in runs with rules.py, 11–13% without. But the afternoon runs fixed less (13–35%) and did not think less.</p></div>
+      <div class="hyp"><h4>H2. Qwen ignores the ban on planning in its thinking</h4><p><b>Yes.</b> Hand planning stays at 45–70% of the long turns after the ban, and Haiku marked 8–16 head searches per run, as many as before (9–10).</p></div>
+      <div class="hyp"><h4>H3. Level 4 decides the total</h4><p class="test">Test: thinking after a failed or wrong plan on level 4.</p></div>
+      <div class="hyp"><h4>H4. Our loop against OpenCode is run-to-run spread</h4><p class="test">Test: more runs per side, or runs from a fixed start of level 4.</p></div>
+    </div></div>
+    <h2 class="sec2">All 12 runs</h2>
+    <figure class="graph">
+      <div class="graph-head"><h3>All 12 runs: thinking tokens by level</h3>
+        <div class="legend"><span><i style="background:var(--lv1)"></i>Level 1</span><span><i style="background:var(--lv2)"></i>Level 2</span><span><i style="background:var(--lv3)"></i>Level 3</span><span><i style="background:var(--lv4)"></i>Level 4</span></div></div>
+      <div class="lc" id="cmp-chart"><p class="loading">Loading…</p></div>
+    </figure>
+    <div class="stack"><h3>Every run</h3>
+      <div class="tbl"><table id="cmp-table" class="lab-sum"><tbody><tr><td class="loading">Loading…</td></tr></tbody></table></div>
+      <p class="rl-note">Long turns: turns over 3,000 thinking tokens, split by what the thinking did, weighted by tokens. Labelled by GPT-6 Luna up to the 2 Dec morning, by Claude Haiku 5.5 for the 2 Dec afternoon runs (same brief). Head search: passages Haiku marked as a route search in the thinking (all runs).</p>
+    </div>
+  </section>
+
+  <!-- one run (sub-page of Results) -->
+  <section class="view" id="v-run">
+    <div class="run-top"><a class="jump" href="#results">← Results</a><div class="seg" id="run-pick" role="group" aria-label="Choose the run"></div></div>
+    <div id="run-boxes"></div>
+  </section>
+
   <!-- 3 -->
   <section class="view" id="v-lean-run">
     <div class="head">
@@ -389,7 +518,7 @@ CHECK(rules, every move so far):
       <div class="graph-head"><h3>Thinking tokens per turn</h3>
         <div class="legend"><span><i class="c-hand"></i>Hand planning</span><span><i class="c-solver"></i>Creating a solver</span><span><i class="c-rules"></i>Fixing rules</span><span><i class="c-other"></i>Other</span><span><i class="c-compact"></i>Compaction</span></div></div>
       <div class="lc" id="r3-chart"></div>
-      <figcaption>One point per model call; the lower line is the running total of thinking. Turns over 3,000 tokens are bars split by what the thinking did (GPT-6 Luna read each in full). Black squares mark turns that wrote a file. Click anywhere on the graph to open that turn below.</figcaption>
+      <figcaption>One point per model call; the lower line is the running total of thinking. Turns over 3,000 tokens are bars split by what the thinking did (GPT-6 Luna read each in full). Ticks under the axis mark turns that called plan (blue: found a plan, red: no plan) and turns that wrote or edited a file. Click anywhere on the graph to open that turn below.</figcaption>
     </figure>
     <div class="trace-tools"><h3>Every turn</h3><div class="seg" id="r3-filters" role="group" aria-label="Filter by level"></div></div>
     <div class="trace" id="r3-flow"><p class="loading">Loading…</p></div>
@@ -491,20 +620,21 @@ I&#x27;ll note that as a process failure in the record.</div></details></td></tr
   <section class="view" id="v-rules">
     <div class="head">
       <h2>Rule learning: when did it know enough?</h2>
-      <p class="rl-note">Claude Opus read every turn of both runs (thinking, reply, moves) against the 8 rules of the game source and marked each rule the turn touches as correct, partial or wrong. A grade holds until the next turn that touches that rule. "Enough to solve" is the first turn where the six rules a solver needs (push, white/black wall, grey bridge, push depends on floor, crate on any colour, win) are all correct.</p>
+      <p class="rl-note">Claude Opus read every turn of each run (thinking, reply, moves) against the 8 rules of the game source and marked each rule the turn touches as correct, partial or wrong. A grade holds until the next turn that touches that rule. "Enough to solve" is the first turn where the six rules a solver needs (push, white/black wall, grey bridge, push depends on floor, crate on any colour, win) are all correct. For the 29 November run, which keeps its beliefs in rules.py, the graders also read every change to rules.py.</p>
     </div>
     <div class="rl-cards" id="rl-cards"></div>
     <figure class="graph">
       <div class="graph-head"><h3>Rules known per turn (correct 1, partial ½)</h3>
-        <div class="legend"><span><i style="background:var(--hot)"></i>5 Nov, no planner</span><span><i style="background:var(--accent)"></i>DeepInfra, with planner</span></div></div>
+        <div class="legend"><span><i style="background:var(--hot)"></i>5 Nov, no planner</span><span><i style="background:var(--accent)"></i>DeepInfra, with planner</span><span><i style="background:var(--c-solver)"></i>29 Nov, lean loop + planner</span></div></div>
       <div class="lc" id="rl-chart"></div>
-      <figcaption>Ticks on the axis mark level completions; the dashed line is the turn it first knew enough to solve.</figcaption>
+      <figcaption>Ticks on the axis mark level completions; the dashed line is the turn it first knew enough to solve. The 29 November run never got M6 fully right (its push rule is wrong only on grey floor), so its dashed line marks the turn all other rules were correct and M6 partial.</figcaption>
     </figure>
     <figure class="graph">
       <div class="graph-head"><h3>Each rule over the turns</h3>
         <div class="legend"><span><i style="background:var(--c-rules)"></i>Correct</span><span><i style="background:#e9b949"></i>Partial</span><span><i style="background:var(--hot)"></i>Wrong</span><span><i style="background:var(--wash);outline:1px solid var(--rule)"></i>Not yet stated</span></div></div>
       <div class="lc" id="rl-strip-nov5"></div>
       <div class="lc" id="rl-strip-deepinfra"></div>
+      <div class="lc" id="rl-strip-lean"></div>
       <p class="rl-quote" id="rl-quote">Click a mark to see the quote it was graded on.</p>
     </figure>
   </section>
@@ -1057,7 +1187,44 @@ def won(board):
 </pre></div></details></article>
   </section>
 
-  <footer>Sources: <code>output/workbench/20261105T080749-vast-4x5090-800-xhigh-merged/run-0001</code>, <code>output/oc_planner/20261126-B-planner-deepinfra</code>, <code>frameworks/oc_planner</code>, <code>frameworks/lean/rules_worker.py</code></footer>
+  <!-- 7 -->
+  <section class="view" id="v-solved">
+    <div class="head">
+      <h2>The run that solved it: the planner on our own lean loop, 29 November</h2>
+      <dl class="facts">
+        <div><dt>Harness</dt><dd>The planner (<code>harnesses/planner</code>) on lean-loop (<code>agents/lean_loop.py</code>), our own agent instead of OpenCode. The fixes from tab 4: only our prompt, no OpenCode persona; rules.py is checked automatically every time it changes (no <code>check</code> tool to remember); at each new level the conversation is replaced by Qwen's own summary; the picture at scale 28, with a note on how it maps to the grid.</dd></div>
+        <div><dt>Model</dt><dd>Qwen 3.8-27B through OpenRouter on DeepInfra, effort xhigh, no cap, no thinking limit: the same as the 26 November run</dd></div>
+        <div><dt>Result</dt><dd id="r5-res">Loading…</dd></div>
+      </dl>
+      <p class="rl-note">One conversation played in three pieces: a 50-move budget (turns 1–88), continued to 100 (89–146), then to 800 (147–446). Each piece went on from the recorded conversation and the same folder; only the budget changed.</p>
+    </div>
+    <div class="stack"><h3>The three runs side by side</h3>
+      <div class="tbl"><table id="r5-compare"><tbody><tr><td class="loading">Loading…</td></tr></tbody></table></div>
+    </div>
+    <div class="stack"><h3>What it did with plan, level by level</h3>
+      <div class="tbl"><table>
+        <thead><tr><th>Level</th><th>Moves</th><th>plan calls (turn, move)</th><th>How the level was solved</th></tr></thead>
+        <tbody>
+          <tr><td>1</td><td>1–26</td><td>turn 38: no plan (won() wrong); turn 41: 5 moves</td><td>Played the 5-move plan exactly (moves 22–26).</td></tr>
+          <tr><td>2</td><td>27–115</td><td>turn 54 (move 26): 7 moves</td><td>By hand: the plan was not played. The level spans the 50- and 100-move budget ends.</td></tr>
+          <tr><td>3</td><td>116–188</td><td>turn 166 (move 115): 6 moves, not played; turn 185 (move 132): 56 moves, 501 boards searched</td><td>Played the 56-move plan exactly (moves 133–188).</td></tr>
+          <tr><td>4</td><td>189–357</td><td>turn 246: no plan (2,905 boards, none won); turn 249: 18 moves</td><td>Its won() guessed the wrong target. It played 8 of the 18 moves, then went by hand for the rest: 169 moves and 131k thinking tokens, with no more plan calls.</td></tr>
+        </tbody>
+      </table></div>
+      <p class="rl-note">Thinking in the turns over 3,000 tokens (GPT-6 Luna's labels, weighted by tokens): hand planning 39%, rules 27%, solver 21%, other 12%. The same measure was 82% hand planning in the 26 November run and 61% in the 5 November run. From level 2 on, the automatic check reported most of the earlier moves wrong (e.g. 95 of 107 at turn 165, 88 of 121 at turn 269), all levels together in one count; the check now reports this level's moves apart from earlier levels'.</p>
+    </div>
+    <details class="tool"><summary>The system prompt of this run (the planner paragraph differs from tab 2)</summary><pre class="txt" id="r5-prompt"></pre></details>
+    <figure class="graph">
+      <div class="graph-head"><h3>Thinking tokens per turn</h3>
+        <div class="legend"><span><i class="c-hand"></i>Hand planning</span><span><i class="c-solver"></i>Creating a solver</span><span><i class="c-rules"></i>Fixing rules</span><span><i class="c-other"></i>Other</span><span><i class="c-compact"></i>Summary (history replaced)</span><span><i style="background:var(--accent);transform:rotate(45deg) scale(.8)"></i>plan call</span></div></div>
+      <div class="lc" id="r5-chart"></div>
+      <figcaption>One point per model call; the lower line is the running total of thinking. Turns over 3,000 tokens are bars split by what the thinking did (GPT-6 Luna read each in full, as for the other runs). Yellow bars are the summary calls: one at each new level, and one when the context passed 160k tokens. Ticks under the axis mark turns that called plan (blue: found a plan, red: no plan) and turns that wrote or edited a file. Click anywhere on the graph to open that turn below.</figcaption>
+    </figure>
+    <div class="trace-tools"><h3>Every turn</h3><div class="seg" id="r5-filters" role="group" aria-label="Filter by level"></div></div>
+    <div class="trace" id="r5-flow"><p class="loading">Loading…</p></div>
+  </section>
+
+  <footer>Sources: <code>output/workbench/20261105T080749-vast-4x5090-800-xhigh-merged/run-0001</code>, <code>output/oc_planner/20261126-B-planner-deepinfra</code>, <code>frameworks/oc_planner</code>, <code>frameworks/lean/rules_worker.py</code>, <code>output/planner/20261129-lean-loop-picture-note-50</code>, <code>-50-to-100</code>, <code>-to-800</code>, <code>output/planner_loop/20261202-qwen-modal-r1</code>, <code>-r2</code>, <code>-r3</code>, <code>output/planner_loop/20261202-react-vs-opencode-react-r1</code> … <code>-opencode-r3</code></footer>
 </div>
 
 <script>
@@ -1072,13 +1239,20 @@ def won(board):
   function shareText(sh){return CATS.filter(function(k){return sh[k[0]]>0;}).map(function(k){return k[1]+" "+pct(sh[k[0]]);}).join(", ");}
 
   // views
-  var views=["old-run","tool","lean-run","issues","rules","steer"];
+  var views=["old-run","tool","runs","results","run","lean-run","issues","rules","steer","solved"], ARCH=["runs","lean-run","issues","rules","steer","solved"];
   function show(){
-    var v=(location.hash||"#old-run").slice(1); if(views.indexOf(v)<0)v="old-run";
+    var v=(location.hash||"#old-run").slice(1), runKey=null; if(v==="archive")v="runs"; if(v==="changes"||v==="compare")v="results";
+    if(v.indexOf("run-")===0){runKey=v.slice(4);v="run";} if(views.indexOf(v)<0)v="old-run";
     views.forEach(function(n){document.getElementById("v-"+n).hidden=(n!==v);});
     document.querySelectorAll("nav.story a").forEach(function(a){if(a.getAttribute("href")==="#"+v)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current");});
+    var inArch=ARCH.indexOf(v)>=0;
+    document.getElementById("arch-nav").hidden=!inArch;
+    if(inArch)document.getElementById("arch-card").setAttribute("aria-current","page");
+    if(v==="runs"&&window.__loadRuns)window.__loadRuns();
+    if(v==="run"){var ra=document.querySelector('nav.story a[href="#results"]');if(ra)ra.setAttribute("aria-current","page");if(window.__loadRun)window.__loadRun(runKey);}
+    if(v==="results"&&window.__loadExp)window.__loadExp();
   }
-  window.addEventListener("hashchange",show); show();
+  window.addEventListener("hashchange",show);
 
   // building blocks
   function pre(text){var p=h("pre",{cls:"txt"});p.textContent=text;return p;}
@@ -1130,10 +1304,22 @@ def won(board):
     }
     var bylines=all.filter(function(sg){return sg.l0!=null;});
     if(!bylines.length)return pre(th||"(no thinking)");
-    var lines=th.split(NL);
-    bylines.forEach(function(sg){part(sg.cat,sg.note,lines.slice(sg.l0-1,sg.l1).join(NL));});
+    var lines=th.split(NL), hl=c.hl||[];
+    function hlAt(n){for(var q=0;q<hl.length;q++)if(n>=hl[q].l0&&n<=hl[q].l1)return hl[q];return null;}
+    bylines.forEach(function(sg){
+      if(!hl.length){part(sg.cat,sg.note,lines.slice(sg.l0-1,sg.l1).join(NL));return;}
+      var d=h("div",{cls:"sg k-"+sg.cat}); d.appendChild(h("span",{cls:"lb"},[CATNAME[sg.cat]||sg.cat,h("span",{text:sg.note?": "+sg.note:""})]));
+      var seg=lines.slice(sg.l0-1,sg.l1), buf=[], cur=null;
+      function flush(end){ if(!buf.length)return; var t=buf.join(NL)+(end?"":NL);
+        if(cur){var m=h("mark",{cls:"hlm"});m.style.setProperty("--hk",KCOL[cur.kind]);m.appendChild(h("span",{cls:"hlb",text:"Marked · "+KNAME[cur.kind]+": "+cur.note}));m.appendChild(document.createTextNode(t));d.appendChild(m);}
+        else d.appendChild(document.createTextNode(t)); buf=[]; }
+      seg.forEach(function(L,j){var x=hlAt(sg.l0+j); if(x!==cur){flush(false);cur=x;} buf.push(L);});
+      flush(true); box.appendChild(d);
+    });
     return box;
   }
+  var KNAME={HEAD_SEARCH:"Head search",PLAN_DOUBT:"Doubts plan",INSIGHT:"Insight",WRONG_BELIEF:"Wrong belief",LOOP:"Loop",OTHER:"Other"};
+  var KCOL={HEAD_SEARCH:"var(--c-hand)",PLAN_DOUBT:"var(--c-solver)",INSIGHT:"var(--c-rules)",WRONG_BELIEF:"var(--hot)",LOOP:"var(--c-compact)",OTHER:"var(--faint)"};
   function header(cols){return h("div",{cls:"thead"},[h("span",{text:cols[0]}),h("span",{cls:"mv",text:cols[1]}),h("span",{text:cols[2]}),h("span",{cls:"b",text:""}),h("span",{cls:"r",text:"Thinking"})]);}
   function row(key,c,o){
     var big=o.big(c), el=h("div",{cls:"call"+(big?" big":""),id:"call-"+key});
@@ -1144,7 +1330,7 @@ def won(board):
       CATS.forEach(function(k){var v=c.lab.share[k[0]];if(v>0){var p=h("b",{cls:"c-"+k[0]});p.style.flex=String(v);fill.appendChild(p);}});
     }
     var what=h("span",{cls:"what"});
-    if(c.compaction)what.appendChild(h("span",{cls:"file compact",text:"compaction"}));
+    if(c.compaction)what.appendChild(h("span",{cls:"file compact",text:o.compactLabel||"compaction"}));
     (c.files||[]).forEach(function(f){what.appendChild(fileBadge(f));});
     what.appendChild(h("span",{cls:"act",text:o.summary(c)}));
     var btn=h("button",{cls:"row",type:"button","aria-expanded":"false",title:c.lab&&(c.r||0)>=3000?shareText(c.lab.share):""},[
@@ -1164,14 +1350,15 @@ def won(board):
   }
   function jump(key){
     var r=rows[key]; if(!r)return;
-    var p=key.split(":")[0], tab=p==="r1"?"old-run":"lean-run";
+    var p=key.split(":")[0], tab=p.charAt(0)==="x"?"run-"+p.slice(1):({r1:"old-run",r3:"lean-run",r5:"solved",n1:"runs",r6:"runs",r7:"runs",r8:"runs"}[p]||"lean-run");
     if(location.hash!=="#"+tab)location.hash=tab;
+    if(tab==="runs"&&window.__pickRun)window.__pickRun(p);
     setTimeout(function(){ if(r.el.hidden)setFilter(0,p); r.toggle(true); r.el.scrollIntoView({behavior:"smooth",block:"start"}); },40);
   }
 
   // graph: x = turn, y = thinking tokens; below it, on its own axis, the running total
   function lineChart(box,calls,o){
-    var W=1000,H=580,L=64,R=20,T=34,MB=360,CT=420,CB=534,n=calls.length;
+    var W=1000,H=620,L=78,R=20,T=34,MB=360,CT=462,CB=576,n=calls.length;
     var max=Math.max(25000,Math.ceil(calls.reduce(function(a,c){return Math.max(a,c.r||0);},0)/5000)*5000);
     var svg=s("svg",{viewBox:"0 0 "+W+" "+H,role:"img","aria-label":o.aria},box);
     function x(i){return n===1?L:L+i/(n-1)*(W-L-R);}
@@ -1186,7 +1373,7 @@ def won(board):
         if(i===n||calls[i].l!==calls[start].l){
           var lv=calls[start].l, x0=start===0?L:(x(start-1)+x(start))/2, x1=i===n?W-R:(x(i-1)+x(i))/2;
           if(lv%2===0){s("rect",{x:x0,y:T,width:x1-x0,height:MB-T,style:"fill:var(--paper)"},svg);s("rect",{x:x0,y:CT,width:x1-x0,height:CB-CT,style:"fill:var(--paper)"},svg);}
-          if(lv<=o.levels)s("text",{x:x0+6,y:T-10,class:"t-band"},svg).textContent="Level "+lv;
+          if(lv<=o.levels&&x1-x0>=20)s("text",{x:x0+4,y:T-10,class:"t-band"},svg).textContent=(x1-x0>=64?"Level ":"L")+lv;
           start=i;
         }
       }
@@ -1215,7 +1402,6 @@ def won(board):
     calls.forEach(function(c,i){
       if(!c.compaction)return;
       s("rect",{x:x(i)-3,y:y(c.r||0),width:6,height:Math.max(y(0)-y(c.r||0),1),style:"fill:var(--c-compact)"},svg);
-      s("text",{x:x(i)-8,y:y(c.r||0)-8,"text-anchor":"end",class:"t-sub"},svg).textContent="compaction";
     });
     calls.forEach(function(c,i){
       if(c.compaction||!(c.lab&&(c.r||0)>=3000))return;
@@ -1224,14 +1410,24 @@ def won(board):
         s("rect",{x:x(i)-bw/2,y:y0-hg,width:bw,height:Math.max(hg-1,0.5),style:"fill:var(--c-"+k[0]+")"},svg); y0-=hg;});
     });
     calls.forEach(function(c,i){
-      if(!o.big(c))return;
-      s("circle",{cx:x(i),cy:y(c.r),r:4,style:"fill:var(--hot);stroke:var(--surface)","stroke-width":2},svg);
       var lab=o.label&&o.label(c);
-      if(lab){var right=x(i)<W*0.7, tx=x(i)+(right?9:-9);
-        s("text",{x:tx,y:y(c.r)+4,"text-anchor":right?"start":"end",class:"t-lab"},svg).textContent=lab[0];
-        if(lab[1])s("text",{x:tx,y:y(c.r)+19,"text-anchor":right?"start":"end",class:"t-sub"},svg).textContent=lab[1];}
+      if(!lab)return;
+      s("circle",{cx:x(i),cy:y(c.r),r:4,style:"fill:var(--hot);stroke:var(--surface)","stroke-width":2},svg);
+      {var right=x(i)<W*0.7, tx=x(i)+(right?9:-9);
+        var dy=lab[2]||0;
+        s("text",{x:tx,y:y(c.r)+4+dy,"text-anchor":right?"start":"end",class:"t-lab"},svg).textContent=lab[0];
+        if(lab[1])s("text",{x:tx,y:y(c.r)+19+dy,"text-anchor":right?"start":"end",class:"t-sub"},svg).textContent=lab[1];}
     });
-    calls.forEach(function(c,i){ if(c.files&&c.files.length)s("rect",{x:x(i)-3.5,y:MB-10,width:7,height:7,rx:1,style:"fill:var(--ink);stroke:var(--surface)","stroke-width":1.5},svg); });
+    // two thin lanes under the axis: turns that called plan, turns that wrote or edited a file
+    function planColor(c){var ts=(c.tools||[]).filter(function(t){return t.t==="plan";});return ts.some(function(t){return /^Plan found/.test(t.out||"");})?"var(--accent)":"var(--hot)";}
+    var LANES=[["plan",MB+34,function(c){return (c.tools||[]).some(function(t){return t.t==="plan";});},planColor],
+               ["file edit",MB+50,function(c){return c.files&&c.files.length;},"var(--ink)"]];
+    LANES.forEach(function(ln){
+      var any=calls.some(ln[2]); if(!any)return;
+      s("line",{x1:L,x2:W-R,y1:ln[1],y2:ln[1],style:"stroke:var(--rule)","stroke-width":1},svg);
+      s("text",{x:L-8,y:ln[1]+4,"text-anchor":"end",class:"t-ax"},svg).textContent=ln[0];
+      calls.forEach(function(c,i){ if(ln[2](c))s("line",{x1:x(i),x2:x(i),y1:ln[1]-5,y2:ln[1]+5,style:"stroke:"+(typeof ln[3]==="function"?ln[3](c):ln[3]),"stroke-width":1.5},svg); });
+    });
     // the running total, on its own axis
     s("text",{x:L,y:CT-12,class:"t-lab"},svg).textContent="Thinking so far";
     [0,nice/2,nice].forEach(function(v){
@@ -1254,8 +1450,10 @@ def won(board):
       dot2.setAttribute("cx",x(i));dot2.setAttribute("cy",y2(cum[i]));dot2.setAttribute("visibility","visible");
       tip.textContent="";tip.appendChild(h("b",{text:fmt(c.r)+" tokens"}));tip.appendChild(h("span",{text:o.tip(c)}));
       tip.appendChild(h("span",{text:fmt(cum[i])+" thinking tokens so far"}));
-      if(c.compaction)tip.appendChild(h("span",{text:"OpenCode compaction: summarising the conversation, no tools"}));
+      if(c.compaction)tip.appendChild(h("span",{text:o.compactTip||"OpenCode compaction: summarising the conversation, no tools"}));
       if(c.lab&&(c.r||0)>=3000)tip.appendChild(h("span",{text:shareText(c.lab.share)}));
+      (c.hl||[]).forEach(function(m){tip.appendChild(h("span",{text:"Marked · "+KNAME[m.kind]+": "+m.note}));});
+      (c.tools||[]).forEach(function(t){if(t.t==="plan")tip.appendChild(h("span",{text:"plan: "+(t.out||"").split(NL).slice(0,2).join(" ").slice(0,90)}));});
       if(c.files&&c.files.length)tip.appendChild(h("span",{text:c.files.map(function(f){return (f.kind==="write"?"wrote ":"edited ")+f.path+" (+"+f.plus+" −"+f.minus+")";}).join(", ")}));
       tip.hidden=false;
       var br=box.getBoundingClientRect(), left=ev.clientX-br.left+box.scrollLeft+14;
@@ -1282,8 +1480,9 @@ def won(board):
     fetch(cfg.data).then(function(r){return r.json();}).then(function(d){
       var calls=d.calls, total=calls.reduce(function(a,c){return a+c.r;},0);
       cfg.result(d,calls,total);
+      if(cfg.after)cfg.after(d,calls);
       var big=function(c){return c.r>=10000;};
-      lineChart(document.getElementById(P+"-chart"),calls,{aria:cfg.aria,levels:d.win_levels,xstep:cfg.xstep,xtitle:"Turn (model call, in order)",big:big,
+      lineChart(document.getElementById(P+"-chart"),calls,{aria:cfg.aria,levels:d.win_levels,hlMarks:cfg.hlMarks,xstep:cfg.xstep,compactLabel:cfg.compactLabel,compactTip:cfg.compactTip,xtitle:"Turn (model call, in order)",big:big,
         label:function(c){return (cfg.labels||{})[c.i]||null;},key:function(c){return P+":"+c.i;},
         tip:function(c){return "Turn "+c.i+", move "+c.m+(c.l<=d.win_levels?", level "+c.l:", after the game");}});
       var f=document.getElementById(P+"-filters"), seen={};
@@ -1294,7 +1493,7 @@ def won(board):
       });
       var flow=document.getElementById(P+"-flow");flow.textContent="";
       flow.appendChild(header(["Turn","Move","What it did"]));
-      var o={big:big,sub:function(c){return String(c.m);},summary:toolSummary,
+      var o={big:big,compactLabel:cfg.compactLabel,sub:function(c){return String(c.m);},summary:toolSummary,
         fill:function(body,c){
           body.appendChild(requestBlock(cfg.ctx,c.i));
           workBlock(body,c);
@@ -1336,6 +1535,245 @@ def won(board):
       document.getElementById("r3-res").textContent=(d.finished?"Finished: ":"Still running; snapshot of "+d.snapshot+": ")+d.levels+" levels in "+d.moves+" moves, "+
         fmt(calls.length)+" model calls, "+fmt(total)+" thinking tokens (longest turn "+fmt(max)+"), "+planner+" check or plan calls, $"+d.cost.toFixed(2)+".";
     }});
+
+  function levelStats(d){
+    var calls=d.calls, out=[];
+    for(var l=1;l<=d.win_levels;l++){
+      var sub=calls.filter(function(c){return c.l===l;});
+      var next=calls.filter(function(c){return c.l>l;})[0], mv=(next?next.m:d.moves)-(sub.length?sub[0].m:0);
+      out.push({turns:sub.length,think:sub.reduce(function(a,c){return a+(c.r||0);},0),moves:mv});
+    }
+    return out;
+  }
+  function plannerUse(calls){
+    var plan=0,checks=0;
+    calls.forEach(function(c){c.tools.forEach(function(t){if(t.t==="plan")plan++;if(t.t==="check")checks++;if(/automatic check\]\s*(?!The game session is over)/.test(t.out||""))checks++;});});
+    return {plan:plan,checks:checks};
+  }
+  openCodeRun({prefix:"r5",data:"run5.json",ctx:"ctx5.json",open:243,aria:"Thinking tokens per turn in the lean-loop run with the planner",
+    labels:{64:["11,661, turn 64","level 2: guessing the goal"],243:["37,769, turn 243","hand search at the start of level 4"],
+      247:["34,992, turn 247","why plan finds no route to its guessed goal",34],269:["18,722, turn 269","looking for the hidden goal, level 4"]},
+    compactLabel:"summary",compactTip:"Summary call: Qwen summarises the conversation, which is then replaced by the summary",
+    result:function(d,calls,total){
+      var max=calls.reduce(function(a,c){return Math.max(a,c.r);},0), u=plannerUse(calls);
+      document.getElementById("r5-res").textContent="Finished: all "+d.levels+" levels in "+d.moves+" moves, "+fmt(calls.length)+" model calls, "+
+        fmt(total)+" thinking tokens, "+u.plan+" plan calls, "+u.checks+" automatic checks, $"+d.cost.toFixed(2)+". Longest turn: ";
+      var res=document.getElementById("r5-res"), top=calls.filter(function(c){return c.r===max;})[0];
+      var j=h("button",{cls:"jump",type:"button",text:"turn "+top.i+" ("+fmt(max)+" tokens)"});j.addEventListener("click",function(){jump("r5:"+top.i);});res.appendChild(j);
+    },
+    after:function(d5){
+      loadCtx("ctx5.json").then(function(cx){var m=(cx.calls[1]||{}).add||[];document.getElementById("r5-prompt").textContent=m.length&&m[0].r==="system"?m[0].c:"";});
+      Promise.all([fetch("run1.json").then(function(r){return r.json();}),fetch("run3.json").then(function(r){return r.json();})]).then(function(ds){
+        var runs=[["5 Nov: OpenCode, no planner",ds[0]],["26 Nov: OpenCode + planner",ds[1]],["29 Nov: lean loop + planner",d5]];
+        var tb=document.getElementById("r5-compare"); tb.textContent="";
+        var head=h("tr",{},[h("th",{text:""})]); runs.forEach(function(r){head.appendChild(h("th",{cls:"r",text:r[0]}));});
+        var th=h("thead",{},[head]), body=h("tbody");
+        var st=runs.map(function(r){return levelStats(r[1]);}), pu=runs.map(function(r){return plannerUse(r[1].calls);});
+        function line(label,f){var tr=h("tr",{},[h("td",{text:label})]);runs.forEach(function(r,k){tr.appendChild(h("td",{cls:"r",text:f(r[1],k)}));});body.appendChild(tr);}
+        line("Levels",function(d){return d.levels+" of "+d.win_levels;});
+        line("Moves",function(d){return fmt(d.moves);});
+        line("Model calls",function(d){return fmt(d.calls.length);});
+        line("Thinking tokens",function(d){return fmt(d.calls.reduce(function(a,c){return a+(c.r||0);},0));});
+        line("Longest turn",function(d){return fmt(d.calls.reduce(function(a,c){return Math.max(a,c.r||0);},0));});
+        line("plan calls",function(d,k){return String(pu[k].plan);});
+        line("check calls / automatic checks",function(d,k){return String(pu[k].checks);});
+        for(var l=0;l<4;l++)(function(l){line("Level "+(l+1)+": moves · thinking",function(d,k){var x=st[k][l];return x?fmt(x.moves)+" · "+fmt(x.think):"–";});})(l);
+        line("Cost",function(d,k){return k===0?"self-hosted (4×5090)":"$"+d.cost.toFixed(2);});
+        tb.appendChild(th); tb.appendChild(body);
+      }).catch(function(){document.getElementById("r5-compare").textContent="The comparison did not load. Reload the page to try again.";});
+    }});
+
+  // the four runs tab: 5 Nov without plan, 2 Dec r1-r3 with plan; same graph and trace as the other runs
+  var RUNS4=[
+    {p:"n1",data:"run1.json",ctx:"ctx1.json",name:"5 Nov, without plan",xstep:50,input:50.6e6,
+      labels:{107:["14,030, turn 107","start of level 3"],229:["23,528, turn 229","hand search at the start of level 4"],234:["12,315, turn 234","after its own solver said “no solution”"]}},
+    {p:"r6",data:"run6.json",ctx:"ctx6.json",name:"2 Dec r1, with plan"},
+    {p:"r7",data:"run7.json",ctx:"ctx7.json",name:"2 Dec r2, with plan"},
+    {p:"r8",data:"run8.json",ctx:"ctx8.json",name:"2 Dec r3, with plan"}];
+  var runsLoaded=false;
+  function bigShare(calls){
+    var w={hand:0,solver:0,rules:0,other:0},tot=0,big=0,lab=0;
+    calls.forEach(function(c){
+      if(c.compaction||(c.r||0)<3000)return; big++;
+      if(!c.lab)return; lab++; tot+=c.r;
+      CATS.forEach(function(k){w[k[0]]+=(c.lab.share[k[0]]||0)*c.r;});
+    });
+    var out={big:big,lab:lab,tok:tot};CATS.forEach(function(k){out[k[0]]=tot?w[k[0]]/tot:0;});return out;
+  }
+  function pickRun(p){
+    document.querySelectorAll("#runs-pick button").forEach(function(b){b.setAttribute("aria-pressed",String(b.dataset.p===p));});
+    RUNS4.forEach(function(R){document.getElementById(R.p+"-block").hidden=R.p!==p;});
+  }
+  window.__pickRun=pickRun;
+  window.__loadRuns=function(){
+    if(runsLoaded)return; runsLoaded=true;
+    var graphs=document.getElementById("runs-graphs"), flows=document.getElementById("runs-flows"), pick=document.getElementById("runs-pick");
+    graphs.appendChild(h("p",{cls:"rl-note",text:"Each graph: one point per model call; the lower line is the running total of thinking. Turns over 3,000 tokens are bars split by what the thinking did. Yellow bars are summary calls (OpenCode's compaction on 5 Nov). Ticks under the axis mark turns that called plan (blue: found a plan, red: no plan) and turns that wrote or edited a file. Click a graph to open that turn under “Every turn”."}));
+    RUNS4.forEach(function(R,k){
+      graphs.appendChild(h("figure",{cls:"graph"},[
+        h("div",{cls:"graph-head"},[h("h3",{text:R.name}),
+          h("div",{cls:"legend"},[h("span",{},[h("i",{cls:"c-hand"}),"Hand planning"]),h("span",{},[h("i",{cls:"c-solver"}),"Creating a solver"]),h("span",{},[h("i",{cls:"c-rules"}),"Fixing rules"]),h("span",{},[h("i",{cls:"c-other"}),"Other"]),h("span",{},[h("i",{cls:"c-compact"}),k?"Summary":"Compaction"])])]),
+        h("p",{cls:"sub",id:R.p+"-res",text:"Loading…"}),
+        h("div",{cls:"lc",id:R.p+"-chart"})]));
+      var b=h("button",{type:"button","data-p":R.p,"aria-pressed":String(k===0),text:R.name});
+      b.addEventListener("click",function(){pickRun(R.p);}); pick.appendChild(b);
+      var blkEl=h("div",{id:R.p+"-block",cls:"stack"},[h("div",{cls:"seg",id:R.p+"-filters",role:"group","aria-label":"Filter by level"}),h("div",{cls:"trace",id:R.p+"-flow"},[h("p",{cls:"loading",text:"Loading…"})])]);
+      blkEl.hidden=k!==0; flows.appendChild(blkEl);
+      openCodeRun({prefix:R.p,data:R.data,ctx:R.ctx,xstep:R.xstep,labels:R.labels,aria:"Thinking tokens per turn, "+R.name,
+        compactLabel:k?"summary":"compaction",
+        compactTip:k?"Summary call: Qwen summarises the conversation, which is then replaced by the summary":"OpenCode compaction: summarising the conversation, no tools",
+        result:function(d,calls,total){
+          var max=calls.reduce(function(a,c){return Math.max(a,c.r||0);},0), top=calls.filter(function(c){return c.r===max;})[0], u=plannerUse(calls);
+          if(!R.labels){var bs=top.lab?CATS.filter(function(x){return top.lab.share[x[0]]>0;}).sort(function(a,b){return top.lab.share[b[0]]-top.lab.share[a[0]];})[0]:null;
+            R.labels={};R.labels[top.i]=[fmt(max)+", turn "+top.i,"longest turn"+(bs?": "+bs[1].toLowerCase()+" "+pct(top.lab.share[bs[0]]):"")];this.labels=R.labels;}
+          var res=document.getElementById(R.p+"-res"); res.textContent="All "+d.levels+" levels in "+d.moves+" moves, "+fmt(calls.length)+" model calls, "+fmt(total)+" thinking tokens"+(k?", "+u.plan+" plan calls":"")+". Longest turn: ";
+          var j=h("button",{cls:"jump",type:"button",text:"turn "+top.i+" ("+fmt(max)+" tokens)"});j.addEventListener("click",function(){jump(R.p+":"+top.i);});res.appendChild(j);
+        }});
+    });
+    Promise.all(RUNS4.map(function(R){return fetch(R.data).then(function(r){return r.json();});})).then(function(ds){
+      var tb=document.getElementById("runs-compare"); tb.textContent="";
+      var head=h("tr",{},[h("th",{text:""})]); RUNS4.forEach(function(R){head.appendChild(h("th",{cls:"r",text:R.name}));});
+      var body=h("tbody"), st=ds.map(levelStats), pu=ds.map(function(d){return plannerUse(d.calls);}), sh=ds.map(function(d){return bigShare(d.calls);});
+      function line(label,f,bold){var tr=h("tr",{},[h("td",{text:label})]);ds.forEach(function(d,k){var td=h("td",{cls:"r"});var v=f(d,k);if(typeof v==="string")td.textContent=v;else td.appendChild(v);tr.appendChild(td);});body.appendChild(tr);}
+      function sum(d,key){return d.calls.reduce(function(a,c){return a+(c[key]||0);},0);}
+      line("Levels",function(d){return d.levels+" of "+d.win_levels;});
+      line("Moves",function(d){return fmt(d.moves);});
+      for(var l=0;l<4;l++)(function(l){line("Level "+(l+1)+": moves · thinking",function(d,k){var x=st[k][l];return x?fmt(x.moves)+" · "+fmt(x.think):"–";});})(l);
+      line("Model calls",function(d){return fmt(d.calls.length);});
+      line("Thinking tokens",function(d){return fmt(sum(d,"r"));});
+      line("Input tokens",function(d,k){var v=RUNS4[k].input||sum(d,"pi");return (v/1e6).toFixed(1)+"M";});
+      line("Longest turn",function(d){return fmt(d.calls.reduce(function(a,c){return Math.max(a,c.r||0);},0));});
+      line("plan calls",function(d,k){return k?String(pu[k].plan):"–";});
+      line("Automatic checks of rules.py",function(d,k){return k?String(pu[k].checks):"–";});
+      line("Summary calls",function(d){return String(d.calls.filter(function(c){return c.compaction;}).length);});
+      line("Turns over 3,000 thinking tokens",function(d,k){return sh[k].lab===sh[k].big?String(sh[k].big):sh[k].lab+" of "+sh[k].big+" labelled";});
+      line("Their thinking, labelled",function(d,k){var m=h("span",{cls:"mini",role:"img","aria-label":shareText(sh[k])});CATS.forEach(function(c){if(sh[k][c[0]]>0){var i=h("i",{cls:"c-"+c[0]});i.style.flex=String(sh[k][c[0]]);m.appendChild(i);}});return h("span",{},[m,fmt(sh[k].tok)+" tokens"]);});
+      CATS.forEach(function(c){line("  "+c[1],function(d,k){return sh[k].lab?pct(sh[k][c[0]])+" · "+fmt(Math.round(sh[k][c[0]]*sh[k].tok)):"–";});});
+      tb.appendChild(h("thead",{},[head])); tb.appendChild(body);
+    }).catch(function(){document.getElementById("runs-compare").textContent="The comparison did not load. Reload the page to try again.";});
+  };
+
+  // one run on its own page (#run-<key>, from the Results tab): the graph, the marked passages, every turn
+  var SETUP_TXT={
+    oc0:"OpenCode, agent-driven, no rules.py and no plan: Qwen searches for moves in its head. vLLM on 4×RTX 5090.",
+    oc1:"OpenCode with the planner tools (rules.py, check, plan) and one prompt paragraph; Qwen never used them. OpenRouter, DeepInfra.",
+    lean:"Our own loop: our prompt only, rules.py checked after every change, plan, a summary at each new level. OpenRouter, DeepInfra.",
+    morning:"Our loop, the summary asks for facts and guesses only. vLLM on a Modal H100.",
+    react:"Our loop with both 2 Dec changes: the summary may use tools first, and the prompt forbids planning moves in the thinking. Modal H100.",
+    opencode:"Full OpenCode with the same prompt, tools and changes: the check through a plugin after every tool, the summary as a turn with tools. Modal H100."};
+  var RUNPAGES=[
+    {key:"nov5",data:"run1.json",ctx:"ctx1.json",name:"5 Nov · OpenCode, no planner",short:"5 Nov",setup:"oc0",xstep:50,oc:true},
+    {key:"nov26",data:"run3.json",ctx:"ctx3.json",name:"26 Nov · OpenCode + planner tools",short:"26 Nov",setup:"oc1",oc:true},
+    {key:"nov29",data:"run5.json",ctx:"ctx5.json",name:"29 Nov · our loop + planner",short:"29 Nov",setup:"lean"}];
+  [["morning",6,"2 Dec morning","Morning"],["react",9,"2 Dec · our loop + both changes","Our loop"],["opencode",12,"2 Dec · OpenCode + both changes","OpenCode"]].forEach(function(g){
+    for(var r=1;r<=3;r++)RUNPAGES.push({key:g[0]+r,data:"run"+(g[1]+r-1)+".json",ctx:"ctx"+(g[1]+r-1)+".json",name:g[2]+" r"+r,short:g[3]+" r"+r,setup:g[0]});
+  });
+  var runBuilt={};
+  function runPick(key){
+    document.querySelectorAll("#run-pick button").forEach(function(b){b.setAttribute("aria-pressed",String(b.dataset.k===key));});
+    RUNPAGES.forEach(function(R){var e=document.getElementById("runbox-"+R.key);if(e)e.hidden=R.key!==key;});
+  }
+  // every plan call of a run: when, what it returned, and how much of a found plan was then played as given
+  function planCalls(calls){
+    var flat=[];calls.forEach(function(c){(c.tools||[]).forEach(function(t){flat.push({c:c,t:t});});});
+    var out=[];
+    flat.forEach(function(x,k){
+      if(x.t.t!=="plan")return;
+      var o=x.t.out||"",m=o.match(/Plan found \((\d+) actions?, ([\d,]+) boards/),r={c:x.c,out:o};
+      if(m){r.kind="found";r.len=+m[1];r.boards=m[2];r.plan=(o.split(NL)[1]||"").trim().split(/\s+/);
+        var played=0;r.stop="";
+        for(var j=k+1;j<flat.length&&played<r.plan.length;j++){var y=flat[j].t;
+          if(y.t==="plan"){r.stop="plan again";break;} if(y.t!=="do")continue;
+          if((y.in||"").trim()===r.plan[played])played++; else {r.stop="another move";break;}}
+        if(played<r.plan.length&&!r.stop)r.stop="run ended";
+        r.played=played;}
+      else if(/^No plan/.test(o)){r.kind="none";var b=o.match(/reach ([\d,]+) boards|at ([\d,]+) boards/);r.boards=b?(b[1]||b[2]):"";}
+      else if(/already True/.test(o))r.kind="won";
+      else r.kind="error";
+      out.push(r);
+    });
+    return out;
+  }
+  function planTable(box,P,calls){
+    var pc=planCalls(calls);box.textContent="";
+    if(!pc.length){box.appendChild(h("p",{cls:"sub",text:"plan was never called in this run."}));return;}
+    var f=pc.filter(function(r){return r.kind==="found";}),full=f.filter(function(r){return r.played===r.len;}).length;
+    box.appendChild(h("p",{cls:"sub",text:pc.length+" calls: "+f.length+" found a plan, "+pc.filter(function(r){return r.kind==="none";}).length+" found none"+
+      (pc.some(function(r){return r.kind==="won"||r.kind==="error";})?", "+pc.filter(function(r){return r.kind==="won"||r.kind==="error";}).length+" other":"")+
+      ". Of the found plans, "+full+" were played to the end as given; "+f.filter(function(r){return r.stop==="plan again";}).length+" were cut short by a new plan call, "+
+      f.filter(function(r){return r.stop==="another move";}).length+" by a move of Qwen's own."}));
+    var tb=h("table",{cls:"lab-sum pc-tab"}),head=h("tr");["Turn","Level","Move","Result","Actions","Boards searched","Played as given"].forEach(function(t,i){head.appendChild(h("th",{cls:i>3?"r":"",text:t}));});
+    var body=h("tbody");
+    pc.forEach(function(r){
+      var tr=h("tr",{cls:"pc-"+r.kind}),j=h("button",{cls:"jump",type:"button",text:String(r.c.i)});
+      j.addEventListener("click",function(){jump(P+":"+r.c.i);});
+      var td=h("td");td.appendChild(j);tr.appendChild(td);
+      tr.appendChild(h("td",{text:String(r.c.l)}));tr.appendChild(h("td",{text:String(r.c.m)}));
+      tr.appendChild(h("td",{text:{found:"plan found",none:"no plan",won:"won() already true",error:"rules.py failed"}[r.kind]}));
+      tr.appendChild(h("td",{cls:"r",text:r.kind==="found"?String(r.len):"–"}));
+      tr.appendChild(h("td",{cls:"r",text:r.boards||"–"}));
+      tr.appendChild(h("td",{cls:"r",text:r.kind==="found"?(r.played===r.len?"all "+r.len:r.played+" of "+r.len+", then "+r.stop):"–"}));
+      body.appendChild(tr);
+    });
+    tb.appendChild(h("thead",{},[head]));tb.appendChild(body);
+    box.appendChild(h("div",{cls:"tbl pc-wrap"},[tb]));
+  }
+  function hlList(box,P,calls){
+    var items=[];calls.forEach(function(c){(c.hl||[]).forEach(function(m){items.push([c,m]);});});
+    box.textContent="";
+    if(!items.length){box.appendChild(h("p",{cls:"sub",text:"No passages marked yet."}));return;}
+    var cnt={};items.forEach(function(it){cnt[it[1].kind]=(cnt[it[1].kind]||0)+1;});
+    var sum=h("div",{cls:"hl-sum"});Object.keys(KNAME).forEach(function(k){if(!cnt[k])return;var sp=h("span",{},[h("i"),KNAME[k]+" "+cnt[k]]);sp.style.setProperty("--hk",KCOL[k]);sum.appendChild(sp);});
+    box.appendChild(sum);
+    var list=h("div",{cls:"hl-list"});
+    items.forEach(function(it){
+      var c=it[0],m=it[1],e=h("div",{cls:"hl-item"});e.style.setProperty("--hk",KCOL[m.kind]);
+      e.appendChild(h("span",{cls:"kd",text:KNAME[m.kind]}));
+      e.appendChild(h("span",{text:m.note}));
+      var j=h("button",{cls:"jump",type:"button",text:"turn "+c.i});j.addEventListener("click",function(){jump(P+":"+c.i);
+        setTimeout(function(){var row=document.getElementById("call-"+P+":"+c.i),mk=row&&[].filter.call(row.querySelectorAll("mark.hlm"),function(x){return x.textContent.indexOf(m.note)>=0;})[0];if(mk)mk.scrollIntoView({behavior:"smooth",block:"start"});},600);});
+      e.appendChild(h("span",{cls:"wh"},["Level "+c.l+" · "+fmt(c.r)+" tokens · ",j]));
+      var d=h("details",{},[h("summary",{text:"Read the passage (lines "+m.l0+"–"+m.l1+")"})]);
+      d.addEventListener("toggle",function(){if(d.open&&d.children.length<2)d.appendChild(h("pre",{text:(c.th||"").split(NL).slice(m.l0-1,m.l1).join(NL)}));});
+      e.appendChild(d); list.appendChild(e);
+    });
+    box.appendChild(list);
+  }
+  window.__loadRun=function(key){
+    var pick=document.getElementById("run-pick");
+    if(!pick.children.length)RUNPAGES.forEach(function(R){var b=h("button",{type:"button","data-k":R.key,text:R.short});b.addEventListener("click",function(){location.hash="run-"+R.key;});pick.appendChild(b);});
+    var R=RUNPAGES.filter(function(x){return x.key===key;})[0]||RUNPAGES[0], P="x"+R.key;
+    if(!runBuilt[R.key]){runBuilt[R.key]=true;
+      var leg=h("div",{cls:"legend"},[h("span",{},[h("i",{cls:"c-hand"}),"Hand planning"]),h("span",{},[h("i",{cls:"c-solver"}),"Creating a solver"]),h("span",{},[h("i",{cls:"c-rules"}),"Fixing rules"]),h("span",{},[h("i",{cls:"c-other"}),"Other"]),h("span",{},[h("i",{cls:"c-compact"}),R.oc?"Compaction":"Summary"])]);
+      var box=h("div",{id:"runbox-"+R.key,cls:"stack"},[
+        h("div",{cls:"run-head"},[h("h2",{text:R.name}),h("p",{text:SETUP_TXT[R.setup]})]),
+        h("p",{cls:"sub",id:P+"-res",text:"Loading…"}),
+        h("figure",{cls:"graph"},[h("div",{cls:"graph-head"},[h("h3",{text:"Thinking per turn"}),leg]),h("div",{cls:"lc",id:P+"-chart"}),
+          h("figcaption",{text:"Bars: turns over 3,000 thinking tokens, split by what the thinking did. Ticks under the axis mark turns that called plan (blue: found a plan, red: no plan) and turns that wrote or edited a file. Yellow bars are summary calls. Click to open the turn."})]),
+        h("div",{cls:"stack"},[h("h3",{text:"plan calls"}),h("div",{id:P+"-plan"},[h("p",{cls:"loading",text:"Loading…"})])]),
+        h("div",{cls:"stack"},[h("h3",{text:"Marked passages"}),h("p",{cls:"rl-note",text:"Read in full by Claude Haiku 5.5, which marked what explains the thinking spent or stands out. The passage is highlighted inside the turn's thinking."}),h("div",{id:P+"-hl"},[h("p",{cls:"loading",text:"Loading…"})])]),
+        h("div",{cls:"trace-tools"},[h("h3",{text:"Every turn"}),h("div",{cls:"seg",id:P+"-filters",role:"group","aria-label":"Filter by level"})]),
+        h("div",{cls:"trace",id:P+"-flow"},[h("p",{cls:"loading",text:"Loading…"})])]);
+      document.getElementById("run-boxes").appendChild(box);
+      openCodeRun({prefix:P,data:R.data,ctx:R.ctx,xstep:R.xstep,hlMarks:true,aria:"Thinking tokens per turn, "+R.name,
+        compactLabel:R.oc?"compaction":"summary",
+        compactTip:R.oc?"OpenCode compaction: summarising the conversation, no tools":"Summary call: Qwen updates its files and summarises; the conversation is then replaced by the summary",
+        result:function(d,calls,total){
+          var max=calls.reduce(function(a,c){return Math.max(a,c.r||0);},0), top=calls.filter(function(c){return c.r===max;})[0], u=plannerUse(calls), sh=bigShare(calls);
+          var lb={};lb[top.i]=[fmt(max)+", turn "+top.i,"longest turn"];this.labels=lb;
+          var res=document.getElementById(P+"-res"); res.textContent="";
+          res.appendChild(document.createTextNode(d.levels+" of "+d.win_levels+" levels in "+fmt(d.moves)+" moves · "+fmt(calls.length)+" model calls · "+fmt(total)+" thinking tokens"+(R.oc?"":" · "+u.plan+" plan calls")+" · long turns: "));
+          if(sh.lab){var m=h("span",{cls:"mini",role:"img","aria-label":shareText(sh)});CATS.forEach(function(k){if(sh[k[0]]>0){var i=h("i",{cls:"c-"+k[0]});i.style.flex=String(sh[k[0]]);m.appendChild(i);}});res.appendChild(m);
+            res.appendChild(document.createTextNode(shareText(sh)+" ("+sh.lab+(sh.lab<sh.big?" of "+sh.big:"")+" turns) · longest turn "));}
+          else res.appendChild(document.createTextNode("not labelled yet · longest turn "));
+          var j=h("button",{cls:"jump",type:"button",text:"turn "+top.i+" ("+fmt(max)+")"});j.addEventListener("click",function(){jump(P+":"+top.i);});res.appendChild(j);
+          hlList(document.getElementById(P+"-hl"),P,calls);
+          planTable(document.getElementById(P+"-plan"),P,calls);
+        }});
+    }
+    runPick(R.key);
+    window.scrollTo(0,0);
+  };
 
   // lean calls
   function leanFill(body,c){
@@ -1408,6 +1846,7 @@ def won(board):
     return det;
   }
   function plannerLine(c){var t=c.state||"",i=t.indexOf("# Planner");if(i<0)return"";return "planner: "+(t.slice(i).split("\n")[1]||"").slice(0,120);}
+  show();
 })();
 </script>
 <script>
@@ -1416,7 +1855,7 @@ def won(board):
   function s(tag,a,p){var e=document.createElementNS(NS,tag);for(var k in a)e.setAttribute(k,a[k]);if(p)p.appendChild(e);return e;}
   function fmt(n){return Number(n).toLocaleString("en-US");}
   var NAMES={M1:"Four moves",M2:"Push a crate",M3:"Blocked push",M4:"White/black wall",M5:"Grey connects",M6:"Push depends on floor",M7:"Crate on any colour",M8:"Win: crate on blue"};
-  var RUNS=[["nov5","5 Nov, no planner","var(--hot)"],["deepinfra","DeepInfra, with planner","var(--accent)"]];
+  var RUNS=[["nov5","5 Nov, no planner","var(--hot)"],["deepinfra","DeepInfra, with planner","var(--accent)"],["lean","29 Nov, lean loop + planner","var(--c-solver)"]];
   var COL={correct:"var(--c-rules)",partial:"#e9b949",wrong:"var(--hot)"};
   var loaded=false;
   function go(){
@@ -1424,19 +1863,168 @@ def won(board):
     fetch("rl.json").then(function(r){return r.json();}).then(draw);
   }
   window.addEventListener("hashchange",go); go();
-  function draw(d){
+  function draw(d){ drawRules(d); }
+  // ---- Results tab (exp.json): chart, table, the changes ----
+  var expLoaded=false;
+  window.__loadExp=function(){
+    if(expLoaded)return; expLoaded=true;
+    Promise.all([fetch("exp.json").then(function(r){return r.json();}),fetch("steps.json").then(function(r){return r.json();}).catch(function(){return [];})])
+      .then(function(v){STEPDOC=v[1];drawExp(v[0]);}).catch(function(){
+      document.getElementById("qs").textContent="The run data did not load. Reload the page to try again.";});
+  };
+  function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e;}
+  function k(n){return n>=1e6?(n/1e6).toFixed(1)+"M":Math.round(n/1000)+"k";}
+  function pc(v){return Math.round(v*100)+"%";}
+  var SETUPS=[
+    {name:"1 · 5 Nov · OpenCode, no planner",runs:[["nov5","5 Nov"]]},
+    {name:"2 · 26 Nov · planner tools in OpenCode",runs:[["nov26","26 Nov"]]},
+    {name:"3 · 29 Nov · our loop, check as post hook",runs:[["nov29","29 Nov"]]},
+    {name:"4 · facts-only summary, own server",runs:[["morning1","r1"],["morning2","r2"],["morning3","r3"]]},
+    {name:"5 · summary with tools + ban",runs:[["react1","r1"],["react2","r2"],["react3","r3"]]},
+    {name:"6 · the same on full OpenCode",runs:[["opencode1","r1"],["opencode2","r2"],["opencode3","r3"]]}];
+  var STEPS=[
+    {date:"5 Nov",title:"Starting point: OpenCode, no planner",
+     change:["Qwen plays through a do tool in OpenCode and can write files and run commands.","No rules.py and no plan: it searches for moves in its head."],
+     exp:"1 run · vLLM on 4×RTX 5090",runs:[["nov5","5 Nov"]],
+     saw:"All 4 levels, 168k thinking. 63% of the long turns is hand planning; the longest turn (23.5k tokens) is a hand search at the start of level 4."},
+    {date:"26 Nov",title:"Planner tools in OpenCode",
+     change:["Qwen writes its guess of the rules as code: rules.py with step(board, action) and won(board).","New tool check: runs rules.py against every move so far.","New tool plan: searches with rules.py from the current board to a won board.","One paragraph in the prompt about them."],
+     exp:"1 run · OpenRouter, DeepInfra",runs:[["nov26","26 Nov"]],
+     saw:"Qwen never wrote rules.py and never called check or plan: 80% hand planning, 128k. Two more problems: OpenCode's compaction restarted a hand search, and the picture was too small to read."},
+    {todo:true,title:"Our own loop, with the old check tool",
+     change:["Our own loop (lean-loop) and our prompt only, but rules.py is checked only when Qwen calls the check tool, as on 26 Nov: no post hook.","Everything else as on 26 Nov."],
+     why:"Step 3 changed four things at once. This run separates the loop from the post hook: does our loop alone make Qwen use rules.py and plan?"},
+    {todo:true,title:"Our own loop, with a summary only at a token cap",
+     change:["Our own loop, but the conversation is summarised only when it reaches a token cap, like OpenCode's compaction, not at each new level.","The check as a post hook, as in step 3."],
+     why:"Separates the summary at each level from the rest of step 3: how much thinking does the per-level summary save or cost?"},
+    {lean:true,date:"29 Nov",title:"Our own loop, with the check as a post hook",
+     change:["Our own agent loop (lean-loop) instead of OpenCode: only our prompt, no OpenCode persona or extra tools.","Post hook: each time a tool call changes rules.py, the harness runs the check itself and appends the result to that tool's output. The check tool is gone.","At each new level Qwen writes a summary, which replaces the conversation (instead of OpenCode's compaction).","The picture at 140 px per tile."],
+     exp:"1 run · OpenRouter, DeepInfra",runs:[["nov29","29 Nov"]],
+     saw:"Qwen used plan: plans solved levels 1 and 3. Thinking went up to 281k, with fixing rules now 28% of the long turns. On level 4 its won() guessed the wrong target and it searched by hand (a 38k-token turn)."},
+    {lean:true,date:"1 Dec",title:"Facts-only summary, on our own server",
+     change:["The level summary keeps verified rules and guesses only: no plan for the next level, no open questions.","The model on our own vLLM server (Modal H100), same Qwen 3.8-27B."],
+     exp:"3 runs · 2 Dec morning",runs:[["morning1","r1"],["morning2","r2"],["morning3","r3"]],
+     saw:"248k–387k thinking. Fixing rules 37–46% of the long turns, hand planning 37–60%. 7 of 19 summary calls came back empty: Qwen tried a tool call inside the summary and the server dropped it."},
+    {lean:true,date:"2 Dec",title:"Summary with tools, and no planning in the thinking",
+     change:["The summary call offers the tools: Qwen updates rules.py first, then writes the summary (do is refused).","The prompt's last line becomes a ban: never plan moves in the thinking, every route comes from plan, play plan's actions as given."],
+     exp:"3 runs · 2 Dec afternoon",runs:[["react1","r1"],["react2","r2"],["react3","r3"]],
+     saw:"Empty summaries: 1 in 15 (before 7 of 19). Thinking 223k–484k: no drop, a wider spread. Hand planning still 45–52%: the ban was not followed."},
+    {date:"2 Dec",title:"The same harness on full OpenCode",
+     change:["Same prompt, tools, model and server as step 5, but inside OpenCode: its persona and its own tools are back.","The post hook as an OpenCode plugin (tool.execute.after): the check result is appended to the tool's output, as in our loop.","The level summary as an OpenCode turn with tools, then a new session that starts from the summary."],
+     exp:"3 runs · 2 Dec afternoon, at the same time as step 5",runs:[["opencode1","r1"],["opencode2","r2"],["opencode3","r3"]],
+     saw:"345k–379k, the steadiest, and the fewest moves (286–325). But the most hand planning: 62–70%. No empty summaries."}];
+  var STEPDOC=[];
+  function changeDoc(blocks){
+    var det=el("details","tl-doc");det.appendChild(el("summary",null,"Show the change: prompt diff and technical details"));
+    blocks.forEach(function(b){
+      var bx=el("div","doc-b");bx.appendChild(el("h4",null,b.title));
+      if(b.kind==="diff"){
+        var pre=el("div","df");
+        b.lines.forEach(function(L){
+          if(L[0]==="…"){pre.appendChild(el("div","dl fold","… "+L[1]+" unchanged lines"));return;}
+          var ln=el("div","dl"+(L[0]==="+"?" add":L[0]==="-"?" del":L[0]==="~"?" chg":""));
+          ln.appendChild(el("span","sg",L[0]==="~"?"±":L[0]));
+          var tx=el("span","tx");
+          if(L[0]==="~")L[1].forEach(function(w){tx.appendChild(el(w[0]==="+"?"ins":w[0]==="-"?"del":"span",null,w[1]));});
+          else tx.textContent=L[1]||" ";
+          ln.appendChild(tx);pre.appendChild(ln);
+        });
+        bx.appendChild(pre);
+      } else bx.appendChild(el("pre",b.kind==="code"?"code-b":"txt-b",b.text));
+      det.appendChild(bx);
+    });
+    return det;
+  }
+  function chipRun(d,r){
+    var x=d[r[0]],a=el("a","rc");a.href="#run-"+r[0];
+    a.appendChild(el("b",null,r[1]+" →"));
+    a.appendChild(el("span","big",k(x.think)));
+    a.appendChild(el("span",null,"thinking · "+x.moves+" moves"));
+    if(x.labelled){var m=el("span","mini");["hand","solver","rules","other"].forEach(function(c){if(x.share[c]>0){var i=el("i","c-"+c);i.style.flex=String(x.share[c]);m.appendChild(i);}});
+      var l=el("span");l.appendChild(m);l.appendChild(document.createTextNode("hand "+pc(x.share.hand)+" · rules "+pc(x.share.rules)));a.appendChild(l);}
+    return a;
+  }
+  function drawExp(d){
+    var tl=document.getElementById("qs"); tl.textContent="";
+    var num=0, leanBox=null, home=tl;
+    STEPS.forEach(function(st){
+      if(st.todo||st.lean){
+        if(!leanBox){leanBox=el("details","tl-lean");var sm=el("summary");sm.appendChild(el("b",null,"Our own loop (lean-loop)"));
+          sm.appendChild(document.createTextNode(" · steps 3–5 and 2 experiments not run yet"));leanBox.appendChild(sm);home.appendChild(leanBox);}
+        tl=leanBox;
+      } else tl=home;
+      if(st.todo){
+        var tr=el("div","tl todo"),tn=el("div","tl-n","TODO"),tb=el("div","tl-body");
+        var tc=el("div","tl-part");tc.appendChild(el("span","tag","Change · not run yet"));tc.appendChild(el("h3",null,st.title));
+        var tu=el("ul");st.change.forEach(function(t){tu.appendChild(el("li",null,t));});tc.appendChild(tu);tb.appendChild(tc);
+        var te=el("div","tl-part");te.appendChild(el("span","tag","Experiment · TODO"));te.appendChild(el("p",null,st.why));tb.appendChild(te);
+        tr.appendChild(tn);tr.appendChild(tb);tl.appendChild(tr);return;
+      }
+      var i=num++;
+      var row=el("div","tl"),n=el("div","tl-n",String(i+1)),body=el("div","tl-body");
+      var ch=el("div","tl-part");ch.appendChild(el("span","tag","Change"));var h3=el("h3",null,st.date+" · "+st.title);ch.appendChild(h3);
+      var ul=el("ul");st.change.forEach(function(t){ul.appendChild(el("li",null,t));});ch.appendChild(ul);
+      if(STEPDOC[i])ch.appendChild(changeDoc(STEPDOC[i]));body.appendChild(ch);
+      var ex=el("div","tl-part");ex.appendChild(el("span","tag","Experiment"));ex.appendChild(el("p","ds",st.exp));
+      var rs=el("div","rcs");st.runs.forEach(function(r){rs.appendChild(chipRun(d,r));});ex.appendChild(rs);body.appendChild(ex);
+      var sw=el("div","tl-part");sw.appendChild(el("span","tag","What we saw"));sw.appendChild(el("p",null,st.saw));body.appendChild(sw);
+      row.appendChild(n);row.appendChild(body);tl.appendChild(row);
+    });
+    tl=home;
+    // chart: one bar per run, stacked by level; the run's name opens its page
+    var NS="http://www.w3.org/2000/svg",box=document.getElementById("cmp-chart"),rows=[];box.textContent="";
+    SETUPS.forEach(function(g){rows.push({group:g.name});g.runs.forEach(function(r){rows.push({key:r[0],label:r[1],r:d[r[0]]});});});
+    var W=1000,L=300,R=120,RH=24,GH=26,y=8;
+    rows.forEach(function(x){x.y=y;y+=x.group?GH:RH;});
+    var H=y+28,max=500000,svg=document.createElementNS(NS,"svg");
+    svg.setAttribute("viewBox","0 0 "+W+" "+H);svg.setAttribute("role","img");svg.setAttribute("aria-label","Thinking tokens per run, split by level");
+    function S(tag,a,p){var e=document.createElementNS(NS,tag);for(var q in a)e.setAttribute(q,a[q]);(p||svg).appendChild(e);return e;}
+    function X(v){return L+v/max*(W-L-R);}
+    for(var v=0;v<=max;v+=100000){S("line",{x1:X(v),x2:X(v),y1:4,y2:H-24,style:"stroke:var(--rule)"});S("text",{x:X(v),y:H-8,"text-anchor":"middle",class:"t-ax"}).textContent=v?(v/1000)+"k":"0";}
+    rows.forEach(function(x){
+      if(x.group){S("text",{x:0,y:x.y+17,class:"t-lab"}).textContent=x.group;return;}
+      var a=S("a",{href:"#run-"+x.key});
+      S("rect",{x:0,y:x.y,width:W,height:RH,style:"fill:transparent"},a);
+      S("text",{x:L-10,y:x.y+15,"text-anchor":"end",class:"t-sub",style:"fill:var(--accent)"},a).textContent=x.label+" →";
+      var at=0;x.r.per_level.forEach(function(p,i){
+        if(!p.think)return; var r0=S("rect",{x:X(at),y:x.y+4,width:Math.max(0.5,X(at+p.think)-X(at)-1),height:RH-8,style:"fill:var(--lv"+(i+1)+")"},a);
+        var t=document.createElementNS(NS,"title");t.textContent="Level "+(i+1)+": "+p.think.toLocaleString("en-US")+" thinking tokens, "+p.moves+" moves";r0.appendChild(t);at+=p.think;});
+      S("text",{x:X(at)+6,y:x.y+15,class:"t-sub"},a).textContent=k(x.r.think)+" · "+x.r.moves+" moves";
+    });
+    box.appendChild(svg);
+    // table
+    var tb=document.getElementById("cmp-table");tb.textContent="";
+    var COLS=["Run","Moves","Thinking","Level 4","plan calls","Long turns","Hand planning","Fixing rules","Head search"];
+    var head=el("tr");COLS.forEach(function(h,i){head.appendChild(el("th",i?"r":null,h));});
+    var thead=el("thead");thead.appendChild(head);var body=el("tbody");
+    function bar(x){var m=el("span","mini");["hand","solver","rules","other"].forEach(function(c){if(x.share[c]>0){var i=el("i","c-"+c);i.style.flex=String(x.share[c]);m.appendChild(i);}});return m;}
+    function cells(first,vals,cls,x){var tr=el("tr",cls);var td=el("td");if(typeof first==="string")td.textContent=first;else td.appendChild(first);tr.appendChild(td);
+      vals.forEach(function(v,i){var c=el("td","r");if(i===4&&x){c.appendChild(bar(x));c.appendChild(document.createTextNode(x.labelled+(x.labelled<x.big?"/"+x.big:"")));}else c.textContent=v;tr.appendChild(c);});body.appendChild(tr);}
+    SETUPS.forEach(function(g){
+      var tr=el("tr","grp"),td=el("td",null,g.name);td.colSpan=COLS.length;tr.appendChild(td);body.appendChild(tr);
+      g.runs.forEach(function(r){var x=d[r[0]],a=el("a",null,r[1]);a.href="#run-"+r[0];
+        cells(a,[String(x.moves),k(x.think),k(x.per_level[3].think),r[0]==="nov5"?"–":String(x.plan),"",x.labelled?pc(x.share.hand):"–",x.labelled?pc(x.share.rules):"–",String((x.hl||{}).HEAD_SEARCH||0)],null,x);});
+      if(g.runs.length>1){var xs=g.runs.map(function(r){return d[r[0]];});function m(f){return xs.reduce(function(a,x){return a+f(x);},0)/xs.length;}
+        var lab=xs.every(function(x){return x.labelled;});
+        cells("mean",[String(Math.round(m(function(x){return x.moves;}))),k(m(function(x){return x.think;})),k(m(function(x){return x.per_level[3].think;})),String(Math.round(m(function(x){return x.plan;}))),"",
+          lab?pc(m(function(x){return x.share.hand;})):"",lab?pc(m(function(x){return x.share.rules;})):"",String(Math.round(m(function(x){return (x.hl||{}).HEAD_SEARCH||0;})*10)/10)],"mean");}
+    });
+    tb.appendChild(thead);tb.appendChild(body);
+  }
+  if(/^#(results|changes|compare)$/.test(location.hash))window.__loadExp();
+  function drawRules(d){
     var cards=document.getElementById("rl-cards");
     RUNS.forEach(function(R){
-      var r=d.runs[R[0]],e=r.enough,end=r.level_up[r.level_up.length-1];
+      var r=d.runs[R[0]],e=r.enough||r.near,end=r.level_up[r.level_up.length-1];
       var after=r.think.slice(e,end).reduce(function(a,b){return a+b;},0),tot=r.think.reduce(function(a,b){return a+b;},0);
       var c=document.createElement("div");c.className="rl-card";c.style.setProperty("--k",R[2]);
-      c.innerHTML="<h3>"+R[1]+"</h3><dl><div><dt>Knew enough</dt><dd>turn "+e+" (move "+r.moves[e-1]+")</dd></div>"+
+      c.innerHTML="<h3>"+R[1]+"</h3><dl><div><dt>Knew enough</dt><dd>turn "+e+" (move "+r.moves[e-1]+")"+(r.enough?"":", M6 only partial")+"</dd></div>"+
         "<div><dt>Level 4 solved</dt><dd>turn "+end+" (move "+r.moves[end-1]+")</dd></div>"+
         "<div><dt>Thinking in between</dt><dd>"+fmt(after)+" tokens, "+Math.round(after/tot*100)+"% of the run</dd></div></dl>";
       cards.appendChild(c);
     });
     // line chart
-    var W=960,H=270,L=40,Rm=16,T=16,B=44,max=Math.max(d.runs.nov5.turns,d.runs.deepinfra.turns);
+    var W=960,H=290,L=40,Rm=16,T=16,B=64,max=Math.max(d.runs.nov5.turns,d.runs.deepinfra.turns,d.runs.lean.turns);
     var X=function(t){return L+(t/max)*(W-L-Rm);},Y=function(v){return T+(1-v/8)*(H-T-B);};
     var svg=s("svg",{viewBox:"0 0 "+W+" "+H,role:"img","aria-label":"Rules known per turn for both runs"},document.getElementById("rl-chart"));
     for(var v=0;v<=8;v+=2){s("line",{x1:L,x2:W-Rm,y1:Y(v),y2:Y(v),stroke:"var(--rule)"},svg);var tx=s("text",{x:L-8,y:Y(v)+4,"text-anchor":"end","font-size":11,fill:"var(--faint)"},svg);tx.textContent=v;}
@@ -1446,9 +2034,9 @@ def won(board):
       var r=d.runs[R[0]],p="M"+X(0)+","+Y(0);
       r.series.forEach(function(v,i){p+=" H"+X(i+1)+" V"+Y(v);});
       s("path",{d:p,fill:"none",stroke:R[2],"stroke-width":1.6},svg);
-      var ex=X(r.enough);
+      var en=r.enough||r.near, ex=X(en);
       s("line",{x1:ex,x2:ex,y1:T,y2:H-B,stroke:R[2],"stroke-dasharray":"4 3","stroke-width":1},svg);
-      var et=s("text",{x:ex+4,y:T+10+ri*14,"font-size":11,fill:R[2]},svg);et.textContent="enough, turn "+r.enough;
+      var et=s("text",{x:ex+4,y:T+10+ri*14,"font-size":11,fill:R[2]},svg);et.textContent="enough, turn "+en+(r.enough?"":" (M6 partial)");
       r.level_up.forEach(function(t,k){
         var y=H-B+(ri?30:24);
         s("line",{x1:X(t),x2:X(t),y1:H-B,y2:H-B+5,stroke:R[2],"stroke-width":2},svg);
@@ -1478,7 +2066,7 @@ def won(board):
         });
       });
       r.level_up.forEach(function(t){s("line",{x1:SX(t-1),x2:SX(t-1),y1:ST,y2:SH-6,stroke:"var(--ink)","stroke-opacity":.35,"stroke-width":1},g);});
-      s("line",{x1:SX(r.enough-1),x2:SX(r.enough-1),y1:ST-4,y2:SH-4,stroke:R[2],"stroke-dasharray":"4 3"},g);
+      var en2=r.enough||r.near; s("line",{x1:SX(en2-1),x2:SX(en2-1),y1:ST-4,y2:SH-4,stroke:R[2],"stroke-dasharray":"4 3"},g);
     });
   }
 })();

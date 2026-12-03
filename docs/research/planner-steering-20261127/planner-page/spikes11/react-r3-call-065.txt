@@ -1,0 +1,93 @@
+# planner_loop react-r3 call 65 | move 35 | level 2 | 3018 thinking tokens | 92 lines
+L0001| The two "mistakes" are both about blue tile restoration.
+L0002| 
+L0003| Move 29 (A2, (1,0)→(2,0)): prediction is (1,0)=7, (2,0)=0; actual is (1,0)=1, (2,0)=7.
+L0004| - Prediction: The player moves from (1,0) to (2,0). b[1][0] = src_bg = ON_PLAYER[board[1][0]]. Before the move, board[1][0]=7 (player on white) → src_bg=1 → b[1][0]=1. b[2][0] = PLAYER_ON[0] = 7. So the prediction is (1,0)=1, (2,0)=7.
+L0005| - Actual: (1,0)=1, (2,0)=7.
+L0006| - Wait, the check says the prediction is (1,0)=7, (2,0)=0. This is the opposite. Hmm.
+L0007| 
+L0008| Wait a moment. Let me double-check. The format is "predicted->actual". So (1,0): prediction 7, actual 1. (2,0): prediction 0, actual 7.
+L0009| 
+L0010| But my step should predict (1,0)=1, (2,0)=7. Why does it predict (1,0)=7, (2,0)=0?
+L0011| 
+L0012| Ah! I think the problem is that before move 29, the player was at (1,0), and board[1][0]=7. But wait — the check is comparing my prediction against the "actual" board. Let me reconsider: perhaps _find_player is finding the player in a different location.
+L0013| 
+L0014| No wait. Let me reconsider. Before move 29, where was the player? Move 28 was A2, moving from (0,0) to (1,0). So before move 29, the player is at (1,0), and board[1][0]=7.
+L0015| 
+L0016| Move 29 = A2 (down): from (1,0) to (2,0). dest=(2,0)=0 (blue). src_bg = ON_PLAYER[7] = 1.
+L0017| - dest=0 is not ORANGE, src_bg=1 is not CHECKER, dest=0 is not CHECKER → blocked = (dest != src_bg) = (0 != 1) = True! Blocked!
+L0018| 
+L0019| Ah, there it is. My step() blocks white(1) → blue(0), because 0 != 1. But actually, the move succeeded (blue is white-based). Therefore, I need to treat blue(0) as equivalent to white(1) in the same-color check.
+L0020| 
+L0021| The comment in rules.py says "blue(0) = white-based", but the code's `blocked = (dest != src_bg)` does not treat 0 and 1 as equivalent. I need to add that equivalence.
+L0022| 
+L0023| Move 30 (A4, (2,0)→(2,1)): the player is at (2,0) blue, displayed as 7. board[2][0]=7. src_bg = ON_PLAYER[7] = 1 (white). dest=(2,1)=1 (white). blocked = (1 != 1) = False → allowed. b[2][0] = src_bg = 1, b[2][1] = PLAYER_ON[1] = 7. Prediction: (2,0)=1, (2,1)=7.
+L0024| - Actual: (2,0)=0 (blue is restored!), (2,1)=7.
+L0025| - The check says: (2,0) prediction 1, actual 0. So my prediction is (2,0)=1, but actual is (2,0)=0.
+L0026| 
+L0027| In other words, when the player leaves the blue tile, it is restored to 0 (blue), not 1 (white). But in my model, since the player on blue is displayed as 7 (same as on white), when the player leaves I restore to ON_PLAYER[7]=1 (white), not 0 (blue).
+L0028| 
+L0029| This is a restoration fidelity issue. The blue tile is restored to 0 (blue object), not 1 (plain white). Therefore, the underlying tile is blue(0), and when the player is not on it, it displays as 0. When the player is on it, it displays as 7.
+L0030| 
+L0031| Therefore, I need to track the fact that the player was on a blue tile. But in the grid, the player on blue is shown as 7, identical to the player on white. So from the grid alone, you can't tell whether 7 is "on white" or "on blue".
+L0032| 
+L0033| Hmm. This is a problem for the board representation. However: when the player is on a blue tile, the blue square object is hidden (displayed as 7 = player on white). When the player leaves, it reappears as 0.
+L0034| 
+L0035| For planning purposes, the exact restoration (0 vs 1) of the blue tile is not that important — both are walkable white-based. What matters is the movement rule. Let me fix two things:
+L0036| 1. blue(0) is treated as equivalent to white(1) in the same-color movement check (so white↔blue movement is allowed).
+L0037| 2. Blue tile restoration: when the player leaves a tile that was blue, restore it to 0, not 1. But we can't tell from the grid whether the tile the player is on is blue or white (both display as 7).
+L0038| 
+L0039| Regarding #2, actually the grid has information: the blue tile (2,0) is blue, and when the player is not there it displays as 0. When the player is on it, it displays as 7. So if we track it: when the player is at some position and the grid shows 7, we don't know if it's on white or blue. But we can track the blue tile separately — we know (2,0) is a blue tile. In fact, for planning, we can handle it as follows: when the player moves, the original tile is restored to its underlying background. The underlying background of the tile the player is on is: if it's blue, 0; otherwise, the base color.
+L0040| 
+L0041| But from the current grid (player at (3,2) black, tile 5), the blue tile (2,0) is showing 0 (the player is not there). So in the current board, (2,0)=0 is known. When the player is not on the blue tile, the grid correctly shows 0. The problem is only when the player is on the blue tile (displayed as 7) — in that case, the underlying is 0 but the grid shows 7.
+L0042| 
+L0043| For planning from the current state (player on black (3,2)), the blue tile is not under the player, so restoration is not an issue right now. But to be safe and accurate, let's add a note: the player on blue is displayed as 7.
+L0044| 
+L0045| Actually, the cleanest fix: since blue is white-based and both are walkable, and restoration of 0 vs 1 does not affect walkability, we can just make the movement rule treat 0 and 1 as the same color. The restoration "mistake" (restoring blue as white) is a cosmetic issue and does not affect the solvability plan. However, the auto-check flags this, which is noisy.
+L0046| 
+L0047| Let's handle restoration more carefully. The real issue: my step() restores the player's original tile to src_bg (base color). When the player is on blue (displayed as 7, src_bg=white=1), it restores to 1, but the true underlying is 0 (blue).
+L0048| 
+L0049| To fix this properly, the board representation needs to distinguish blue. But in the grid, the player on blue = 7 = player on white. So it's truly ambiguous from a single grid snapshot.
+L0050| 
+L0051| However! We can resolve the ambiguity by looking at the board when the player is not on the blue tile. In the current board, (2,0)=0, and the player is at (3,2). So we know (2,0) is blue. When the player moves onto (2,0), the tile becomes 7. When the player leaves, it returns to 0.
+L0052| 
+L0053| For step(), let's add special handling: we know the set of blue tile positions (they are the tiles showing 0 when not covered). In fact, the simplest thing is: when the player moves, restore the original tile to its underlying background. If we can't tell from the grid whether the original tile is blue or white, we make a guess. But the blue tiles are few and known (in L2, only (2,0)), so we can track it.
+L0054| 
+L0055| Actually, for planning purposes, let's not over-engineer this. The important fix is #1: making white↔blue movement legal. As for restoration, let's restore the original tile as follows: if the original tile's base is white (7), it might be blue or white. Since it doesn't affect walkability, let's restore to 1 (white), accepting the small cosmetic discrepancy. But then, if the plan steps on the blue tile and leaves, the plan's board will show 1 instead of 0, and future steps might treat it differently… no, both 1 and 0 are white-based and walkable, so it's fine.
+L0056| 
+L0057| Wait, but there's a subtle point: if the plan steps on blue (2,0) [showing as 7], then leaves, my step restores it to 1. Then, if the plan steps on it again, dest=1 (white), which is white-based and fine. So there's no functional problem. The only "mistake" flagged is the cosmetic restoration.
+L0058| 
+L0059| But actually, the auto-check compares against the actual board. If the actual is 0 and I predict 1, it's flagged. To reduce the noise, let's track blue tiles. Let me think about whether it's worth it.
+L0060| 
+L0061| Actually, the cleanest solution: treat blue(0) and white(1) as the same color for movement, and when restoring the player's original tile, check whether the underlying was blue. We can determine "was blue" by remembering: actually, we can't reliably do this from a single board snapshot.
+L0062| 
+L0063| Let's take a pragmatic approach:
+L0064| - Add a color equivalence function: color(0)==color(1)==white.
+L0065| - For restoration: when the player leaves a tile, restore to the base color. For tiles that were blue, this is a cosmetic issue. To make it accurate, we could pass along the knowledge that specific positions are blue. But step() only takes the board.
+L0066| 
+L0067| Hmm, let's reconsider. Actually, maybe we should represent blue tiles in the board as 0, and player-on-blue as a separate ID. But the grid shows player-on-blue as 7. So we can't.
+L0068| 
+L0069| OK, here's the thing — the blue restoration issue only matters if the plan passes through the blue tile and the subsequent board state needs to be accurate. Since blue is white-based and walkable, treating it as white (1) in the plan's board is functionally equivalent. The auto-check will flag the cosmetic difference, but that's acceptable.
+L0070| 
+L0071| Let me just fix the movement rule (white↔blue legal) and move on. That's the important fix. Let's update step().
+L0072| 
+L0073| Actually, let's handle restoration a bit better to reduce false alarms: when the player moves off a tile, restore the underlying background. Since we know the blue tile positions from the full board (tiles showing 0), and the player is currently not on blue, let's make step() restore the original tile as follows:
+L0074| - Compute the base color of the original tile.
+L0075| - If the original tile is at a position that "should be blue"… we can't tell.
+L0076| 
+L0077| Let's keep it simple: fix the movement equivalence, accept the cosmetic blue restoration flag. Let me update.
+L0078| 
+L0079| Actually, let's do a cleaner job. Introduce a helper color(x) that returns 0 and 1 -> 'W' (white), 2 -> 'B' (black), 4 -> 'C' (checker), 3/8 -> 'O'. Then movement: color(dest)==color(src), with the checker and orange exceptions. And restoration: restore the base of the original tile, but if the original tile was blue…
+L0080| 
+L0081| Let's track it this way: the underlying background of a tile is the value the tile has when the player is not on it. When the player is on a tile, the grid shows the player ID (5/6/7). The underlying is: if the player ID is 7, the underlying is white(1) or blue(0) — ambiguous. If 5, it's black(2). If 6, it's checker(4).
+L0082| 
+L0083| For a 7 tile, to know if it's blue or white, we need history. But in the current board, the player is on black (5), and the blue tile (2,0) is showing 0. So when the player later moves onto (2,0), step() will see dest=0 (blue) and set it to 7. When the player leaves (2,0), step() restores it… to the base. The base of (2,0) is 0 (blue). But step() computes src_bg = ON_PLAYER[7] = 1. So it restores to 1, not 0.
+L0084| 
+L0085| To fix this, we can make ON_PLAYER smarter, or store the underlying in the board. Since we can't store it (grid constraint), let's accept the cosmetic issue.
+L0086| 
+L0087| Actually — wait. Let's reconsider. What if we represent the board differently internally? No, the board must match the grid.
+L0088| 
+L0089| Let's just accept it: blue restoration is cosmetic. Fix the movement rule. Let's update step() to treat 0 and 1 as the same color.
+L0090| 
+L0091| Let me rewrite step() with the color() helper.
+L0092| 

@@ -38,3 +38,13 @@ The scripts still point at those absolute paths and at the main checkout `.env` 
 - **Steering at call 209:** its rules.py solves all 4 levels with no patch (6, 33, 66 and 158 moves).
   - Level 4 thinking: about 43,200 tokens steered, against 68,933 in the real run.
   - Level 4 moves: 158 steered, against 348 in the real run.
+
+## Tab 7 (30 Nov): the 29 Nov run that solved it
+
+- Run: the planner on lean-loop, one conversation in three folders, `output/planner/20261129-lean-loop-picture-note-50`, `-50-to-100` and `-to-800` (main checkout, gitignored).
+- `planner-page/build_run5.py` writes `run5.json` and `ctx5.json` (calls numbered across the three folders) and `spikes5/l5-call-*.txt`, the turns over 3,000 thinking tokens. GPT-6 Luna labelled them with `spikes3/LABEL-BRIEF.md`, into `spikes5/labels/`.
+- `rule-learning/make_chunks5.py` writes `chunks2/lean-*.txt`, which include the diff of every file written. Claude Opus graders, using `BRIEF.md`, wrote `grades/lean-*.json`. `build_rl.py` now covers three runs and adds `near`: all rules correct except M6, which is partial.
+- **Result:** all 4 levels in 357 moves, 446 calls, 281,408 thinking tokens, $2.42.
+  - Plans played exactly: level 1 (5 moves) and level 3 (56 moves).
+  - Level 4: its won() guessed the wrong target, and it played 169 moves by hand.
+- **M6:** never fully right. Its push rule ("legal if the player's own step is") is wrong only on grey, so `enough` is none and `near` is turn 135.

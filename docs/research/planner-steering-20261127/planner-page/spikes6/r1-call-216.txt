@@ -1,0 +1,179 @@
+# planner_loop r1 call 216 | move 244 | level 4 | 5523 thinking tokens | 178 lines
+L0001| Need to update rules.py for L4:
+L0002| 1. Tile 9 = new frame type (goal frame, white-side, walkable). Add to SIDE and walkable tiles.
+L0003| 2. frames_of: derive frames from the board — tiles 0 or 9 (also handle frames hidden under player/crate… but on L4 the 9 is directly visible; frames hidden under the player: base_of uses frames_of — for 9, if the player is on a 9, it's value 7, and the base should be 9. Similarly for crates on 9: crate values on frames show as 3 (L1-3 rule: "crate on frame shows as 3"). Hmm — but in that case, in won() a crate on frame = 3 at the frame's position. On L4, if the crate lands on 9, the value might show as 3 (consistent with "crate on blue frame displays as 3"), or it might show as a new value. My won() checks for a crate at the frame's position, so either works fine.
+L0004| 3. Remove the hardcoded _FRAMES cache entirely — just scan for 0 and 9 on the board each time. On L1-3 frames are 0, on L4 they're 9. But note: frames hidden under the player on L1-3 — since 0 tiles are visible, the scan approach works for all past levels (the player just wasn't standing on a frame at the moment of scanning… well, even if the player was on a frame tile, that tile shows 7, not 0 — the frame gets "hidden". Did the player ever stand on a frame on L1-3? On L2 the frame was at (2,0) — the player walked around it; at some point the player may have stood on top of it (picking up a gem!). For example on L2 the gem was picked up by stepping on the frame. Then the scan misses it → but _FRAMES caches it from earlier observations. For plan() on the current L4 board, 9 is visible so the scan works. For retrodicting past levels the cache had entries. To be safe, keep the cache mechanism (seeded with past observations) while also scanning for 0/9:
+L0005| 
+L0006| _FRAMES seed: keep the known past frames ((0,0) 3x3, (2,0) 5x5, and L3's frame — what was L3's size? L3 was 11 columns wide… the final L3 frame was (3,2). L3's dimensions — don't remember exactly; the cache was built from the observation history. Let's not break this: keep _FRAMES as-is (with the entries), and extend frames_of to scan for both 0 and 9 tiles and merge with the cache.
+L0007| 
+L0008| Actually, the (9,11) key: L4 is 9 rows × 11 columns → (H,W) = (9,11). No entry in the cache; scan finds 9 at (0,3) → frames = [(0,3)].
+L0009| 
+L0010| 4. Push rules: crate's destination must be empty and in-range — current code allows any destination tile value (including 4 checker or 9) ✓. Pusher-side check: `SIDE[board[r][c]] != SIDE[t]` — here t = the crate's value. When the crate is on the checker… what value? Unknown (might be a new value like 10/11?). If the crate on the checker displays as a new value not in SIDE → KeyError! Need robust handling: SIDE.get() with a default. When is a crate on a checker? "Crate value on checker: unknown". It might display as 3 (crate on checker ≈ crate on white), or it might be a new digit. To keep plan() working, handle the unknown crate value: treat the crate as any value in CRATE, or a new one. Hmm — plan() needs to simulate step 2: pushing a crate whose displayed value is unknown.
+L0011| 
+L0012| Trick: in step(), when the player is adjacent to a crate and the crate's value is not in {3,8}, infer the crate's side from the destination… no. More simply: treat crate-side inference as: base side = W if value is in (3,) and unknown → assume W (the checker is "white-leaning"? In my SIDE table 4='W'). When the crate is on the checker, the crate-side ≈ checker-side = 'W'. In step 2, the pusher is (4,1) white = 'W' ✓ matches. In step 3 the pusher is the checker (4,2): in my table SIDE[6] (player on checker) = 'W'… wait, the pusher-side check uses `SIDE[board[r][c]]`, and board[r][c] = 6 (player on checker) = 'W', crate-side 'W' ✓. So if unknown crate value → side 'W' and the player on the checker counts as 'W' (already in my table: 6:'W'), the plan works.
+L0013| 
+L0014| But what about player values 5/6/7: SIDE[5]='D', SIDE[6]='W', SIDE[7]='W' ✓.
+L0015| 
+L0016| So the update:
+L0017| - Add 9 to the SIDE: 'W' (guess: white-side frame).
+L0018| - Walkable tiles: add 9 to the walk set: (0,1,2,4,9), player value mapping: 9 → 7.
+L0019| - frames_of: scan for 0 or 9, merge with cache.
+L0020| - Push: crate value robustness: define CRATE_VALUES = (3,8) + unknown handling: when t (destination tile) is a crate, how do we detect a crate on a checker? It could be 3, 8, or unknown. Detection approach: treat any tile not in {0,1,2,4,5,6,7,9} as a crate?? Risky but practical: on these boards the only "unknown" digit would be a crate on a checker (the player is 5/6/7, the floor is 0/1/2/4/9). Let's define: is_crate(v) = v in (3,8) or v not in (0,1,2,4,5,6,7,9). And crate-side(v): 8→D, 3→W, unknown→W (guess).
+L0021| - Crate's value on landing: "8 if dark, 3 otherwise" — landing on checker (4): value unknown; guess 3 (white-leaning). Landing on 9: crate on frame → displays as 3 (consistent with L1-3). So: crate_value(dest_base): if base==2 → 8, else 3.
+L0022| - Player landing value: on 9 → 7 (frame → 7, consistent), on 4 → 6, on 2 → 5, otherwise → 7.
+L0023| - won(): a crate at a frame position. frames_of now includes 9 tiles.
+L0024| 
+L0025| Also for ACTION7: step returns None — no problem, plan only uses directional moves.
+L0026| 
+L0027| Now, won() when the crate is on 9: crate at (0,3) → the board value there is 3 (crate on frame displays as 3), frames_of includes (0,3) ✓ → won is True.
+L0028| 
+L0029| Let me also re-check the _walk function with 9: SIDE[9]='W'; player on 7('W') walks onto 9 ✓.
+L0030| 
+L0031| The base_of for v in CRATE: `return 2 if v == 8 else 1` — this is wrong for a crate on a checker/frame: the base should be the actual tile (4 or 9/0). But base_of is used when the player moves away from its own tile, and when checking the push destination… actually in step() b[r][c] = base_of(board[r][c], r, c, board) — that's the player's own tile. For a crate, base_of is called from… only for the player in step. The CRATE branch of base_of looks like unused dead code (pushes use t directly). Let's make it robust anyway: base of crate = 2 if v==8, else… unknown. Well, leave it as-is but add: if v is an unknown crate → 1. Not important.
+L0032| 
+L0033| One more thing: `if t not in (0, 1, 2, 4): return None` — the walk-block check: add 9 → (0,1,2,4,9).
+L0034| 
+L0035| And the push's destination occupancy check `board[rr][cc] in CRATE` → use is_crate().
+L0036| 
+L0037| Also `if SIDE[board[r][c]] != SIDE[t]` — t is the crate's value (possibly unknown) → use the crate-side function; board[r][c] is the player's value (5/6/7), which is always in SIDE ✓.
+L0038| 
+L0039| Let me rewrite rules.py cleanly.
+L0040| 
+L0041| Next, run plan() from the L4 initial board. Expected plan:
+L0042| A4,A4,A4,A2,A4,A1,A1,A4,A3,A2,A3,A1,A1,A1.
+L0043| 
+L0044| Wait, let me re-trace carefully (rows 0-8, columns 0-10):
+L0045| 
+L0046| Initial: P(4,0)=7, C(4,1)=3, checker(4,2)=4.
+L0047| 
+L0048| 1. A4: P(4,0)→(4,1): C(4,1) is a crate, D=(4,2) checker, empty ✓, in-range ✓. Pusher-side: P(4,0)=7 'W'; crate 3 'W' ✓. b(4,2)=crate on checker → base 4 → value 3 (my guess). b(4,1)=P's landing: base of C's old tile (4,1)=1 → 7. b(4,0)= base of 7 = 1.
+L0049|    Board: P(4,1)=7, C(4,2)=3[on checker], (4,0)=1.
+L0050| 2. A4: P(4,1)→(4,2): t=crate (3 on checker, side 'W' by value). Pusher 7 'W' ✓. D=(4,3): base 1, empty ✓. C→(4,3) value 3 (base 1). P→(4,2) value 6 (checker).
+L0051|    Board: P(4,2)=6, C(4,3)=3.
+L0052| 3. A4: P(4,2)→(4,3): t=crate 3 'W'; pusher 6 'W' ✓ (push from checker — a guess). D=(4,4) base 1 empty ✓. C→(4,4)=3, P→(4,3)=7.
+L0053|    Board: P(4,3)=7, C(4,4)=3.
+L0054| 4. A2: P(4,3)→(5,3): t=1, _walk(7→1): W==W ✓. P(5,3)=7.
+L0055| 5. A4: P(5,3)→(5,4): t=1 ✓. P(5,4)=7.
+L0056| 6. A1: P(5,4)→(4,4): t=crate 3 'W', pusher 7 'W' ✓. D=(3,4) base 1 empty ✓. C(3,4)=3, P(4,4)=7.
+L0057| 7. A1: P(4,4)→(3,4): t=1 ✓. P(3,4)=7.
+L0058| 8. A4: P(3,4)→(3,5): t=1 ✓. P(3,5)=7.
+L0059| 9. A3: P(3,5)→(3,4): t=crate 3 'W', pusher 7 'W' ✓. D=(3,3) base 1 empty ✓. C(3,3)=3, P(3,4)=7.
+L0060| 10. A2: P(3,4)→(4,4): t=1 ✓. P(4,4)=7.
+L0061| 11. A3: P(4,4)→(4,3): t=1 ✓. P(4,3)=7.
+L0062| 12. A1: P(4,3)→(3,3): t=crate 3 'W', pusher 'W' ✓. D=(2,3) base 1 empty ✓. C(2,3)=3, P(3,3)=7.
+L0063| 13. A1: P(3,3)→(2,3): t=crate, D=(1,3) base 1 empty ✓. C(1,3)=3, P(2,3)=7.
+L0064| 14. A1: P(2,3)→(1,3): t=crate, D=(0,3) base 9 empty ✓ (is_crate(9)? no; in PLAYER? no ✓). C(0,3)= crate on frame → value 3 (my guess), P(1,3)=7.
+L0065|    won(): frames_of finds 9 at (0,3) ✓, board(0,3)=3 ∈ CRATE ✓ → WIN.
+L0066| 
+L0067| 14 actions.
+L0068| 
+L0069| Now let me write the new rules.py. Keep the _FRAMES cache seed for past levels (0,0 on 3x3; (2,0) on 5x5; L3's frame — was L3 11 columns wide? The summary said L3's frame was at (3,2). L3 dimensions: I don't know exactly; the cache was built during the session from actual scans (frames_of added 0 tiles it saw). The file shown only has _FRAMES = {} and the 3x3/5x5 fallback. L3's frame (3,2) was probably 0 and was added to _FRAMES at some point… but the file currently shows _FRAMES = {} — it's in memory at runtime, but the file shows the static version. The checker "rechecks against all past moves" — presumably runs the file's code against the move history. Hmm, if the file's _FRAMES is empty at the start of a new run, retrodicting L1-3: frames_of with the (3,3)/(5,5) fallback covers L1 and L2. L3: what dimensions? If L3 was, say, (7, 7) or (5, 11)… I don't know. The fallback only handles (3,3)→(0,0) and (5,5)→(2,0). For L3 the scan would find the 0 tile if visible in the history boards (the frame was visible until the crate landed… after the crate landed on the frame (value 3), the 0 is hidden; but the earlier boards had a visible 0 at (3,2) → the cache was built). So it's fine for a fresh recheck: scan 0 tiles; L3's (3,2) was 0 in the initial boards → found.
+L0070| 
+L0071| But note: on L4 the scan looks for 9 — L3 had no 9 tiles ✓. L1-3 had no 9 ✓.
+L0072| 
+L0073| Also keep the fallback for safety.
+L0074| 
+L0075| One risk in frames_of: on L4 the 9 tile — is it really a frame? If 9 is something else (a gem source?), then won() = crate on 9 is a guess anyway. The plan proceeds under this guess; if the game doesn't accept it, we learn at m+14 and can adapt. There's no other obvious goal on the board (no 0 at all).
+L0076| 
+L0077| Let me also re-check _walk for the player walking onto 9: v2=9: `if v2 == 4 or v1 == 4: True`; otherwise SIDE[7]='W' == SIDE[9]='W' ✓.
+L0078| 
+L0079| Player leaving a 9 tile: b[r][c] = base_of(7 at 9's position) — base_of checks `(r,c) in frames_of(board)` → 0. But on L4 the frame is 9, not 0 → returns 0?? Bug: base_of returns 0 when on a frame. On L4 the player should return to 9. Fix: in base_of, if (r,c) is a frame: return the frame's original value — we don't store which frame; guess 0, and for (9,11) dimensions → 9? More simply: check whether the board (before the player leaves) — no. Let's do this: if (r,c) in frames_of(board): return 0 if (H,W) != (9,11) else 9. Hacky but fine. Actually more cleanly: pass a frame value map. Let me restructure: frames_of returns a list of (r,c); keep a second function frame_value_of(board, r, c): scan the board — the frame under the player is hidden, so we can't scan the current board… but the frame's position is known from the cache; the frame value: store a (H,W)→set of (value, r, c) triples? Simplest: _FRAME_VAL[key] = set of (r,c); plus a guess for the default frame value per dimension. On L1-3 it's 0, on L4 it's 9.
+L0080| 
+L0081| Implementation:
+L0082| - _FRAME_VAL: (H,W) → set of (r,c). Scan the board: v==0 → add; v==9 → add. Fallback for (3,3)/(5,5).
+L0083| - base_of: if (r,c) is a frame → return 0 if key != (9,11), else 9.
+L0084| 
+L0085| Hmm wait, L3's dimensions — was L3 also 11 columns? The L3 board per the summary: the final frame is (3,2), "L4 (11 cols × 9 rows)". L3's dimensions unknown — might be (5,11) or (7,7). If L3 was (5,11), the key (5,11) ≠ (5,5) — the fallback is for (5,5). L2 was 5x5 with a frame at (2,0). If a dimension collision happens, the frame-value guess could be wrong… L4 is (9,11); L3's dimensions? From the m244 history: the L3 board — I recall L3 had a dark/white mix with a crate 8 at (3,1) and a frame at (3,2). Dimensions unknown. Let me assume L4's (9,11) is unique (new level → probably new size; 11x9 was just given). If L3 was also 11 wide… the (H,W) key might collide, and the frame-value guess could be wrong for L3's retrodiction. The recheck result will tell us (it reports the mispredictions). To be safer: make the frame value per frame: _FRAME_VAL[key] = set of (r,c); store the value too: scan: v==0 → (r,c) is a 0-frame; v==9 → a 9-frame. base_of needs the value at (r,c): keep a dict _FRAME_V[key][(r,c)] = 0 or 9 as first seen; default 0. The scan sees 9 only on L4 → no collision issue: if a key collision happens, L3's frame (0) is recorded first (L3 before L4) ✓.
+L0086| 
+L0087| Alright, let me write it:
+L0088| 
+L0089| ```python
+L0090| DIRS = {'ACTION1': (-1, 0), 'ACTION2': (1, 0), 'ACTION3': (0, -1), 'ACTION4': (0, 1)}
+L0091| CRATE = (3, 8)
+L0092| PLAYER = (5, 6, 7)
+L0093| SIDE = {0: 'W', 1: 'W', 2: 'D', 3: 'W', 4: 'W', 5: 'D', 6: 'W', 7: 'W', 8: 'D', 9: 'W'}
+L0094| NON_CRATE = (0, 1, 2, 4, 5, 6, 7, 9)
+L0095| 
+L0096| def is_crate(v):
+L0097|     return v not in NON_CRATE
+L0098| 
+L0099| def crate_side(v):
+L0100|     return 'D' if v == 8 else 'W'
+L0101| 
+L0102| _FRAME_V = {}  # (H,W) -> {(r,c): 0/9}
+L0103| 
+L0104| def frames_of(board):
+L0105|     H, W = len(board), len(board[0])
+L0106|     key = (H, W)
+L0107|     m = _FRAME_V.setdefault(key, {})
+L0108|     for r in range(H):
+L0109|         for c in range(W):
+L0110|             v = board[r][c]
+L0111|             if v == 0:
+L0112|                 m.setdefault((r, c), 0)
+L0113|             elif v == 9:
+L0114|                 m.setdefault((r, c), 9)
+L0115|     if not m:
+L0116|         if key == (3, 3):
+L0117|             m[(0, 0)] = 0
+L0118|         elif key == (5, 5):
+L0119|             m[(2, 0)] = 0
+L0120|     return list(m.keys())
+L0121| 
+L0122| def frame_value(board, r, c):
+L0123|     m = _FRAME_V.get((len(board), len(board[0])), {})
+L0124|     return m.get((r, c), 0)
+L0125| 
+L0126| def _player(board): ...same
+L0127| 
+L0128| def base_of(v, r, c, board):
+L0129|     if v in PLAYER:
+L0130|         if (r, c) in frames_of(board):
+L0131|             return frame_value(board, r, c)
+L0132|         return {5: 2, 6: 4, 7: 1}[v]
+L0133|     if is_crate(v):
+L0134|         return 2 if v == 8 else 1
+L0135|     return v
+L0136| ```
+L0137| 
+L0138| Wait, base_of for an unknown crate value: v==8 is false → 1. Well, that's fine.
+L0139| 
+L0140| _walk: same but SIDE lookup: for v2, v1 after the player's base substitution — base substitution via frames returns 0/9, both in SIDE ✓. But v could be an unknown crate? _walk is only called for walk targets (t not a crate) — in step, the t-in-CRATE branch comes first; but unknown crate values won't be caught by `t in CRATE`! Fix: in step, `if is_crate(t):` push branch.
+L0141| 
+L0142| Walk: after the crate check, t ∈ {0,1,2,4,9} → in SIDE ✓.
+L0143| 
+L0144| The push branch:
+L0145| ```
+L0146|     if is_crate(t):  # push
+L0147|         rr, cc = nr + dr, nc + dc
+L0148|         if not in bounds: return None
+L0149|         if is_crate(board[rr][cc]) or board[rr][cc] in PLAYER: return None
+L0150|         if SIDE[board[r][c]] != crate_side(t): return None
+L0151|         b[rr][cc] = 8 if board[rr][cc] == 2 else 3
+L0152|         b[nr][nc] = {2: 5, 4: 6}.get(board[nr][nc], 7)  # wait, P's landing is on C's old tile = the checker/white/dark of t's base
+L0153| ```
+L0154| Hmm, P lands on (nr,nc) = C's old tile: its base = the base of t. base = 2 if t==8, else… unknown crate → 1? If t is on the checker and shows an unknown value, base = 4 → P's value 6. Guess unknown → base 1 → P=7. Let's do this: base_t = 2 if t == 8 else (4 if ... unknown...) — can't tell. Use 1 (a guess) → P=7. Edge case anyway.
+L0155| 
+L0156| ```
+L0157|         b[r][c] = base_of(board[r][c], r, c, board)
+L0158| ```
+L0159| (Already set earlier in the code before the branch — keep the ordering.)
+L0160| 
+L0161| Walk branch: `if t not in (0,1,2,4,9): return None` then _walk, then `b[nr][nc] = {0: 7, 1: 7, 2: 5, 4: 6, 9: 7}[t]`.
+L0162| 
+L0163| won():
+L0164| ```
+L0165| def won(board):
+L0166|     if _player(board) is None: return False
+L0167|     for (r, c) in frames_of(board):
+L0168|         if is_crate(board[r][c]):
+L0169|             return True
+L0170|     return False
+L0171| ```
+L0172| 
+L0173| Note: on L4, if the crate lands on 9: the value is 3 (my landing rule: base 9 ≠ 2 → 3) → is_crate(3) ✓.
+L0174| 
+L0175| ACTION7 → None (no model). No problem.
+L0176| 
+L0177| Now let me write the file, and then run plan().
+L0178| 

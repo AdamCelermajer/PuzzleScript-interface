@@ -1,0 +1,16 @@
+{"file": "oc-r2-call-066.txt",
+ "summary": "After a blocked move, it works out a floor-transition table from all moves so far, briefly thinks the crate is stuck before finding the push legal, hand-plans a 20-move route, and rewrites rules.py before calling plan.",
+ "segments": [
+  {"l0": 1, "l1": 16, "label": "RULES", "note": "finds dark-to-white move blocked"},
+  {"l0": 17, "l1": 30, "label": "RULES", "note": "lists floor transition evidence"},
+  {"l0": 31, "l1": 36, "label": "RULES", "note": "dark region only joins via checkered"},
+  {"l0": 37, "l1": 53, "label": "RULES", "note": "thinks crate stuck, then finds push legal"},
+  {"l0": 54, "l1": 60, "label": "OTHER", "note": "spots winning push to target"},
+  {"l0": 61, "l1": 95, "label": "HAND_PLANNING", "note": "hand-plans 20-move route to goal"},
+  {"l0": 96, "l1": 115, "label": "RULES", "note": "checks legality of first push"},
+  {"l0": 116, "l1": 136, "label": "RULES", "note": "crate destination rule C1 vs C2"},
+  {"l0": 137, "l1": 156, "label": "RULES", "note": "writes floor transition model"},
+  {"l0": 157, "l1": 198, "label": "RULES", "note": "writes step() code, checks it"},
+  {"l0": 199, "l1": 211, "label": "RULES", "note": "verifies model against history"},
+  {"l0": 212, "l1": 218, "label": "OTHER", "note": "decides to call plan next"}
+ ]}

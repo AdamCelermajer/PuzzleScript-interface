@@ -1,0 +1,12 @@
+{"file": "oc-r3-call-217.txt",
+ "summary": "The turn confirms its BFS win replays through step(), searches by hand for a shorter crate route and finds none, and ends by suspecting that plan's undo-stack state stops its search before the 157-move win.",
+ "segments": [
+  {"l0": 1, "l1": 8, "label": "SOLVER", "note": "checks BFS path replays through step"},
+  {"l0": 9, "l1": 71, "label": "HAND_PLANNING", "note": "final-push options and route checks"},
+  {"l0": 72, "l1": 74, "label": "SOLVER", "note": "rules correct, plan looks buggy"},
+  {"l0": 75, "l1": 122, "label": "HAND_PLANNING", "note": "searches shorter crate routes, dead ends"},
+  {"l0": 123, "l1": 126, "label": "OTHER", "note": "decides to use BFS route"},
+  {"l0": 127, "l1": 157, "label": "SOLVER", "note": "suspects plan's state handling"},
+  {"l0": 158, "l1": 216, "label": "SOLVER", "note": "traces step() and undo state in plan"},
+  {"l0": 217, "l1": 225, "label": "OTHER", "note": "decides to retry plan first"}
+ ]}

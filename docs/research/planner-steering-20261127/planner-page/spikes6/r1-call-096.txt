@@ -1,0 +1,286 @@
+# planner_loop r1 call 96 | move 75 | level 1 | 9964 thinking tokens | 285 lines
+L0001| Wait. Something's off! The grid is now:
+L0002| 0 1 2 2 2
+L0003| 3 1 4 5 2
+L0004| 1 1 1 2 2
+L0005| 
+L0006| The player (5) is now at (1,3)! Not (1,2) where I thought they were!
+L0007| 
+L0008| Hmm, wait, after move 74 the player was at (1,2) [6]. Now after ACTION7 (75): the player is at (1,3) [5]. So the 4th use of ACTION7 moved the player from (1,2) to (1,3) — to the right!
+L0009| 
+L0010| So the 4th use worked?! This breaks the "3 uses" theory... or maybe the gem was re-acquired? The player has never stepped on (0,0) since move 71. Hmm.
+L0011| 
+L0012| Let me double-check: maybe I miscounted the gem's uses. Gem #4 was acquired at 71. Uses: 72, 73, 74, 75 — that's 4 uses, and all of them worked. So the gem is not limited to 3 uses!
+L0013| 
+L0014| Then why did 42 fail (the 4th use of gem #2)?! Let me recount gem #2: acquired at 36. Uses: 37, 38, 39 worked; 42 failed. Gem #4: 72, 73, 74, 75 all worked. Contradicts the "3 uses" theory!
+L0015| 
+L0016| What else was different at 42? State at 42: player (2,1), gem #2 (4th use), last move = left (41, normal). Predicted direction: opposite of left = right → (2,2). But nothing happened.
+L0017| 
+L0018| Hmm, wait — maybe the gem was already gone before 42! Gem #2: acquired at 36... uses 37, 38, 39 — what if the gem had a limit of 3 and was consumed at 39 (the 3rd use), so 42 = no gem → nothing happened ✓. Gem #4: 4 uses worked... ✗.
+L0019| 
+L0020| Unless the limit is higher (e.g. 4+), and 42 failed for a different reason (position (2,1) → target (2,2) being blocked?!). If (2,2) was blocked for ACTION7 at that time... why?
+L0021| 
+L0022| Or: the direction rule gave a different direction at 42 than what I assumed. Let me re-derive: at 42, last action = 41 = normal move (left). My rule: direction = opposite of last move = right. Target (2,2). If (2,2) is somehow blocked for ACTION7 (but not for normal moves)...
+L0023| 
+L0024| Compare with 75: last action = 74 = ACTION7 (direction right). Rule: 90° clockwise from right = down → (2,2)?? Wait, the player was at (1,2); down = (2,2). But the player moved right to (1,3)!! ✗✗✗
+L0025| 
+L0026| Hmm!! 75: player (1,2), last ACTION7 direction = right (74). 90° clockwise from right = down: (2,2). But the player moved right (1,3) — continuing in the same direction as the previous ACTION7!
+L0027| 
+L0028| So my "90° rotation" rule is wrong. Let me re-tabulate the direction sequence with this new data:
+L0029| Gem #4: 72: right (last=left normal). 73: down (last=72 right ACTION7). 74: right (last=73 down ACTION7). 75: right (last=74 right ACTION7).
+L0030| 
+L0031| So: left→right (opposite ✓); right→down; down→right; right→right.
+L0032| 
+L0033| Gem #3: 61: right (last=left normal 60: opposite ✓); 62: up (last=61 right); 65: right (last=left normal 64: opposite ✓).
+L0034| Gem #2: 37: right (last=left normal 36: opposite ✓); 38: down (last=37 right); 39: right (last=38 down).
+L0035| Gem #1: 12: up (last=down normal 11: opposite ✓); 13: right (last=12 up).
+L0036| 
+L0037| So the "after ACTION7" transitions:
+L0038| 13: up→right.
+L0039| 38: right→down.
+L0040| 39: down→right.
+L0041| 62: right→up.
+L0042| 73: right→down.
+L0043| 74: down→right.
+L0044| 75: right→right.
+L0045| 
+L0046| Transitions: up→right; right→down (×2); down→right (×2); right→up; right→right.
+L0047| 
+L0048| Hmm! right→down, right→up, right→right: from right, any of down/up/right happened! And down→right always. up→right.
+L0049| 
+L0050| What if the rule is "keep the same direction as the previous ACTION7 if possible, otherwise pick...": 75: previous=right; right is possible ((1,3)) → right ✓. 74: previous=down; down from (1,1) = (2,1) is possible!! But 74 moved right ✗. Hmm no.
+L0051| 
+L0052| What if direction = "the direction that maximizes distance from the orange"?? Let me check each:
+L0053| - 75: player (1,2), orange (1,0): candidates: up (0,2): d=|0-1|+|2-0|=3; down (2,2): d=3; right (1,3): d=3; left (1,1): d=1. Max = up/down/right (all d=3). Observed: right. Tiebreak?
+L0054| - 74: player (1,1), orange (1,0): up (0,1): d=2; down (2,1): d=3; right (1,2): d=2; left: orange. Max = down (d=3)!! Observed: right (d=2) ✗.
+L0055| 
+L0056| Nope. "Maximizes distance from the blue frame (0,0)":
+L0057| - 74: up (0,1): d=1; down (2,1): d=3; right (1,2): d=3; max = down/right; tiebreak → right?? (if clockwise from up: up, right, down, left → right comes first ✓).
+L0058| - 75: up (0,2): d=2; down (2,2): d=4; right (1,3): d=4; max = down/right; tiebreak clockwise from up: down? no wait clockwise from up = up, right, down, left → right first → right ✓!!
+L0059| - 73: player (0,1), orange... from frame (0,0): up: off; right (0,2): d=2; down (1,1): d=2; left (0,0): d=0. Max = right/down; clockwise from up: right?? But observed: down ✗. Hmm unless (0,2) is blocked by the white/dark wall → then down ✓. (Yes, (0,1)→(0,2) is blocked.)
+L0060| - 72: player (0,0): up off; right (0,1): d=2; down (1,0) orange; left off. Max = right ✓.
+L0061| - 62: player (2,1): up (1,1): d=2; right (2,2): d=4; down off; left (2,0): d=3. Max = right (d=4)!! Observed: up ✗✗.
+L0062| 
+L0063| Damn. 62: up (d=2) beat right (d=4) in frame distance. What about orange distance at 62: orange (1,0): up (1,1): d=1; right (2,2): d=3; left (2,0): d=1. Max = right. Observed: up ✗.
+L0064| 
+L0065| Hmm, 62 chose up which is bad by both metrics. What was special about 62? Player (2,1), bottom row. Orange (1,0) at upper-left.
+L0066| 
+L0067| Let me tabulate all ACTION7 moves with position/orange/frame and the chosen direction:
+L0068| 12: P(1,0), O(2,0), F(0,0): up. [O below; away from O ✓]
+L0069| 13: P(0,0), O(1,0): right. [O below-left; up off]
+L0070| 37: P(0,0), O(1,0): right. [same]
+L0071| 38: P(0,1), O(1,0): down. [O below-left; up off; right wall-blocked]
+L0072| 39: P(1,1), O(1,0): right. [O left]
+L0073| 50: P(1,0), O(2,0): up. [O below]
+L0074| 51: P(0,0), O(1,0): right. [same as 13/37]
+L0075| 61: P(2,0), O(1,0): right. [O above]
+L0076| 62: P(2,1), O(1,0): up. [O above-left]
+L0077| 65: P(0,0), O(1,0): right. [same]
+L0078| 72: P(0,0), O(1,0): right. [same]
+L0079| 73: P(0,1), O(1,0): down. [same as 38]
+L0080| 74: P(1,1), O(1,0): right. [same as 39]
+L0081| 75: P(1,2), O(1,0): right. [O left; up/down/right all d=3]
+L0082| 
+L0083| Now, 39 and 74 are identical situations → same result (right) ✓. 38/73 identical → down ✓. 13/37/51/65/72 identical → right ✓. 12/50 identical → up ✓. 61: O above → right. 62: O above-left → up. 75: O left, P(1,2) → right. 42: P(2,1), O(1,0): failed (no move).
+L0084| 
+L0085| 62 vs 42: identical situation (P(2,1), O(1,0))! 62 moved up; 42 nothing. The difference must be in the gem state or history:
+L0086| - 42: gem #2, 4th use (uses: 37, 38, 39).
+L0087| - 62: gem #3, 2nd use (uses: 61).
+L0088| - 75: gem #4, 4th use (uses: 72, 73, 74) — worked!
+L0089| 
+L0090| So 42 (4th use) failed but 75 (4th use) worked. So it's not a use-count limit.
+L0091| 
+L0092| The difference between 42 and 62/75: the last action before 42 was a normal move (41: left). The last action before 62 was ACTION7 (61). The last before 75 was ACTION7 (74).
+L0093| 
+L0094| Oh. Oh wait. What if ACTION7 can't be used right after a normal move... no wait: 12 (after normal 11) worked; 37 (after normal 36) worked; 50 (after normal 49) worked; 61 (after normal 60) worked; 65 (after normal 64) worked; 72 (after normal 71) worked. All worked after a normal move. So no.
+L0095| 
+L0096| 42 vs 61: before 42: 40 (normal down), 41 (normal left), 42 (ACTION7, fail). Before 61: 57 (normal right), 58 (normal down), 59 (normal down), 60 (normal left), 61 (ACTION7, worked).
+L0097| 
+L0098| Hmm, before 42, the player's path was: 39: (1,1)→(1,2) [ACTION7 right], 40: (1,2)→(2,2) [normal down], 41: (2,2)→(2,1) [normal left], 42: ACTION7 at (2,1).
+L0099| Before 62: 61: (2,0)→(2,1) [ACTION7 right], 62: ACTION7 at (2,1) → up.
+L0100| 
+L0101| So 62 was an ACTION7 immediately after an ACTION7 at the same position (2,1). 42 was a normal-move → ACTION7 at (2,1).
+L0102| 
+L0103| Direction rule "if last was ACTION7, rotate 90° clockwise; if last was normal, opposite of last normal direction":
+L0104| - 42: last normal = 41 left → opposite = right → (2,2) → should have worked ✗ (failed).
+L0105| - 62: last ACTION7 = 61 right → clockwise = down → (3,1) off → ccw = up → (1,1) ✓ worked.
+L0106| - 75: last ACTION7 = 74 right → clockwise = down → (2,2) → should have moved down ✗ (moved right).
+L0107| 
+L0108| ✗ at 75. Hmm, so what if "keep the same direction if possible"?:
+L0109| - 75: previous direction right; right possible ((1,3)) → right ✓.
+L0110| - 62: previous direction right; right possible ((2,2)) → should be right ✗ (moved up).
+L0111| 
+L0112| ✗. 62 vs 75: previous direction both right; 62 at (2,1): right=(2,2) possible; 75 at (1,2): right=(1,3) possible. 62 chose up, 75 chose right. What's different? Position (2,1) vs (1,2). At (2,1): down off, left (2,0) possible, up (1,1) possible. At (1,2): down (2,2) possible, left (1,1) possible, up (0,2) possible.
+L0113| 
+L0114| If the rule is "keep the previous direction, else clockwise, else counter-clockwise, else opposite" but with some obstacle notion... at 62: right=(2,2): possible... unless (2,2) is blocked for ACTION7?! And at 75: down=(2,2) also blocked?! Then 75: clockwise=down blocked → ccw=up: (0,2) → should move up ✗ (moved right).
+L0115| 
+L0116| Hmm, so at 75 right worked but at 62 right didn't?? Position dependence again.
+L0117| 
+L0118| Let me think... 62: chose up. 42: nothing. 75: chose right. P(2,1) twice (42: nothing, 62: up), P(1,2) once (75: right).
+L0119| 
+L0120| What if the direction is determined by the position of the gem... no wait. What if it's determined by the orange's position relative to the player, with a priority:
+L0121| - O directly left (39, 74, 75): right (directly opposite).
+L0122| - O directly below (12, 50): up (directly opposite).
+L0123| - O directly above (61): right?! (opposite would be down — off at (2,0)! (2,0)→(3,0) off → fallback right ✓).
+L0124| - O below-left (13, 37, 51, 65, 72): up off → right ✓.
+L0125| - O below-left (38, 73) at P(0,1): up off, right wall → down ✓.
+L0126| - O above-left (62) at P(2,1): down off, right... chose up.
+L0127| - O above-left (42) at P(2,1): nothing.
+L0128| 
+L0129| If rule = "opposite of O (primary axis); if diagonal, try vertical opposite first, then horizontal; fallback order is...":
+L0130| - 62: O above-left: vertical opposite = down: off. Horizontal opposite = right: (2,2) possible → should be right ✗ (up).
+L0131| 
+L0132| If diagonal tries horizontal first: 62: right → ✗ (up).
+L0133| 
+L0134| So 62's up is neither axis opposite of O. up = toward O's row (O is above). Strange!
+L0135| 
+L0136| If the rule involves the blue frame F(0,0): 62 at (2,1): direction to F = up-left; away from F = down-right: down off → right? ✗ (up).
+L0137| 
+L0138| What if 62's "up" is explained by "90° counterclockwise from the previous ACTION7 direction (right)": ccw from right = up ✓!! And 75's "right" is explained by "0° (same as previous)"... inconsistent rotation.
+L0139| 
+L0140| Or 62: 90° clockwise from right = down (off) → try ccw = up ✓. 75: 90° clockwise from right = down = (2,2) — if (2,2) is blocked for ACTION7 → ccw = up = (0,2) — if that's also blocked (white/dark wall! (1,2)→(0,2): checker-dark edge... wait, is that blocked? The wall is white↔dark. (1,2) is checker, (0,2) is dark: checker-dark should be fine. Hmm, but wait, have I ever crossed checker↔dark? Yes: (1,3)→(1,2) [dark→checker] was fine; (0,2)→(1,2) [dark→checker] was fine at 25. So (1,2)→(0,2) should be fine. Then 75: ccw=up → (0,2) possible → should move up ✗ (moved right).
+L0141| 
+L0142| Gaaaah.
+L0143| 
+L0144| Okay, another thought — what if the direction is chosen randomly (or by some hidden state like a counter) from among the possible directions? The game might have a hidden "facing" for the player. Let me hypothesize: the player has a facing; ACTION7 moves in the facing direction; the facing changes... when? By ACTION7 itself (e.g. rotates), by normal moves (sets to move direction), or when blocked (rotates).
+L0145| 
+L0146| Let me try: facing = set by the last normal move; ACTION7: move in facing direction if possible, else rotate clockwise and move; after ACTION7, facing = the direction moved.
+L0147| - 12: facing = down (11). Down: (2,0) orange → blocked → cw: down→left: off → cw: left→up: (0,0) → move up, facing=up ✓.
+L0148| - 13: facing = up (12). Up: off → cw: up→right: (0,1) → move right, facing=right ✓.
+L0149| - 37: facing = left (36). Left: off → cw: left→up: off → cw: up→right: (0,1) → move right, facing=right ✓.
+L0150| - 38: facing = right (37). Right: (0,2) wall → cw: right→down: (1,1) → move down, facing=down ✓.
+L0151| - 39: facing = down (38). Down: (2,1) possible → move down ✗ (moved right).
+L0152| 
+L0153| ✗ at 39. If facing doesn't update on ACTION7 (facing = last normal direction):
+L0154| - 39: facing = left (36). Left: (1,0) orange → blocked → cw: left→up: (0,1) → move up ✗ (right).
+L0155| - cw from left is up. Observed is right = ccw from left. If rotation on block is ccw:
+L0156| - 12: facing down: down blocked (orange) → ccw: down→right: (1,1) → should be right ✗ (up).
+L0157| 
+L0158| ✗.
+L0159| 
+L0160| What if facing is set by the last normal move, and on block the game tries the opposite first?
+L0161| - 39: facing left; left blocked; opposite = right ✓!!
+L0162| - 12: facing down; down blocked; opposite = up ✓!!
+L0163| - 13: facing = ??? last normal before 13 = 11 (down)?? no wait, 12 was ACTION7. If facing persists = down: down: (1,0) orange... wait, player is at (0,0) at 13. Down = (1,0) = orange → blocked → opposite = up: off → then what? Observed: right. If after opposite fails, try cw/ccw: from down, cw: down→left: off; ccw: down→right: (0,1) ✓!!
+L0164| - 37: facing = left (36): left off → opposite = right ✓!!
+L0165| - 38: facing: last normal before 38 = 36 (left)?? or 37 was ACTION7 (facing unchanged = left): left: (0,0)?? player is at (0,1) at 38: left = (0,0) possible → should move left ✗ (moved down).
+L0166| 
+L0167| ✗ at 38. Unless facing is updated by ACTION7 to the direction moved:
+L0168| - 38: facing = right (37): right: (0,2) wall → opposite = left: (0,0) → should be left ✗ (down).
+L0169| 
+L0170| ✗.
+L0171| 
+L0172| Hmm, what if the rotation on block is cw (up→right→down→left) with no opposite:
+L0173| - 12: facing down (11): down blocked (orange at (2,0)) → cw: left: off → cw: up ✓ facing=up.
+L0174| - 13: facing up: off → cw: right ✓ facing=right.
+L0175| - 37: facing left (36): off → cw: up: off → cw: right ✓ facing=right.
+L0176| - 38: facing right: (0,2) wall → cw: down ✓ facing=down.
+L0177| - 39: facing down: (2,1) possible → down ✗ (observed right).
+L0178| 
+L0179| 39 always breaks. 39: P(1,1), O(1,0), facing down (if updated) or left (if not): moved right.
+L0180| 
+L0181| What if at 39 the player couldn't move down because (2,1) is... the player was at (2,1) earlier at 30/41 — walkable. Hmm, wait, actually: what if (2,1) was blocked at 39 for the same reason (0,1)↔(0,2) was blocked — a sub-tile pixel collision issue?! The player's sub-tile position might matter! Recall the "diagonal" move at 43: the player had sub-tile position!
+L0182| 
+L0183| Let me take the sub-tile hypothesis seriously now. Suppose the player's position is (px, py) in pixels, and:
+L0184| - Normal move: px/py shifts by exactly 140 in that direction.
+L0185| - Grid reports the tile of the player's center... or top-left?
+L0186| - Collision: player's body box (larger than tile) vs solid tiles (orange, checker?) — no wait, the player can stand on the checker.
+L0187| 
+L0188| Hmm, what are the solids? The orange (definitely solid). The checker — the player can stand on it, so not solid. The white/dark "wall" — invisible solid line between white and dark regions?! That would be a real game object (like a glass wall): the wall between white and dark tiles blocks movement. That would cleanly explain all the white↔dark blocks ((0,1)↔(0,2), (2,2)↔(2,3)) without pixels!!
+L0189| 
+L0190| Let me re-verify: walls exist between every white-dark edge? Crossed: none (blocked at (0,2)↔(0,1) both directions, blocked at (2,2)→(2,3)). White-checker and dark-checker edges: freely crossed. So: invisible wall between white and dark tiles. Okay, let me encode that as a rule.
+L0191| 
+L0192| Now, with the wall rule, retry the "facing + cw rotation on block" model:
+L0193| - 39: facing down: (2,1): white, walkable → down ✗. Still breaks.
+L0194| 
+L0195| And "diagonal at 43": P at (2,1) [reported], up → (1,2) [reported]. With walls: (1,1) is white — walkable. So up should have gone to (1,1). It went to (1,2). Sub-tile is still needed for 43...
+L0196| 
+L0197| Or: the player was actually at (2,2) (reported (2,1) is wrong due to sub-tile), up → (1,2) ✓. When did the player get to sub-tile (2,2)?? At 41: normal left move from (2,2) → reported (2,1). If sub-tile: player at sub-tile position within column 1...
+L0198| 
+L0199| Ugh. Okay, let me try yet another tactic: look at the actual pixel position of the player in the image to infer the sub-tile offset! The images show exactly where the sprite is drawn. If the sprite is drawn at the true pixel position, I can measure the player's center x/y in a few images and compare to tile centers!
+L0200| 
+L0201| Let me measure from recent images (700×420, tiles 140px):
+L0202| - Image after 61 (player (2,1)): the sprite: black hat top y≈280-310, orange face y≈310-345, gray band y≈345-370 (x≈140-280?), blue body y≈370-420 (cut off). Tile (2,1) = x[140,280], y[280,420]. Sprite horizontal extent: the gray band looks x≈140-280 (flush with the tile?). Body x≈165-255. So sprite center x ≈ 210 = tile center ✓. No horizontal offset visible.
+L0203| - Image after 62 (player (1,1)): let me look... haven't read it.
+L0204| 
+L0205| Hmm, in the image after 61, the sprite appears centered on (2,1). Then 43's "diagonal" is strange. Let me re-read the grid around 43: after 41: row 2: "1 7 1 2 2" → (2,1). After 42 (ACTION7, no change): same. After 43 (ACTION1 up): row 1: "3 1 6 2 2" → (1,2)?? Wait: "3 1 6 2 2": (1,0)=3, (1,1)=1, (1,2)=6, (1,3)=2, (1,4)=2. Yes, (1,2).
+L0206| 
+L0207| Hmm, wait, actually — what if ACTION1 at 43 wasn't "up"?! If the action mapping changed... no, actions are fixed.
+L0208| 
+L0209| What if 43's move was blocked ((2,1)→(1,1) somehow blocked) and the game did a fallback diagonal?? Like my ACTION7 "if blocked, rotate" but for normal moves?! If (1,1) was blocked for the player at (2,1) at that time... (1,1) is white, empty. Why would it be blocked? Wall? No, both white. Sub-tile collision with the checker?? If the player's body box at (2,1) overlaps the checker (1,2) (body extends ~10px up into row 1, and x overlaps column 2?), then moving up: new box overlaps checker more → blocked; fallback diagonal up-right: (1,2) = on top of the checker → allowed (player can be on the checker) → diagonal move ✓!!!
+L0210| 
+L0211| Oh, that's... actually plausible! The body box (say 150×160, centered) at (2,1): center (210, 350): box x[135,285], y[270,430]. Checker tile (1,2): x[280,420], y[140,280]. Overlap: x[280,285] (5px) × y[270,280] (10px) — a small corner overlap! If the checker is solid for collision (except when standing on it?)... standing at (2,1) has 50px² of overlap. Moving up to (1,1): center (210, 210): box x[135,285], y[130,290]: checker overlap: x[280,285] × y[140,280] = 5×140 = 700px² — increased → blocked by "overlap increase" rule. Fallback: diagonal up-right to (1,2): center (350,210): box x[275,425], y[130,290]: on top of the checker → allowed (the game allows standing on the checker, i.e. big overlap) → diagonal ✓!!
+L0212| 
+L0213| And the "wall" at (0,1)↔(0,2): P(0,2): center (350,70): box x[275,425], y[-10,150]: checker (1,2) x[280,420] y[140,280] overlap: x[280,420]×y[140,150] = 140×10 = 1400. Move left to (0,1): center (210,70): box x[135,285], y[-10,150]: checker overlap: x[280,285]×y[140,150] = 5×10=50 < 1400 → allowed by "overlap increase" rule ✗ (was blocked).
+L0214| 
+L0215| Hmm ✗. Unless the rule is "new box must not overlap any solid at all (except the tile the player is standing on)": at (0,2), the standing tile is (0,2), not the checker; the overlap with the checker exists but the current position is allowed (the game only checks moves). Move left: new box overlaps checker by 50 → blocked ✓!! Move right to (0,3): center (490,70): box x[415,565], y[-10,150]: checker x[280,420]: overlap x[415,420]×y[140,150] = 5×10 = 50 → should be blocked ✗ (move 20 was allowed!!!).
+L0216| 
+L0217| Argh, 5px sliver on both sides. Unless the body box is asymmetric (wider on the right, hat!). The hat band extends right (observed in images: band x≈280-425 at P(0,2) — so the body box's right edge ≈ 425-430, left edge ≈ 280: box x[280,428] or so). Then:
+L0218| - P(0,2): box x[280,428], y[-10,150].
+L0219| - Move left → P(0,1): box x[140,288]: checker x[280,420] overlap: x[280,288]×y[140,150] = 80 → blocked ✓.
+L0220| - Move right → P(0,3): box x[420,568]: checker overlap: x[420,420] = 0 → allowed ✓!!!
+L0221| - (2,2)→(2,3) at 32: P(2,2): center (350,350): box x[280,428], y[270,430] (height 160): checker y[140,280] overlap: x[280,420]×y[270,280] = 140×10. Move right → P(2,3): box x[420,568], y[270,430]: checker x overlap: 0 → allowed ✗ (32 was blocked!!!).
+L0222| 
+L0223| ✗✗✗ 32 again. (2,2)→(2,3) blocked but (0,2)→(0,3) allowed. Both moving right with checker below-left. Difference: at (0,2) the checker is below; at (2,2) the checker is above-left?? no wait: P(2,2): checker (1,2) is directly above. P(0,2): checker (1,2) is below. Move right: at (0,2): box y[-10,150] grazes checker top (y140-150). At (2,2): box y[270,430] grazes checker bottom (y270-280). Symmetric... but different results (20 allowed, 32 blocked)!!!
+L0224| 
+L0225| Unless the body box's vertical extent is asymmetric (taller at bottom, legs?): P(0,2): box y[-10,155] (extends 15px below tile bottom 140): checker overlap y[140,155]. P(2,2): box y[265,435]: checker (1,2) y[140,280]: overlap y[265,280] = 15px. Still symmetric.
+L0226| 
+L0227| I can't resolve the pixel geometry. It's time to accept it: the exact micro-rule of movement blocking (checker-proximity effects) can't be nailed down from the data at hand, and it's not needed for planning if I treat the observed blocks as data: I'll model in rules.py: normal movement is blocked across white↔dark edges (confirmed at 4 edges), and I'll hardcode the two checker-adjacent anomalies as needed... actually wait, those "anomalies" might be the white↔dark wall all along and I'm misattributing: (0,2) is dark, (0,1) is white → wall ✓. (2,2) is white, (2,3) is dark → wall ✓!! There are no checker anomalies at all!! The white↔dark wall explains both blocked moves!!! And 43's diagonal: (2,1)→(1,1): both white — no wall... so 43 remains an anomaly.
+L0228| 
+L0229| Let me re-examine 43 with the wall model... (2,1) white → (1,1) white: no wall. The player went to (1,2). Still an anomaly. Unless the player was actually at (2,2) (misreport due to sub-tile)...
+L0230| 
+L0231| Okay, decision: I'll model the walls (white↔dark) as the core rule, and treat 43 as a sub-tile artifact I won't model (rare; probably tied to some ACTION7 sub-tile offset). For planning purposes I'll assume normal moves work except: white↔dark edges, off-grid, orange (solid, pushable), and the checker (walkable).
+L0232| 
+L0233| Now, the remaining big mystery: ACTION7 direction. Let me look at the data again with fresh eyes:
+L0234| Successful ACTION7 moves:
+L0235| 12: P(1,0)→(0,0) up. Previous: normal down (11). Gem #1 use 1.
+L0236| 13: P(0,0)→(0,1) right. Previous: ACTION7 up (12). Use 2.
+L0237| 37: P(0,0)→(0,1) right. Previous: normal left (36). Use 1.
+L0238| 38: P(0,1)→(1,1) down. Previous: ACTION7 right (37). Use 2.
+L0239| 39: P(1,1)→(1,2) right. Previous: ACTION7 down (38). Use 3.
+L0240| 50: P(1,0)→(0,0) up. Previous: normal down (49). Use 1.
+L0241| 51: P(0,0)→(0,1) right. Previous: ACTION7 up (50). Use 2.
+L0242| 61: P(2,0)→(2,1) right. Previous: normal left (60). Use 1.
+L0243| 62: P(2,1)→(1,1) up. Previous: ACTION7 right (61). Use 2.
+L0244| 65: P(0,0)→(0,1) right. Previous: normal left (64). Use 1.
+L0245| 72: P(0,0)→(0,1) right. Previous: normal left (71). Use 1.
+L0246| 73: P(0,1)→(1,1) down. Previous: ACTION7 right (72). Use 2.
+L0247| 74: P(1,1)→(1,2) right. Previous: ACTION7 down (73). Use 3.
+L0248| 75: P(1,2)→(1,3) right. Previous: ACTION7 right (74). Use 4.
+L0249| Failed: 15 (no gem), 42 (P(2,1), previous normal left (41), gem #2 use 4).
+L0250| 
+L0251| Pattern in the "previous was ACTION7 with direction D" cases:
+L0252| 13: D=up → right. (D→D+90cw)
+L0253| 38: D=right → down. (D+90cw)
+L0254| 39: D=down → right. (D+90ccw)
+L0255| 51: D=up → right. (D+90cw)
+L0256| 62: D=right → up. (D+90ccw)
+L0257| 73: D=right → down. (D+90cw)
+L0258| 74: D=down → right. (D+90ccw)
+L0259| 75: D=right → right. (D+0)
+L0260| 
+L0261| So the rotation after D: up: cw (×2); right: cw (×2: 38, 73), ccw (×1: 62), 0 (×1: 75); down: ccw (×2).
+L0262| 
+L0263| Hmm. When D=right: results were down (38), up (62), down (73), right (75). What changes? Position: 38 at (0,1); 62 at (2,1); 73 at (0,1); 75 at (1,2). 38 and 73 are same position, same result (down) ✓. 62 at (2,1): up. 75 at (1,2): right.
+L0264| 
+L0265| If "D+90cw if possible, else D+90ccw if possible, else D if possible, else D+180":
+L0266| - 38: D=right at (0,1): cw=down: (1,1) possible → down ✓.
+L0267| - 62: D=right at (2,1): cw=down: (3,1) off → ccw=up: (1,1) possible → up ✓!!
+L0268| - 73: D=right at (0,1): cw=down ✓.
+L0269| - 75: D=right at (1,2): cw=down: (2,2) possible → should be down ✗ (was right).
+L0270| 
+L0271| ✗ at 75, dammit. Unless (2,2) was blocked at 75. Why? Hmm... 75: P(1,2) [checker], D=right. cw=down → (2,2). Is (2,2) blocked for ACTION7 from the checker? Recall 42: P(2,1), previous normal left → "opposite" = right → (2,2) — also failed! Two failures with target (2,2)!! And 39: P(1,1), D=down: cw=left: (1,0) orange → blocked → ccw=right ✓ worked (target not (2,2)).
+L0272| 
+L0273| So: both ACTION7 attempts to (2,2) failed (42, 75)! Is (2,2) special for ACTION7?! (2,2) is white; below checker (1,2). Hmm. And 43's "diagonal" ended at (1,2)...
+L0274| 
+L0275| What if ACTION7 targets the tile the gem is "looking at"...? No. What if ACTION7 can't move the player to a tile diagonally adjacent to the orange? (2,2) vs O(1,0): Δ=(1,2) no. To the checker? (2,2) is below the checker (1,2) — vertically adjacent. (2,1) is diagonally adjacent to the checker. Hmm.
+L0276| 
+L0277| What if ACTION7 can't move the player onto a tile adjacent (in any direction) to the checker? (2,2): adjacent to (1,2) ✓ adjacent → blocked. (2,1): diagonal to (1,2) — if diagonals count: adjacent → then 42's fallback... at 42: primary=right=(2,2) blocked (checker-adjacent); fallbacks: up=(1,1): adjacent to (1,2)?? (1,1) is left of (1,2) → adjacent → blocked; left=(2,0): adjacent to (1,0) orange... but that's the orange, not the checker; (2,0) diagonal to (1,2)? Δ=(1,2) no; → left should work ✗ (nothing happened).
+L0278| 
+L0279| Unless the fallback chain is only [primary, ccw, cw, opposite]... at 42: primary=right (2,2) blocked; next candidates? If chain = [opposite of last normal direction (right), then 90ccw (up), 90cw (down), 180 (left)]: up=(1,1): checker-adjacent → blocked; down=off; left=(2,0): possible → should move left ✗ (nothing).
+L0280| 
+L0281| I'm stuck on 42/75/(2,2). Let me just test it: current P(1,3), gem #4 use 4. If ACTION7 works, the gem has 4+ uses. Let me continue pressing ACTION7 and see where the player goes and when it stops:
+L0282| 75 was right (1,2)→(1,3). Next: D=right, P(1,3): cw=down=(2,3): dark — wall? (1,3) is dark, (2,3) is dark: no wall, walkable → prediction: down if the "cw if possible" rule holds... but 75 broke that rule (chose right over down at (1,2)→(2,2)... because (2,2) is special?). At (1,3): down=(2,3) is not checker-adjacent?? (2,3) vs checker (1,2): Δ=(1,1) diagonal. If diagonal counts as adjacent → blocked → ccw=up=(0,3): possible → up. If diagonal doesn't count → down.
+L0283| 
+L0284| Let me press ACTION7 and find out.
+L0285| 

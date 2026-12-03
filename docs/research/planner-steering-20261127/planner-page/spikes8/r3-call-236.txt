@@ -1,0 +1,231 @@
+# planner_loop r3 call 236 | move 169 | level 4 | 16719 thinking tokens | 230 lines
+L0001| Very important info from notes.md:
+L0002| 
+L0003| **"Orange can only be entered by moving UP (Level 0: success from the south side; blocked 4 times from the east side)."**
+L0004| 
+L0005| Wait. "Orange can only be entered by moving UP" — this is about the BOX entering... hmm, "Orange" here — the notes are from the Level 1 era, and "3 orange/white (goal), 8 orange/dark (goal)" — so in the Level 0/1 era, the BOX was called "orange", and the PAD was blue. Hmm wait, "Orange can only be entered by moving UP (Level 0: success from the south side; blocked 4 times from the east side)" — this is weird. Let me try to parse it: Level 0: the box entered "from the south side" and succeeded (pushed UP onto the pad?), "from the east side blocked 4 times".
+L0006| 
+L0007| Hmm, actually I think this note is about the box entering the PAD: "Orange can only be entered..." — no wait, orange = box. Can't enter the box. Let me re-read: "3 orange/white (goal)" — code 3 was described as the goal object (box). "Orange can only be entered by moving UP" — I think this means the PAD can only be entered [by the box] by moving UP?? "Level 0: success from the south side" = box pushed UP from the south side (i.e., box was south of the pad, moved north/UP onto the pad) succeeded. "From the east side blocked 4 times" = box pushed LEFT from the east side (box was east of pad, moving west) was blocked 4 times!
+L0008| 
+L0009| Whoa. So in Level 0, vertical (UP) entry onto the pad succeeded, and horizontal (LEFT from the east side) entry was blocked 4 times!!! This is the complete opposite of my "horizontal entry only" hypothesis!!
+L0010| 
+L0011| Wait wait. But then m110 (Level 2): box (4,2)→pad (3,2) straight UP was blocked. Contradiction? Maybe... m110 was blocked for a different reason: the box's family? m110: "push box (4,2) up to pad (3,2), from white (5,2)": player (5,2) white, box (4,2) on dark tile, destination pad (3,2). Under R1 (push-family rule): blocked (white player vs dark box). So m110's block is explained by the push-family rule, not pad entry!
+L0012| 
+L0013| And Level 0: "UP entry success, east-side (LEFT entry) blocked 4 times": if UP entry works, then my "horizontal entry only" rule is wrong, and the vertical entry ban is also wrong. So what blocked the 4 LEFT entries from the east side in Level 0? If pushes are free (R2), then pushing box LEFT onto the pad should work... unless it was blocked by OOB, or the player being in the way, or... hmm. Or if pushes have a family rule (R1): the 4 LEFT pushes were from a player standing on the opposite family side of the box! E.g., box on white, player on dark side (east side of box), pushing LEFT: player's step dark→white box tile: forbidden → blocked 4 times. And UP push: player south of box, same family → success!
+L0014| 
+L0015| So R1 (push-family rule) explains everything:
+L0016| - Level 0: UP push (same family) ✓ win; 4 LEFT pushes (opposite family) blocked.
+L0017| - Level 1 m67: white player (0,2) pushes box on dark (1,2) DOWN: blocked ✓.
+L0018| - Level 2 m110: white player (5,2) pushes box on dark (4,2) UP: blocked ✓.
+L0019| - All other pushes in history: family-consistent or same-tile ✓ (the auto-checker confirmed R1 predicts all 165 moves — well, R1 with the old UNDER[9]=4 etc.; the last check before the R2 change said "correctly predicts all 165 moves").
+L0020| 
+L0021| So R1 is correct, and pad entry direction is not restricted (UP entry works). My "vertical pad entry" rule in the current rules.py is wrong and must be reverted.
+L0022| 
+L0023| So under R1 + no pad entry restriction, Level 4 must be solvable, and my exhaustive analysis must have a gap. Let me re-examine...
+L0024| 
+L0025| Actually wait, the current rules.py has R2 (free push) + vertical pad entry ban. Let me revert to R1 (push-family rule) and remove the vertical pad entry ban. Then re-examine Level 4 solvability.
+L0026| 
+L0027| Let me really carefully redo the Level 4 analysis under R1 (no pad entry restriction — box can enter the pad from any direction as long as the push is legal).
+L0028| 
+L0029| Board:
+L0030| ```
+L0031| r0: 2 2 2 9 2 2 2 2 2 2 2
+L0032| r1: 2 2 2 1 2 2 2 2 2 2 2
+L0033| r2: 2 1 2 1 2 1 2 2 2 1 1
+L0034| r3: 2 1 2 1 1 1 1 2 2 1 1
+L0035| r4: 7 3 4 1 1 2 2 1 1 1 1
+L0036| r5: 2 1 2 1 1 2 2 2 1 1 1
+L0037| r6: 2 1 2 1 2 2 2 2 1 1 1
+L0038| r7: 2 1 2 2 2 2 2 2 1 1 1
+L0039| r8: 2 1 1 1 1 1 1 1 1 1 1
+L0040| ```
+L0041| Pad (0,3) dark family (guess). B pocket = {(1,3),(2,3),(3,3),(4,3),(4,4),(3,4),(3,5),(2,5),(3,6),(5,3),(5,4),(6,3)}.
+L0042| 
+L0043| Forced: M1 box→(4,2) checker, P(4,1). M2 box→(4,3), P(4,2) checker. M3 box→(4,4), P(4,3).
+L0044| 
+L0045| Hmm wait — actually, is M3 really forced? After M2, P is at checker (4,2). P can walk to dark (3,2)/(5,2) and roam, and eventually come back. The only push available: right (box (4,3)→(4,4)). So yes, M3 is forced for progress.
+L0046| 
+L0047| Box (4,4) white, P (4,3) white ∈B.
+L0048| 
+L0049| Under R1, pushes onto box (4,4):
+L0050| - Left (→(4,3)): pusher (4,5) dark: step dark→(4,4) white ✗.
+L0051| - Right (→(4,5)): pusher (4,3) white: ✓. Box→(4,5) dark, P→(4,4).
+L0052| - Up (→(3,4)): pusher (5,4) white ✓ (P (4,3)→(5,3)→(5,4)). Box→(3,4), P→(4,4).
+L0053| - Down (→(5,4)): pusher (3,4) white ✓ (P (4,3)→(3,3)→(3,4)). Box→(5,4), P→(3,4).
+L0054| 
+L0055| I exhaustively traced all these branches before and found dead-end clusters. Since the level must be solvable, let me look for gaps in that analysis. Let me redo it with fresh eyes, being very careful about which tiles are which family.
+L0056| 
+L0057| Actually, wait. Let me re-verify the B pocket and its adjacency to dark, because if there's an additional white-dark adjacency I missed (i.e., if B is larger than I thought), everything changes. Let me re-list all white tiles with coordinates:
+L0058| 
+L0059| r1: (1,3)
+L0060| r2: (2,1), (2,3), (2,5), (2,9), (2,10)
+L0061| r3: (3,1), (3,3), (3,4), (3,5), (3,6), (3,9), (3,10)
+L0062| r4: (4,0), (4,1), (4,3), (4,4), (4,7), (4,8), (4,9), (4,10)
+L0063| r5: (5,1), (5,3), (5,4), (5,8), (5,9), (5,10)
+L0064| r6: (6,1), (6,3), (6,8), (6,9), (6,10)
+L0065| r7: (7,1), (7,8), (7,9), (7,10)
+L0066| r8: (8,1),(8,2),(8,3),(8,4),(8,5),(8,6),(8,7),(8,8),(8,9),(8,10)
+L0067| 
+L0068| Checker: (4,2). Pad: (0,3) [dark family guess].
+L0069| 
+L0070| B = white tiles reachable from (4,3) without crossing (4,2) or (0,3):
+L0071| (4,3)→(3,3)→(2,3)→(1,3) [pad above]; (4,3)→(4,4)→(3,4)→(3,5)→(2,5) [dead end], (3,4)→(3,6) [from (3,5)]; (4,4)→(5,4)→(5,3)→(6,3) [dead end].
+L0072| B = {(1,3),(2,3),(3,3),(4,3),(4,4),(3,4),(3,5),(2,5),(3,6),(5,3),(5,4),(6,3)} ✓.
+L0073| 
+L0074| B's boundary (white→non-white adjacencies): (1,3)-(0,3) pad; (4,3)-(4,2) checker. That's it? Check each B tile:
+L0075| (1,3): up (0,3) pad; left (1,2) dark; right (1,4) dark; down (2,3) B.
+L0076| (2,3): up (1,3) B; down (3,3) B; left (2,2) dark; right (2,4) dark.
+L0077| (3,3): up (2,3) B; down (4,3) B; left (3,2) dark; right (3,4) B.
+L0078| (4,3): up (3,3) B; down (5,3) B; left (4,2) checker; right (4,4) B.
+L0079| (4,4): up (3,4) B; down (5,4) B; left (4,3) B; right (4,5) dark.
+L0080| (3,4): up (2,4) dark; down (4,4) B; left (3,3) B; right (3,5) B.
+L0081| (3,5): up (2,5) B; down (4,5) dark; left (3,4) B; right (3,6) B.
+L0082| (2,5): up (1,5) dark; down (3,5) B; left (2,4) dark; right (2,6) dark.
+L0083| (3,6): up (2,6) dark; down (4,6) dark; left (3,5) B; right (3,7) dark.
+L0084| (5,3): up (4,3) B; down (6,3) B; left (5,2) dark; right (5,4) B.
+L0085| (5,4): up (4,4) B; down (6,4) dark; left (5,3) B; right (5,5) dark.
+L0086| (6,3): up (5,3) B; down (7,3) dark; left (6,2) dark; right (6,4) dark.
+L0087| Confirmed: only entrances to B are (4,2) checker ↔ (4,3) and (0,3) pad ↔ (1,3).
+L0088| 
+L0089| Now, key insight to test: if the PAD is a BRIDGE (like a checker — player can step onto pad from either family and step off to either family), then B is also reachable from dark via (1,3)↔(0,3). Does that help the box?
+L0090| 
+L0091| The box's final push into the pad: from (1,3) up [pusher (2,3) ∈B white: step (2,3)→(1,3) white ✓ R1 OK], or from (0,2) right [pusher (0,1) dark: step (0,1)→(0,2) dark ✓], or from (0,4) left [pusher (0,5) dark: step (0,5)→(0,4) dark ✓].
+L0092| 
+L0093| Case 1: box at (1,3) ∈B, P at (2,3) ∈B. Both in B. Box's path to (1,3): from (2,3) up [pusher (3,3) ∈B: step (3,3)→(2,3) white ✓]: box (2,3) is from (3,3) up [pusher (4,3) ∈B ✓]: box (4,3) ← (4,2) right [pusher (4,1) ∈A: step (4,1)→(4,2) white→checker ✓] or (5,3) up [pusher (6,3) ∈B: step (6,3)→(5,3) white ✓]: box (5,3) ← (5,4) left [pusher (5,2) dark: step (5,2)→(5,3) dark→white ✗ R1] or (6,3) up [pusher (7,3) dark: step dark→white ✗ R1] or (4,3) down [circular] or (5,2) right [pusher (5,1) white: step (5,1)→(5,2) white→dark ✗ R1]. So box (5,3) only from (4,3). Box (4,3) ← (3,3) down [pusher (2,3) ∈B ✓]: box (3,3) ← (4,3) up [circular] or (3,4) left [pusher (3,5) ∈B: step (3,5)→(3,4) white ✓!!]: box (3,4) ← (4,4) up [pusher (5,4) ∈B ✓!!]: box (4,4) ← current position ✓!!!
+L0094| 
+L0095| Wait. Box (3,4) → (3,3) LEFT, pusher at (3,5) ∈B — (3,5) is reachable when the box is at (3,4)?! (3,5)'s neighbors: (2,5), (3,4) [box], (3,6), (4,5) dark. Sub-pocket {(3,5),(2,5),(3,6)} connects to the rest of B via (3,5)↔(3,4) only. When the box is at (3,4), (3,5) is unreachable (sealed by the box). But — if the PAD is a bridge, is (3,5) reachable another way? No — (3,5) is only adjacent to (3,4) and dark tiles; the pad is at (0,3), far away. So no.
+L0096| 
+L0097| Hmm, so box (3,4)→(3,3) left is still impossible. Then box (3,3) ← (3,2) right?? (3,2) dark: box (3,2)→(3,3) right: pusher (3,1) white ∈A: step (3,1)→(3,2) white→dark ✗ R1. ✗.
+L0098| Box (3,3) ← (2,3) down [pusher (3,2) dark: step (3,2)→(2,3)?? Down push: pusher is north of box: box (2,3), pusher (1,3) white: step (1,3)→(2,3) white→white ✓!!]: box (2,3) ← (3,3) up [circular] or (2,2) right [pusher (2,1) white: step (2,1)→(2,2) white→dark ✗ R1] or (2,4) left [pusher (2,5) white: step (2,5)→(2,4) white→dark ✗ R1] or (1,3) down [pusher (0,3) PAD: step pad→(1,3)?? Box (1,3)→(2,3) down: pusher at (0,3) pad: player's step onto (1,3) white from the pad: if pad is a bridge ✓!!]: box (1,3) ← (0,3) down [box on pad = already win — no] or (1,2) right [pusher (1,1) white: step (1,1)→(1,2) white→dark ✗ R1] or (1,4) left [pusher (1,5) white: step (1,5)→(1,4) white→dark ✗ R1] or (2,3) up [circular]. So box (1,3) is only from (2,3). Box (2,3) is from (3,3) [pusher (4,3) ∈B ✓] — but to push box (3,3) up, the box must first be at (3,3)... circular chain: box (4,3)→(3,3)→(2,3)→(1,3)→(0,3): pushers (5,3),(4,3),(3,3),(2,3) all ∈B ✓✓✓✓!! As long as the box reaches (4,3) and the player is in B at (5,3)!!
+L0099| 
+L0100| But the box only reaches (4,3) from (4,2) [pusher (4,1) ∈A → P ends at (4,2) checker, outside B] — the player must be at (5,3) ∈B for the next push, and the player can't get into B (box blocks (4,3))... unless the PAD is a bridge: P (4,2) checker → ... → dark → (0,2)/(0,4) → (0,3) PAD → (1,3) ∈B!!! If the pad is a bridge, the player can enter B via the pad!!!
+L0101| 
+L0102| So: if the pad is a bridge (dark↔white via (0,3)), then after M3 (box (4,4), P (4,3)) — wait, actually let me redo: is M3 (box→(4,4)) still forced? If the pad is a bridge, maybe there's a better route. Let me think about the whole plan with pad-bridge:
+L0103| 
+L0104| With pad-bridge, the player can move between dark and white via (4,2) checker or (0,3) pad.
+L0105| 
+L0106| Plan: get box to (4,3) with P at (5,3) ∈B... how? Box (4,1) start: M1: A4: box→(4,2) checker, P (4,1). Box (4,2)→(4,3) [M2: A4 from P(4,1)]: P (4,2) checker. Now P must reach (5,3) ∈B: via pad-bridge: P (4,2) checker→(3,2) dark→(2,2)→(1,2)→(1,1)→(1,0)→(0,0)→(0,1)→(0,2)→(0,3) PAD→(1,3)∈B→(2,3)→(3,3)→(4,3)?? box is at (4,3)!!! (4,3) is the box. (3,3)→(2,3)→(1,3)→pad→(0,2)...(0,3)→(1,3) loop. P is in B via the pad: P can be at (1,3),(2,3),(3,3) — and (4,4),(3,4),... via (4,3)?? Box blocks (4,3). So P can be at (1,3),(2,3),(3,3) (upper part of B), but not at (4,3),(4,4),(3,4),(3,5),(2,5),(3,6),(5,3),(5,4),(6,3) (lower part of B, sealed by box at (4,3)).
+L0107| Box (4,3) pushes: up (→(3,3)): pusher (5,3) ∈B lower — P can't reach (5,3) ✗. Down (→(5,3)): pusher (3,3) ∈B upper — P can be at (3,3) ✓!!! Step (3,3)→(4,3) white→white ✓ R1!! Push A2: box (4,3)→(5,3), P (3,3)→(4,3)!! Now P is at (4,3), box at (5,3) — P has access to the lower B!!!
+L0108| Box (5,3) pushes: up (→(4,3)): pusher (6,3) ∈B: P (4,3)→(5,4)→(5,3)?? box; (4,3)→(3,3)→(2,3)→(1,3)→pad... to (6,3): (6,3) is from (5,3) box/(7,3) dark/(6,2) dark/(6,4) dark: P (4,3)→(5,4)→(4,4)→(3,4)→(3,5)→(3,6)... (6,3) is sealed (dark neighbors + box) ✗. Down (→(6,3)): pusher (4,3) ✓ P is there!! Step (4,3)→(5,3) white→white ✓: Push A2: box (5,3)→(6,3), P (4,3)→(5,3). Box (6,3) white.
+L0109| Box (6,3): down (→(7,3)): pusher (5,3) ✓ P is there: step (5,3)→(6,3) white ✓: Push A2: box (6,3)→(7,3) dark, P (5,3)→(6,3).
+L0110| Box (7,3) dark: left (→(7,2)): pusher (7,4) dark: step (7,4)→(7,3) dark→dark ✓: P must be at (7,4) dark: P (6,3) white → (7,4) dark: via checker or pad: (6,3)→(5,3)→(4,3)→(4,2) checker→(5,2)→(6,2)→(7,2)→(7,3) box ✗... (7,4): from (7,3) box/(7,5)/(6,4)/(8,4): (7,5)←(7,6)←(7,7)←(6,7)←(6,6)←(6,5)←(6,4)←(7,4): loop; entrance: (7,2)→(7,3) box ✗; (6,4) from (6,3) white/(6,5)/(7,4)/(5,4) white: (6,5)←(6,6)←(6,7)←(7,7)←(7,6)←(7,5)←(7,4): circular, no entrance (central loop sealed by box at (7,3) and white tiles). Via PAD: (6,3)→(5,3)→(4,3)→(4,2) checker→(3,2)→(2,2)→(1,2)→(1,1)→(1,0)→(0,0)→(0,1)→(0,2)→(0,3) pad→(0,4)→(1,4)→(1,5)→(1,6)→(2,6)→(2,7)→(3,7)→(3,8)→(2,8)→(2,7)→(1,7)→(1,8)→(1,9)→(1,10)→(0,10)→(0,9)... to (7,4): central loop ✗ sealed (box at (7,3)). ✗✗. So box (7,3) can't go left.
+L0111| Box (7,3) dark: right (→(7,4)): pusher (7,2) dark: P (6,3)→(7,2)? (6,3)→(6,2) dark ✗ white→dark; via checker: (6,3)→(5,3)→(4,3)→(4,2) checker→(5,2)→(6,2)→(7,2) ✓: P (7,2) dark. Push A4: box (7,3)→(7,4), P (7,2)→(7,3). Box (7,4) dark.
+L0112| Box (7,4)→(7,5) [P(7,3) ✓]: box (7,5), P (7,4). →(7,6): box (7,6), P (7,5). →(7,7): box (7,7), P (7,6).
+L0113| Box (7,7) dark: up (→(6,7)): pusher (8,7) white: step (8,7)→(7,7) white→dark ✗ R1!!! ✗. Down (→(8,7)): pusher (6,7) dark: step (6,7)→(7,7) dark→dark ✓: P must be at (6,7) dark: P (7,6) dark→(6,7)? (7,6)→(6,6)→(6,7) ✓ dark: P (6,7). Push A2: box (7,7)→(8,7) white, P (6,7)→(7,7). Box (8,7) white.
+L0114| Box (8,7): left (→(8,6)): pusher (8,8) white: step (8,8)→(8,7) white→white ✓: P (7,7)→(8,8)? (7,7) dark→(8,7) box; (7,7)→(7,8) white ✗ dark→white; via pad/checker: (7,7)→(6,7)→(6,6)→(6,5)→(6,4)→(6,3) white ✗... (6,4)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) checker→(4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)...→(8,8) ✓ (A + bottom row!): P (8,8). Push A3: box (8,7)→(8,6), P (8,8)→(8,7).
+L0115| Box (8,6)→(8,5) [P(8,7) ✓]: box (8,5), P (8,6). →(8,4): box (8,4), P (8,5). →(8,3): box (8,3), P (8,4). →(8,2): box (8,2), P (8,3). →(8,1): box (8,1), P (8,2).
+L0116| Box (8,1) white: up (→(7,1)): pusher (9,1) ✗ OOB. Left (→(8,0)): pusher (8,2)?? P is at (8,2) ✓: step (8,2)→(8,1) white→white ✓: Push A3: box (8,1)→(8,0) dark, P (8,2)→(8,1). Box (8,0) dark: up (→(7,0)): pusher (9,0) ✗ OOB. Stuck. ✗ Dead end.
+L0117| 
+L0118| Hmm!! So the box goes along the bottom to the left corner: dead. The box (8,7) is from the right: (7,7) up ✗ (family), so box (8,7)→(8,8) right [P(8,6)?? P is at (8,8) after pushing box to (8,7)... P (8,8)→(8,7)?? box. P (8,8)→(7,8) white: (8,8) dark?? (7,8) is white: step dark→white ✗. P (8,8)→(8,9): (8,9) white: dark→white ✗!!! P at (8,8) is dark?! Wait (8,8) is white (row 8 is all white). P (8,8) white→(8,9) white ✓. Push A4: box (8,7)→(8,8), P (8,9): back. So the box oscillates. The route along the bottom dead-ends at (8,0) corner (box can't be pushed up from (8,1): OOB pusher).
+L0119| 
+L0120| OK, so going down to row 8 is a trap. Let me rethink.
+L0121| 
+L0122| With pad-bridge, the key new capability: P can enter/exit B via (1,3)↔(0,3). Also P can cross between the upper-left dark and the upper-middle dark cluster via the pad.
+L0123| 
+L0124| Let me think about the box's final approach again:
+L0125| Final push candidates:
+L0126| (F1) Box (1,3)→(0,3) up: pusher (2,3) ∈B white ✓ (step white→white ✓). Box (1,3) ← (2,3) up [pusher (3,3) ∈B ✓]. Box (2,3) ← (3,3) up [pusher (4,3) ∈B ✓]. Box (3,3) ← (4,3) up [pusher (5,3) ∈B ✓]. Box (4,3) ← (4,2) right [pusher (4,1) ∈A ✓ → P ends at (4,2) checker] or (5,3) up [pusher (6,3) ∈B: step (6,3)→(5,3) white ✓]: box (5,3) ← (5,4) left [pusher (5,2) dark ✗ R1] or (4,3) down [circular] or (6,3) up [pusher (7,3) dark ✗ R1] or (5,2) right [pusher (5,1) white ✗ R1]. So box (5,3) only from (4,3) [down push by (3,3) ∈B ✓]. And box (4,3) from (4,2) [P at (4,1) ∈A] or (5,3) [P at (3,3) ∈B].
+L0127|    So F1 chain: box: (5,3)→(4,3)→(3,3)→(2,3)→(1,3)→(0,3) with pushers (6,3)?? Wait no: box (5,3)→(4,3) up: pusher (6,3). Box (4,3)→(3,3) up: pusher (5,3). Box (3,3)→(2,3): pusher (4,3). Box (2,3)→(1,3): pusher (3,3). Box (1,3)→(0,3): pusher (2,3). P follows: (6,3)→(5,3)→(4,3)→(3,3)→(2,3). All ∈B, all white steps ✓✓✓✓✓. So if box reaches (5,3) and P reaches (6,3) ∈B, F1 works!
+L0128|    Box (5,3) ← (4,3) down [pusher (3,3) ∈B]: box (4,3) ← (4,2) right [pusher (4,1) ∈A: P ends at (4,2) checker] — then P must be at (3,3) ∈B to push box (4,3) down: P (4,2) checker → B: via (4,3) box ✗ or via PAD (1,3) ✓ (pad-bridge!): P (4,2) checker→(3,2)→(2,2)→(1,2)→(1,1)→(1,0)→(0,0)→(0,1)→(0,2)→(0,3) PAD→(1,3)→(2,3)→(3,3) ✓!!! P (3,3). Push A2: box (4,3)→(5,3), P (3,3)→(4,3).
+L0129|    Now box (5,3) ∈B, P (4,3) ∈B. P must reach (6,3): (6,3) is from (5,3) box/(7,3) dark/(6,2) dark/(6,4) dark: P (4,3)→(5,4)→(4,4)→(3,4)→(3,5)→(3,6)→... (6,3) is sealed (all other neighbors dark) ✗!!! P can't reach (6,3) while box is at (5,3).
+L0130|    Alternative: box (5,3)→(6,3) down [pusher (4,3) ✓ P is there]: Push A2: box (5,3)→(6,3), P (4,3)→(5,3). Box (6,3). Now P must be at (5,3) for box (6,3)→(5,3) up push — P is at (5,3) ✓!!! Push A1: box (6,3)→(5,3), P (5,3)→(6,3). Box (5,3), P (6,3)!!! That's the F1 start state!!! Push A1: box (5,3)→(4,3), P (6,3)→(5,3). Push A1: box (4,3)→(3,3), P (5,3)→(4,3). Push A1: box (3,3)→(2,3), P (4,3)→(3,3). Push A1: box (2,3)→(1,3), P (3,3)→(2,3). Push A1: box (1,3)→(0,3) PAD, P (2,3)→(1,3). Win!!!
+L0131| 
+L0132| Wait, but how did the box reach (4,3) from the start? Start: box (4,1), P (4,0).
+L0133| M1: A4: box (4,1)→(4,2) checker, P (4,1).
+L0134| M2: A4: box (4,2)→(4,3), P (4,2) checker.
+L0135| [Note: no M3 to (4,4) this time!]
+L0136| M3: P (4,2) checker→(3,2) [A1]. M4: (3,2)→(2,2) [A1]. M5: (2,2)→(1,2) [A1]. M6: (1,2)→(1,1) [A3]. M7: (1,1)→(1,0) [A3]. M8: (1,0)→(0,0) [A1]. M9: (0,0)→(0,1) [A4]. M10: (0,1)→(0,2) [A4]. M11: (0,2)→(0,3) PAD [A4] ← pad crossing (dark→pad: if pad is dark family ✓ or bridge ✓).
+L0137| M12: (0,3)→(1,3) [A2] ← pad→white (1,3): requires pad-bridge (dark-family pad can't go to white (1,3))!!!
+L0138| M13: (1,3)→(2,3) [A2]. M14: (2,3)→(3,3) [A2].
+L0139| M15: A2: push box (4,3)→(5,3), P (3,3)→(4,3).
+L0140| M16: A2: push box (5,3)→(6,3), P (4,3)→(5,3).
+L0141| M17: A1: push box (6,3)→(5,3), P (5,3)→(6,3).
+L0142| M18: A1: push box (5,3)→(4,3), P (6,3)→(5,3).
+L0143| M19: A1: push box (4,3)→(3,3), P (5,3)→(4,3).
+L0144| M20: A1: push box (3,3)→(2,3), P (4,3)→(3,3).
+L0145| M21: A1: push box (2,3)→(1,3), P (3,3)→(2,3).
+L0146| M22: A1: push box (1,3)→(0,3) PAD, P (2,3)→(1,3). Win.
+L0147| 
+L0148| 22 moves!!! But this requires the pad to be a bridge: P steps (0,2) dark→(0,3) pad [OK if pad is dark family or bridge], and (0,3) pad→(1,3) white [requires bridge (or white-family pad — if pad is white family then dark→pad is forbidden)]. So the pad must be a bridge (or at least: dark can step on, and dark can step off to white... i.e., fully neutral).
+L0149| 
+L0150| Hmm, or if the pad is a dark family: P can do (0,2)→(0,3) but not (0,3)→(1,3). Then P can't enter B. Dead end (as before). So the solvability of the level hinges on the pad being a bridge.
+L0151| 
+L0152| Alternative plan that doesn't use the pad as a bridge (in case it isn't): box route via (0,2)→(0,3) horizontal: box must be at (0,2) with P at (0,1). Box (0,2) ← (1,2) up [pusher (2,2) dark: step (2,2)→(1,2) dark→dark ✓]: box (1,2) ← (1,1) right [pusher (1,0) dark: step (1,0)→(1,1) dark→dark ✓]: box (1,1) ← (2,1) up [pusher (3,1) white: step (3,1)→(2,1) white→white ✓]: box (2,1) ← (3,1) up [pusher (4,1) white: step (4,1)→(3,1) white→white ✓]: box (3,1) ← (4,1) up [pusher (5,1) white: step (5,1)→(4,1) white→white ✓]: box (4,1) = start!!! But M1 is forced (P (4,0) can't reach (5,1): (4,0)→(5,0) dark ✗, (4,0)→(3,0) dark ✗, (4,0)→(4,1) box). So the box (4,1) leaves first (M1: →(4,2)). Can the box return to (4,1)? Box (4,2) checker ← (4,3) left [pusher (4,4) white: step (4,4)→(4,3) white→white ✓]: box (4,3) ← (4,4) left [pusher (4,5) dark: step (4,5)→(4,4) dark→white ✗ R1]. So box (4,3) is unreachable from (4,4) — as before. So box (4,2) is only from (4,1) [M1] or (5,2) up [pusher (6,2) dark: step (6,2)→(5,2) dark→dark ✓]: box (5,2) ← (4,2) down [pusher (3,2) dark: step (3,2)→(4,2) dark→checker ✓]: box (4,2) checker [after M1, box is there!]: Push: box (4,2)→(5,2), P (3,2)→(4,2) checker. Requires P at (3,2) before box leaves (4,2) — but M1 forces the box to (4,2) first with P at (4,1), and P can't reach (3,2) (checker is blocked). Unless the box returns to (4,2) later: box (4,2) ← (4,1) right [pusher (4,0) white: step (4,0)→(4,1) white→white ✓]: box (4,1) ← (3,1) down [pusher (2,1) white: step (2,1)→(3,1) white→white ✓]: box (3,1) ← (2,1) down [pusher (1,1) white?? (1,1) is dark! Step (1,1)→(2,1) dark→white ✗ R1]: box (2,1) ← (1,1) down [pusher (0,1) dark: step (0,1)→(1,1) dark→dark ✓]: box (1,1) ← (1,0) right [pusher (1,-1) ✗] or (0,1) down [pusher (-1,1) ✗] or (2,1) down [circular] or (1,2) left [pusher (1,3) white: step (1,3)→(1,2) white→dark ✗ R1]. So box (1,1) only from (2,1)/(1,0)/(0,1) — all OOB-push or circular. Box (2,1) ← (2,2) right [pusher (2,1)?? Left push: pusher is east: (2,2) dark: step (2,2)→(2,1) dark→white ✗ R1]. So box (2,1) only from (3,1) [pusher (4,1)] or (1,1) [pusher (3,1)... wait (1,1)→(2,1) down: pusher (0,1) dark ✓ step dark→(1,1) dark ✓]: box (1,1) ← ... stuck (shown). So the x=1 column route requires the box at (4,1) from the start with P at (5,1) — impossible (M1 forced). ✗.
+L0153| 
+L0154| Alternative: box (0,2) ← (0,1) right [pusher (0,0) dark: step (0,0)→(0,1) dark→dark ✓]: box (0,1) ← (1,1) up [pusher (2,1) white: step (2,1)→(1,1) white→dark ✗ R1]. ✗.
+L0155| 
+L0156| So without the pad-bridge, the only box route to the pad is... the F1 chain (box (1,3)→(0,3) up) requires P to enter B — only via (4,3) [box blocks] — dead. Via (0,3) pad [requires bridge]. So: the level is solvable iff the pad is a bridge (P can step dark↔pad↔white).
+L0157| 
+L0158| Hmm, OK, wait, but actually let me also re-verify the F1 chain's box entry: I used box (4,3)→(5,3) down [pusher (3,3)], then (5,3)→(6,3) down [pusher (4,3)], then (6,3)→(5,3) up [pusher (5,3)], then up the column. Let me re-verify each:
+L0159| - M15: P (3,3), box (4,3): A2 (down): P steps (3,3)→(4,3): white→white ✓; box (4,3)→(5,3): white→white, free ✓. P (4,3), box (5,3).
+L0160| - M16: P (4,3), box (5,3): A2: P steps (4,3)→(5,3) white→white ✓; box (5,3)→(6,3) white→white ✓. P (5,3), box (6,3).
+L0161| - M17: P (5,3), box (6,3): A1 (up): P steps (5,3)→(6,3) white→white ✓; box (6,3)→(5,3) ✓. P (6,3), box (5,3).
+L0162| - M18: P (6,3), box (5,3): A1: P steps (6,3)→(5,3) ✓; box (5,3)→(4,3) ✓. P (5,3), box (4,3).
+L0163| - M19: P (5,3), box (4,3): A1: P (5,3)→(4,3) ✓; box (4,3)→(3,3) ✓. P (4,3), box (3,3).
+L0164| - M20: P (4,3), box (3,3): A1: P→(3,3); box (3,3)→(2,3) ✓. P (3,3), box (2,3).
+L0165| - M21: P (3,3), box (2,3): A1: P→(2,3); box (2,3)→(1,3) ✓. P (2,3), box (1,3).
+L0166| - M22: P (2,3), box (1,3): A1: P steps (2,3)→(1,3) white→white ✓; box (1,3)→(0,3) PAD: box's move is free ✓. Win (box on pad).
+L0167| 
+L0168| All good. And the full plan:
+L0169| M1: A4 (box (4,1)→(4,2), P (4,0)→(4,1)).
+L0170| M2: A4 (box (4,2)→(4,3), P (4,1)→(4,2) checker).
+L0171| M3: A1 (P (4,2)→(3,2) dark).
+L0172| M4: A1 (P (3,2)→(2,2)).
+L0173| M5: A1 (P (2,2)→(1,2)).
+L0174| M6: A3 (P (1,2)→(1,1)).
+L0175| M7: A3 (P (1,1)→(1,0)).
+L0176| M8: A1 (P (1,0)→(0,0)).
+L0177| M9: A4 (P (0,0)→(0,1)).
+L0178| M10: A4 (P (0,1)→(0,2)).
+L0179| M11: A4 (P (0,2)→(0,3) PAD) ← test pad family/bridge: dark→pad step.
+L0180| M12: A2 (P (0,3)→(1,3) white) ← test pad→white (bridge test).
+L0181| M13: A2 (P (1,3)→(2,3)).
+L0182| M14: A2 (P (2,3)→(3,3)).
+L0183| M15: A2 (push box (4,3)→(5,3)).
+L0184| M16: A2 (push box (5,3)→(6,3)).
+L0185| M17: A1 (push box (6,3)→(5,3)).
+L0186| M18: A1 (push box (5,3)→(4,3)).
+L0187| M19: A1 (push box (4,3)→(3,3)).
+L0188| M20: A1 (push box (3,3)→(2,3)).
+L0189| M21: A1 (push box (2,3)→(1,3)).
+L0190| M22: A1 (push box (1,3)→(0,3) PAD). Win.
+L0191| 
+L0192| 22 moves. If M11 or M12 is blocked (pad not a bridge), fall back: need a different plan (longer, via a different route). Let me pre-plan the fallback too: if pad is not a bridge (dark family): P can stand on the pad but can't go pad→(1,3). Then P can't enter B via the pad. Then... the level is unsolvable (by my analysis). If pad is white family: P can't even do (0,2)→(0,3). Hmm.
+L0193| 
+L0194| Actually, wait, before finalizing, let me reconsider once more whether there's a solvable plan under R1 without the pad-bridge, because if the pad is not a bridge, my plan fails and I need to find something. Let me think about what the pad-bridge buys: P's entry into B via (1,3). Without it, P can only enter B via (4,3) (through the checker). For F1, P must be at (6,3),(5,3),(4,3),(3,3),(2,3) in sequence (below the box). Box path: (4,1)→(4,2)→(4,3)→(5,3)→(6,3)→(5,3)→(4,3)→(3,3)→(2,3)→(1,3)→(0,3). Pushers: (4,0),(4,1),(4,2) checker,(3,3),(4,3),(5,3),(6,3),(5,3),(4,3),(3,3),(2,3).
+L0195| - After M2: box (4,3), P (4,2) checker. M15 needs P (3,3) — B, unreachable (box at (4,3) blocks the checker route; no pad-bridge). ✗.
+L0196| 
+L0197| Alternative box path avoiding (4,3)→(5,3) down push: box (4,3)→(3,3) up [pusher (5,3) ∈B]: P must be at (5,3) — unreachable (B sealed by box at (4,3)). ✗. Box (4,3)→(4,4) right [M3]: then box (4,4): →(5,4) down [pusher (3,4) ∈B ✗ sealed] →(3,4) up [pusher (5,4) ∈B ✗ sealed] →(4,5) right [pusher (4,3) ✓ P at checker →(4,3)?? P (4,2) checker→(4,3) pushes box (4,3)→(4,4) — that's M3, P ends at (4,3)]: box (4,4), P (4,3): →(4,5) right [P (4,3) ✓]: box (4,5) dark, P (4,4). Box (4,5): →(4,4) left [pusher (4,6) dark: P (4,4)→(4,6)? via checker: (4,4)→(4,3)→(4,2) checker→(5,2)→(6,2)→(7,2)→(7,3)→(7,4)→(6,4)→(6,5)→(5,5)→(4,5) box ✗... (4,6): from (4,5) box/(3,6) white/(5,6) dark: (5,6)←(5,5)←(6,5)←(6,4)←(7,4)←(7,3)←(7,2)←(6,2)←(5,2)←(4,2) checker ✓: P: (4,4)→(4,3)→(4,2)→(5,2)→(6,2)→(7,2)→(7,3)→(7,4)→(6,4)→(6,5)→(5,5)→(5,6)→(4,6) ✓: Push A3: box (4,5)→(4,4), P (4,6)→(4,5). Box (4,4) white, P (4,5) dark. Loop (box oscillates (4,4)⇄(4,5)). Box (4,5)→(3,5) up [pusher (5,5) dark: P (4,4)→(5,5)? (4,4)→(4,3)→(4,2) checker→(5,2)→(6,2)→(7,2)→(7,3)→(7,4)→(6,4)→(6,5)→(5,5) ✓: Push A1: box (4,5)→(3,5) white, P (5,5)→(4,5). Box (3,5): →(3,4) left [pusher (3,6): sealed (sub-pocket from (3,5) box) ✗] →(3,6) right [pusher (3,4): P (4,5)→(3,4)? (4,5) dark→(4,4) white ✗; via checker: (4,5)→(5,5)→(6,5)→(7,5)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) checker→(4,3)→(3,3)→(3,4) ✓: P (3,4). Push A4: box (3,5)→(3,6), P (3,4)→(3,5). Box (3,6): →(3,7) right [pusher (3,5) ✓ P is there]: Push A4: box (3,6)→(3,7) dark, P (3,5)→(3,6). Box (3,7) dark: →(2,7) up [pusher (4,7) white ✗ step white→(3,7) dark] →(4,7) down [pusher (2,7) dark: P (3,6)→(2,7)? (3,6) white→(3,5)→(3,4)→(4,4)→(4,3)→(4,2) checker→(3,2)→(2,2)→(1,2)→(1,1)→(1,0)→(0,0)→(0,1)→(0,2)→(0,3) PAD→(0,4)→(1,4)→(1,5)→(1,6)→(2,6)→(2,7) ✓ (pad crossing — requires pad walkable by dark P): P (2,7). Push A2: box (3,7)→(4,7) white, P (2,7)→(3,7). Box (4,7): →(4,8) right [pusher (4,6) dark: P (3,7)→(4,6)? (3,7)→(3,6) white ✗; via checker: (3,7)→(2,7)→(2,6)→(1,6)→(1,5)→(1,4)→(0,4)→(0,3) PAD→(0,2)→(0,1)→(0,0)→(1,0)→(1,1)→(1,2)→(2,2)→(3,2)→(4,2) checker→(5,2)→(6,2)→(7,2)→(7,3)→(7,4)→(6,4)→(6,5)→(5,5)→(5,6)→(4,6) ✓ (pad crossing): P (4,6). Push A4: box (4,7)→(4,8), P (4,6)→(4,7). Box (4,8) white ∈right region: →(4,9) [P(4,7)?? Pusher (4,8)?? Right push: pusher is west: (4,7): P is at (4,7) ✓]: box (4,9), P (4,8). →(4,10): box (4,10), P (4,9). →(3,10) up [P(5,10): P (4,9)→(5,9)→(5,10) ✓]: box (3,10), P (4,10). →(2,10): box (2,10), P (3,10). →(1,10): box (1,10) dark, P (2,10). Box (1,10): →(0,10) up [pusher (2,10) white ✗ step white→(1,10) dark] →(1,9) left [pusher (1,11) ✗ OOB] →(2,10) down [pusher (0,10) dark: P (2,10)→(0,10)? (2,10)→(2,9)→(1,9)→(1,10) box... (0,10): from (0,9): (0,9)←(0,8)←...←(0,4)←(0,3) PAD←(0,2)←(0,1)←(0,0)←(1,0)←(1,1)←(1,2)←(2,2)←(3,2)←(4,2) checker: P: (2,10)→(2,9)→(2,10)?? Hmm P is at (2,10) white: (2,10)→(2,9)→(1,9)→(1,8)→(1,7)→(1,6)→(1,5)→(1,4)→(0,4)→(0,3) PAD→(0,2)→(0,1)→(0,0)→(1,0)→(1,1)→(1,2)→(2,2)→(3,2)→(4,2)→(4,1)→(3,1)→(2,1)→(2,1)→... to (0,10): (2,2)→(1,2)→(1,1)→(1,0)→(0,0)→(0,1)→(0,2)→(0,3) PAD→(0,4)→(0,5)→(0,6)→(0,7)→(0,8)→(0,9)→(0,10) ✓: P (0,10). Push A2: box (1,10)→(2,10), P (0,10)→(1,10). Loop. Dead end.
+L0198|    So the right region is a dead end (box trapped at (1,10) corner, oscillates).
+L0199|    
+L0200| So without the pad-bridge (and even with the pad walkable for dark P), all box routes from M3 dead-end. The only winning route is the 22-move plan that requires the pad to be a bridge (P: dark→pad→white).
+L0201| 
+L0202| Hmm, wait, actually — one more idea for non-bridge: what if the pad is dark family and the box enters the pad vertically from (1,3) (F1): P must be at (2,3) ∈B. P enters B via... only (4,3) [checker]. Box must not be at (4,3). Box path: (4,1)→(4,2)→(4,3)→(4,4) [M1-M3, P (4,3) ∈B] → box must leave (4,4) and re-enter B at (4,3)... box (4,4)→(4,3) left: pusher (4,5) dark ✗ R1. Box (4,4)→(3,4) up [P(5,4)]: box (3,4): →(3,3) left [pusher (3,5) sealed ✗] →(3,5) right [P(3,3)]: box (3,5): →(3,4) left [P(3,6) ✗] →(3,6) right [P(3,4)]: box (3,6): →(3,7) right [P(3,5)]: cluster dead end. Box (4,4)→(5,4) down [P(3,4)]: box (5,4): →(5,3) left [P(5,5) dark ✗] →(6,4) down [P(4,4)]: box (6,4) dark: →(6,3) left [P(6,5) dark]: box (6,3) white: →(6,2) left [P(6,4) dark ✗] →(7,3) down [P(5,3) ∈B: P (6,4) dark→(5,3)? (6,4)→(6,3) box; (6,4)→(7,4)→(7,3) box... (5,3): from (4,3) ∈B/(5,2) dark/(5,4) ∈B: P dark → (5,3) white ✗; via checker: (6,4)→(6,5)→(7,5)→(7,4)→(7,3) box ✗... (6,5)→(6,6)→(6,7)→(7,7)→(7,6)→(7,5)→(7,4)→(7,3) box ✗. (6,4)→(6,3) box. (6,5)→(5,5)→(5,4) white ✗. Sealed: P dark can't reach (5,3) ✗]. →(5,3) up [P(7,3) dark ✗ step dark→(6,3) white]. Box (6,3): only pushable right (→(6,4)) [P(6,2) dark: P (6,4)→(6,2)? (6,4)→(7,4)→(7,3) box... (6,2): from (5,2)/(7,2)/(6,1) white/(6,3) box: (5,2)←(4,2) checker: P: (6,4)→(6,5)→(7,5)→(7,4)→(7,3) box ✗... (6,5)→(5,5)→(4,5)→(5,5)→(5,6)→(4,6)→(4,5)→... (4,5): from (4,4) white/(3,5) white/(5,5) dark: (5,5) ✓: P: (6,4)→(6,5)→(5,5)→(4,5)→(5,5)→(6,5)→(7,5)→(7,4)→(7,3) box ✗. (5,5)→(5,4) white ✗. (4,5)→(4,4) white ✗. Sealed (box at (7,3) blocks the (7,2)→(7,3) entrance; (6,3) box blocks (6,4)→(6,3)). So P dark can't reach (6,2) either ✗. Box (6,3) is stuck. ✗.
+L0203| 
+L0204| OK, so I'm now quite confident: **the level is solvable iff the pad (0,3) is a bridge for the player** (P can step dark→pad and pad→white). The 22-move plan uses that.
+L0205| 
+L0206| Now, is "pad = bridge" consistent with past levels? Past pads were on white tiles (code 0). If the pad is a bridge: in Level 1, the pad (2,0) was on the border with a white interior room {(2,1),(2,2)} connecting to the border only via the pad (2,0) (per notes.md!). So in Level 1, the player crossed the pad (2,0) to enter/exit the white room — consistent with bridge or white-family (room is white; pad on white... (2,0) is on the border — what's under it? Pad at (2,0): adjacent to (1,0) dark?, (3,0) dark?, (2,1) white. If pad is white family: P dark→(2,0) ✗ — but Level 1's solution crossed the pad (per notes: "White interior room (2,1),(2,2) connects to border only via pad (2,0)" and the plan crossed it). Was Level 1's pad crossing dark→pad→white? The Level 1 plan: "L L L L D D R R U → (2,2) then UP into (1,2)": P starts at (0,4): L×4 → (0,0); D×2 → (2,0) PAD; R×2 → (2,2) white room; U → (1,2) box. So P crossed (2,0) pad: (1,0)→(2,0)→(2,1). What's (1,0) in Level 1? Board: "Dark: (1,1),(1,3),(2,3),(3,2),(3,3). Checker (3,1). Pad (2,0)." So (1,0) is white (not in the dark list, and the border... 5x5 board: rows 0-4, cols 0-4: dark = (1,1),(1,3),(2,3),(3,2),(3,3) only! So (1,0) is white. P (1,0) white→(2,0) pad→(2,1) white: white→pad→white: consistent with pad being white family or bridge. Doesn't prove bridging from dark.
+L0207| 
+L0208| Anyway — the level must be solvable, and the only plan I found requires the pad-bridge. Let's test empirically: play the 22-move plan; the critical tests are M11 (dark→pad) and M12 (pad→white). If M11 or M12 is blocked, pivot.
+L0209| 
+L0210| Actually, wait, before committing, let me double-check M3-M10 (dark walk in upper left): P (4,2) checker→(3,2) dark [A1]: from checker to dark ✓ (verified). (3,2)→(2,2): dark→dark ✓. (2,2)→(1,2) ✓. (1,2)→(1,1) ✓. (1,1)→(1,0) ✓. (1,0)→(0,0) ✓. (0,0)→(0,1) ✓. (0,1)→(0,2) ✓. All dark ✓. Good.
+L0211| 
+L0212| Also, M12: P (0,3) pad →(1,3) white [A2 down]: bridge test. If pad is dark family: blocked. Fallback if blocked: hmm. Let me think of a fallback for that case now... If dark→pad OK (M11) but pad→white blocked (M12): P can walk the pad but can't exit to (1,3). P is at (0,3): neighbors: (0,2) dark ✓, (0,4) dark ✓, (1,3) white ✗. P can walk (0,4)→(1,4)→(1,5)→(1,6)→(2,6)→(2,7)→(3,7)→(3,8)→(2,8)... upper-right dark cluster. From there... to B? No (B only via (4,3)/(1,3)). Dead end for B entry. So the level is unsolvable in that case → unlikely → the pad should be a full bridge.
+L0213| 
+L0214| If M11 is blocked (dark→pad ✗): pad is white family or OOB-like. Then P can't cross. Fallback: ??? (No plan without the bridge.) In that case, I'd reconsider the rules from scratch (e.g., maybe dark→dark push onto the box is also restricted, or the box has some other property...). Let me just play and see.
+L0215| 
+L0216| One more check on M2: P (4,1) white → (4,2) checker [box]: push right: box (4,2)→(4,3): past (4,3) white, in-bounds, not P ✓; P's step white→checker ✓. Box code on (4,3) = 3. ✓.
+L0217| 
+L0218| And M1: box (4,1)→(4,2) checker: box code on checker = ??? (unknown — my rules.py guesses 10). Observe after M1.
+L0219| 
+L0220| Let me first revert rules.py to R1 + no pad entry restriction + pad as bridge, then run plan to get the action list, then execute.
+L0221| 
+L0222| Changes to rules.py:
+L0223| 1. Remove the vertical pad entry block (dr != 0 condition) — revert to: push legal iff past is in-bounds and not P.
+L0224| 2. Push family rule: restore `elif not _legal(base(board[r][c]), UNDER[board[nr][nc]]): blocked`.
+L0225| 3. Pad family: pad is a bridge. In _legal(): if b is a pad: return True (any a can go to pad); if a is a pad: return b in WHITE or b in DARK or b in CHECK (any). I.e., pad behaves like a checker for the player. Encode: treat pads as CHECK in _legal.
+L0226| 4. BASE_PLAYER on pad 9: P on pad — overlay code? Unknown. P on white-family pad → 7; on dark-family pad → ? If pad is a bridge, the overlay is... guess: the pad's appearance + player. Guess 5 for 9? Hmm. Actually, if the pad is a bridge, maybe the player on the pad renders like the checker (6)? No way to know. I'll guess: player overlay = 5 on pad 9 (dark look), 7 on pad 0. Only affects my prediction of the board rendering at M11/M12; the checker will flag mismatches and I'll learn the real code.
+L0227| 5. Box on pad: absorbed (renders as pad code) — keep the guess.
+L0228| 
+L0229| Let me rewrite the relevant part of rules.py.
+L0230| 

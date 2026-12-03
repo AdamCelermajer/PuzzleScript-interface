@@ -1,0 +1,23 @@
+{"file": "oc-r3-call-212.txt",
+ "summary": "The turn finds no route to the blue ring under its floor rules, works through many hand-traced dead ends, doubts its push rule and grid, and ends by planning a brute-force search and an empirical test of the push rule.",
+ "segments": [
+  {"l0": 1, "l1": 14, "label": "SOLVER", "note": "reads test output, model judged right"},
+  {"l0": 15, "l1": 22, "label": "RULES", "note": "checks dark-to-white push block"},
+  {"l0": 23, "l1": 49, "label": "HAND_PLANNING", "note": "crate pushes down and left, dead ends"},
+  {"l0": 50, "l1": 76, "label": "HAND_PLANNING", "note": "final-push options and routes"},
+  {"l0": 77, "l1": 113, "label": "HAND_PLANNING", "note": "backward route to crate at (4,1)"},
+  {"l0": 114, "l1": 134, "label": "HAND_PLANNING", "note": "column 1 sealed off, dead ends"},
+  {"l0": 135, "l1": 139, "label": "OTHER", "note": "doubts how level can be solvable"},
+  {"l0": 140, "l1": 201, "label": "HAND_PLANNING", "note": "enumerates win routes, dead ends"},
+  {"l0": 202, "l1": 232, "label": "HAND_PLANNING", "note": "more dead ends in pocket"},
+  {"l0": 233, "l1": 244, "label": "OTHER", "note": "steps back, restates structure"},
+  {"l0": 245, "l1": 316, "label": "HAND_PLANNING", "note": "branch analysis from crate (4,4)"},
+  {"l0": 317, "l1": 321, "label": "RULES", "note": "rechecks floor rule for pushes"},
+  {"l0": 322, "l1": 335, "label": "OTHER", "note": "rereads image, confirms grid"},
+  {"l0": 336, "l1": 387, "label": "RULES", "note": "lists which rule might be wrong"},
+  {"l0": 388, "l1": 394, "label": "RULES", "note": "tests asymmetric floor hypothesis"},
+  {"l0": 395, "l1": 429, "label": "HAND_PLANNING", "note": "solves under asymmetric hypothesis by hand"},
+  {"l0": 430, "l1": 452, "label": "SOLVER", "note": "plans clean BFS over rule variants"},
+  {"l0": 453, "l1": 462, "label": "HAND_PLANNING", "note": "route if push entry is unconstrained"},
+  {"l0": 463, "l1": 477, "label": "OTHER", "note": "plans empirical test of push rule"}
+ ]}

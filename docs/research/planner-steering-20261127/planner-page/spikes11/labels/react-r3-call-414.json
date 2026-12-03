@@ -1,0 +1,19 @@
+{"file": "react-r3-call-414.txt",
+ "summary": "Qwen checked the planner's 123-move plan and at first concluded it did not reach tile 9 and that the plan tool had drifted, then found by re-tracing that it had missed pushes: the orange on black at (1,9) can be pushed west and then up to 9. It ends by listing the remaining 89 moves to execute.",
+ "segments": [
+  {"l0": 1, "l1": 12, "label": "HAND_PLANNING", "note": "compares plan tail with executed moves"},
+  {"l0": 13, "l1": 41, "label": "HAND_PLANNING", "note": "traces plan from current board"},
+  {"l0": 42, "l1": 75, "label": "HAND_PLANNING", "note": "indexes remaining plan moves"},
+  {"l0": 76, "l1": 141, "label": "HAND_PLANNING", "note": "traces each move from m283"},
+  {"l0": 142, "l1": 233, "label": "HAND_PLANNING", "note": "traces moves 35 to 119, finds apparent blocks"},
+  {"l0": 234, "l1": 393, "label": "HAND_PLANNING", "note": "recounts the 123-move plan string"},
+  {"l0": 394, "l1": 398, "label": "OTHER", "note": "confirms index alignment"},
+  {"l0": 399, "l1": 430, "label": "HAND_PLANNING", "note": "traces remaining moves, concludes not a win"},
+  {"l0": 431, "l1": 470, "label": "SOLVER", "note": "questions whether plan tool state is desynced"},
+  {"l0": 471, "l1": 586, "label": "SOLVER", "note": "considers RESET resync and plan tool bugs"},
+  {"l0": 587, "l1": 650, "label": "HAND_PLANNING", "note": "re-traces from actual board, checks cells"},
+  {"l0": 651, "l1": 686, "label": "HAND_PLANNING", "note": "finds pushable orange on black at (1,9)"},
+  {"l0": 687, "l1": 715, "label": "HAND_PLANNING", "note": "traces orange path to tile 9"},
+  {"l0": 716, "l1": 720, "label": "OTHER", "note": "concludes plan is correct"},
+  {"l0": 721, "l1": 757, "label": "OTHER", "note": "lists remaining moves to execute"}
+ ]}

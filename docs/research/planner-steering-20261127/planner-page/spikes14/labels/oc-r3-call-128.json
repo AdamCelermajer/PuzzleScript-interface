@@ -1,0 +1,15 @@
+{"file": "oc-r3-call-128.txt",
+ "summary": "The turn reads the level 3 board, works out by hand a 16-phase, 59-action route for the crate with several dead ends, and ends by deciding to read rules.py and call plan instead of playing that route.",
+ "segments": [
+  {"l0": 1, "l1": 11, "label": "OTHER", "note": "reads level 3 grid"},
+  {"l0": 12, "l1": 23, "label": "OTHER", "note": "maps coordinates and goal"},
+  {"l0": 24, "l1": 66, "label": "HAND_PLANNING", "note": "routes player and tests crate pushes"},
+  {"l0": 67, "l1": 84, "label": "HAND_PLANNING", "note": "maps floor clusters and reachability"},
+  {"l0": 85, "l1": 133, "label": "HAND_PLANNING", "note": "searches crate push sequences, dead ends"},
+  {"l0": 134, "l1": 199, "label": "HAND_PLANNING", "note": "writes out 59-action route"},
+  {"l0": 200, "l1": 212, "label": "HAND_PLANNING", "note": "checks each push's floor rule"},
+  {"l0": 213, "l1": 221, "label": "OTHER", "note": "decides to read rules.py, call plan"},
+  {"l0": 222, "l1": 232, "label": "RULES", "note": "checks checkered and player encodings"},
+  {"l0": 233, "l1": 255, "label": "HAND_PLANNING", "note": "writes action sequence P1-P16"},
+  {"l0": 256, "l1": 265, "label": "OTHER", "note": "reflects on plan-only rule"}
+ ]}

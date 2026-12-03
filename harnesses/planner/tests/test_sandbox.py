@@ -1,5 +1,5 @@
-"""The rule file's sandbox (rules_worker.py): the known ways out are refused, ordinary rule files and plan.py files
-still run with the helpers, search and print."""
+"""The rule file's sandbox (rules_worker.py): the known ways out are refused, ordinary rule files still run with
+the helpers."""
 from __future__ import annotations
 
 import json
@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from harnesses.planner import rules, rules_worker
-from harnesses.planner.server import plan_text
+from harnesses.planner.tests.recorded import step_once
 
 DATA = Path(__file__).with_name("data")
 CODE = (DATA / "modality_rules.py").read_text(encoding="utf-8")
@@ -90,15 +90,8 @@ WAYS_OUT = [
 
 @pytest.mark.parametrize("code", WAYS_OUT)
 def test_a_way_out_is_refused(code):
-    result = rules.run(code + STEP, "predict", 5, board=[[0]], actions=["ACTION1"])
+    result = step_once(code + STEP, [[0]])
     assert not result["ok"] and result["error"].startswith("rules.py did not load"), (code, result)
-
-
-def test_the_same_ways_out_are_refused_in_plan_py():
-    for code in ("import os\ndef plan(board):\n    return []\n", "def plan(board):\n    return find.__globals__\n",
-                 "def plan(board):\n    return getattr(search, '__clo' + 'sure__')\n"):
-        result = rules.plan(CODE, STARTS["1"], ACTIONS, 1000, 5, plan_code=code)
-        assert not result["ok"] and "plan.py failed" in result["error"], (code, result)
 
 
 def test_the_helpers_and_search_do_not_hold_the_workers_globals():
@@ -165,7 +158,7 @@ def step(board, action):
 def won(board):
     return count(board, 1) > 0
 '''
-    result = rules.run(code, "predict", 5, board=[[0, 2]], actions=["ACTION1"])
+    result = step_once(code, [[0, 2]])
     assert result == {"ok": True, "boards": [[[1, 2]]]}, result
     check = rules.check(code, [{"i": 1, "action": "ACTION1", "before": [[0, 2]], "after": [[1, 2]], "level_up": False}])
     assert check["ok"] and check["fit"] == 1 and not check["error_count"], check
@@ -234,7 +227,7 @@ def step(board, action):
 def won(board):
     return False
 '''
-    result = rules.run(code, "predict", 5, board=[[0]], actions=["ACTION1"])
+    result = step_once(code, [[0]])
     assert result == {"ok": True, "boards": [[[0]]]}, result
 
 
@@ -281,15 +274,5 @@ assert Point.__module__ == "rules" and far(2) == 4 and K().x == 1 and floor(sqrt
 def step(board, action):
     return copy(board)
 '''
-    result = rules.run(code, "predict", 5, board=[[0]], actions=["ACTION1"])
+    result = step_once(code, [[0]])
     assert result == {"ok": True, "boards": [[[0]]]}, result
-
-
-def test_plan_py_prints_at_its_top_level_and_shows_the_board_where_its_plan_ends():
-    code = 'print("top level")\n\ndef plan(board):\n    print("in plan")\n    return search(board, won)\n'
-    result = rules.plan(CODE, STARTS["1"], ACTIONS, 100_000, 10, plan_code=code)
-    assert result["ok"] and result["won"] is True, result
-    assert "top level" in result["printed"] and "in plan" in result["printed"]
-    text = plan_text(result)
-    rows = "\n".join(" ".join(str(cell) for cell in row) for row in result["final"])
-    assert f"The board where it ends:\n{rows}" in text, text

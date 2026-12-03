@@ -1,0 +1,13 @@
+{"file": "react-r2-call-681.txt",
+ "summary": "After plan() found no route, it traced the box pushes and found the box trapped in the lower-left corner with the player unable to reach the pushing cell, so it decided to reset and plan again from the start, after hand-routing a winning path through the walls.",
+ "segments": [
+  {"l0": 1, "l1": 9, "label": "SOLVER", "note": "questions planner's no-plan result"},
+  {"l0": 10, "l1": 31, "label": "HAND_PLANNING", "note": "traces box pushes up column 1"},
+  {"l0": 32, "l1": 41, "label": "SOLVER", "note": "asks why planner finds nothing; checks won()"},
+  {"l0": 42, "l1": 60, "label": "HAND_PLANNING", "note": "tests whether player can reach (8,1)"},
+  {"l0": 61, "l1": 70, "label": "HAND_PLANNING", "note": "enumerates box pushes; dead end"},
+  {"l0": 71, "l1": 77, "label": "OTHER", "note": "decides to RESET"},
+  {"l0": 78, "l1": 87, "label": "RULES", "note": "lists walls that block known routes"},
+  {"l0": 88, "l1": 114, "label": "HAND_PLANNING", "note": "hand-routes push position (5,3)"},
+  {"l0": 115, "l1": 123, "label": "OTHER", "note": "decides to RESET and plan"}
+ ]}

@@ -1,0 +1,124 @@
+# planner_loop react-r2 call 681 | move 417 | level 4 | 8606 thinking tokens | 123 lines
+L0001| With the current rules, no plan can be found! The reachable state space is 1,145 boards, and none of them satisfy won(). This means that under the model's current wall configuration, the box cannot be pushed onto the door.
+L0002| 
+L0003| The box is at (7,1). To win, the box must end up at (0,3).
+L0004| 
+L0005| Let's think about what could be wrong:
+L0006| 1. The walls we've recorded might be over-blocking the box. But the box only needs to cross the wall on its exit edge — the player's entry edge is the constraint.
+L0007| 2. To push the box up from (7,1), the player needs to be at (8,1). Is (7,1)-(8,1) blocked by a wall? It's not in the wall list. So it should be pushable... unless there's an unverified wall.
+L0008| 3. Wait — but there might be a problem with the box's path. From (7,1), the box needs to reach (0,3). Possible route: (7,1)→(6,1)→(5,1)→(4,1)→(3,1)→(2,1)→(1,1)→(0,1)? Then (0,1)→(0,2)→(0,3). Or via column 1 to (1,1)→(1,2)→(1,3)→(0,3).
+L0009| 
+L0010| To push the box up column 1: the player needs to be below the box each time. The player's entry edges: (8,1)-(7,1), (7,1)-(6,1), (6,1)-(5,1), (5,1)-(4,1), (4,1)-(3,1), (3,1)-(2,1), (2,1)-(1,1), (1,1)-(0,1). Walled: (7,1)-(8,1)? No. (6,0)-(6,1)? Irrelevant (that's a horizontal edge). None of these vertical edges are walled. So it should be possible to push the box up column 1 to (0,1).
+L0011| 
+L0012| But wait — the player needs to get back to the bottom of column 1 to keep pushing. To push the box up from (k,1), the player must be at (k+1,1). After each push, the player ends up at (k,1) (the box's previous position). To push again, the player needs to get from (k,1) to (k+1,1) — i.e., pass by the box's new position (k-1... no wait, the box is at (k-1,1) and the player needs to get to (k+1,1). The player can't go up through the box. The player has to circle around the box on either side: via column 0 or column 2.
+L0013| 
+L0014| Column 0: (7,0)-(8,0)? Unknown. (6,0)-(6,1) is walled (just discovered). (5,0)-(5,1) is walled (just discovered). (4,0)-(3,0) and (4,0)-(5,0) are walled. So column 0 is cut off at row 4, and also (5,0)-(5,1), (6,0)-(6,1) are walled → the player can only reach (7,0), (8,0) from below (via (7,1)-(7,0) or (8,1)-(8,0)).
+L0015| 
+L0016| Column 2: (2,1)-(2,2) is walled, (3,1)-(3,2) is walled. (4,1)-(4,2)? Not walled. (5,1)-(5,2) is walled. (6,1)-(6,2) is walled. (7,1)-(7,2) is walled. (1,1)-(1,2)? Not in the list. (0,1)-(0,2)? Not in the list.
+L0017| 
+L0018| So to circle around the box in column 1, the player can use column 2 at rows ≤ 4 (via (4,1)-(4,2)), but column 2 is cut off from below (5,1)-(5,2) walled, (6,1)-(6,2) walled, (7,1)-(7,2) walled. And from above: (2,1)-(2,2) walled, (3,1)-(3,2) walled, but (1,1)-(1,2) and (0,1)-(0,2) are open.
+L0019| 
+L0020| To push the box up from (7,1) to (6,1), the player needs to be at (8,1). From (8,1), push up: box (7,1)→(6,1), player at (7,1). To push again (box (6,1)→(5,1)), the player needs to be at (7,1)... no wait — to push the box from (6,1) to (5,1), the player needs to be at (7,1). After the first push, the player is at (7,1).
+L0021| 
+L0022| To push the box from (5,1) to (4,1), the player needs to be at (6,1). The player is at (5,1) (the box's old position... no wait: after push 2, the box is at (5,1) and the player is at (6,1).
+L0023| 
+L0024| To push the box from (4,1) to (3,1), the player needs to be at (5,1). The player is at (4,1). The player has to get from (4,1) to (5,1) — but (4,1)-(5,1) is the box's... no, the box is now at (3,1). The player moves from (4,1) to (5,1): is edge (4,1)-(5,1) blocked by a wall? No. But wait, to go down from (4,1) to (5,1) — that's allowed! Because the box is at (3,1), not (5,1).
+L0025| 
+L0026| Ah, I see — I was overthinking. After a push, the player is at the box's previous position, which is below the box's new position. Wait, no: pushing up means the box moves from row r to r-1, and the player moves from r+1 to r. After the push, the player is at r, the box at r-1. To push again, the player needs to be at r (below the box at r-1). The player is already at r! So consecutive upward pushes are possible: just keep pressing ACTION1!
+L0027| 
+L0028| So pushing the box up column 1 from (7,1): the player at (8,1) pushes repeatedly: box (7,1)→(6,1)→(5,1)→(4,1)→(3,1)→(2,1)→(1,1)→(0,1). The player's entry edges: (8,1)-(7,1), (7,1)-(6,1), (6,1)-(5,1), (5,1)-(4,1), (4,1)-(3,1), (3,1)-(2,1), (2,1)-(1,1), (1,1)-(0,1) — none walled. So the box can be pushed all the way to (0,1)!
+L0029| 
+L0030| Then from (0,1), push the box right: to (0,2), (0,3). The player needs to be at (0,0)... to push the box from (0,1) to (0,2), the player at (0,0). Then to push from (0,2) to (0,3), the player at (0,1). The box ends up at the door (0,3). Victory!
+L0031| 
+L0032| Player's route to (0,0): after the final push (box (1,1)→(0,1)), the player is at (1,1). The player needs to get to (0,0): (1,1)→(1,0)? Edge (1,0)-(1,1) — not walled (it's a level 3 wall, a different level!). Then (1,0)→(0,0): edge (0,0)-(1,0) — not walled. OK.
+L0033| 
+L0034| Then push the box right: (0,1)→(0,2): player's entry edge (0,0)-(0,1) not walled. Box to (0,2). Player at (0,1). Push again: (0,2)→(0,3): player's entry (0,1)-(0,2) not walled. Box to (0,3) = door. Victory.
+L0035| 
+L0036| So under my understanding of the rules, it should be solvable. But plan() says there are only 1,145 reachable boards and none satisfy won(). That means either step() is blocking something, or won() is requiring something different.
+L0037| 
+L0038| Hmm wait — maybe won() is checking for the box on top of the door = 11 (box on door sentinel). Let me check the won() function in rules.py. Maybe there's an issue with how the model handles the door tile: when the box moves onto a 9 tile, the cell becomes 11, and won() returns True. Let me look at the code.
+L0039| 
+L0040| Also, maybe there's a bug in my step(): the box's position might be derived from the grid value, and the door at (0,3) is 9. When the box (3/8/10) moves onto the 9, the cell = BOX_ON[floor] = 11 → won() True. That should work.
+L0041| 
+L0042| But wait — how does the box get to (7,1)→(6,1)? The player first needs to get to (8,1). The player is currently at (5,1). Player's route: (5,1)→(4,1)→(3,1)→(2,1)→(1,1)→(0,1)→(0,0)→(1,0)→(2,0)→(3,0)→(4,0)?? (4,0) is walled from both (3,0) and (5,0). Hmm. To reach (8,1): via column 0 from above: (1,0)→(2,0)→(3,0)→(4,0)?? (4,0)-(5,0) is walled, so from above we can't go below row 4 in column 0. Column 1: the box is at (7,1) — the player could pass through column 1 down to (7,1), but can't pass through the box. The only way to (8,1): via (8,0) or via (7,1)→(8,1)? The edge (7,1)-(8,1) — is it walled? Not in the list. So the player could go down column 1: (5,1)→(6,1)→(7,1)?? No wait, (7,1) has the box. To push the box... no. The player can't get to (8,1) unless via (8,0) or from above (7,1). And (7,1) has the box — unless we push the box up first (which is circular), the player can't pass through (7,1).
+L0043| 
+L0044| (8,0): reachable? From (7,0) via (7,0)-(8,0)? Not walled. From (8,1) via (8,0)-(8,1)? Not walled. (7,0): from (7,1)? That's the box. From (6,0)? (6,0)-(6,1) walled, but (6,0)-(7,0)? Not walled. (6,0): from (5,0)? (5,0)-(5,1) walled, (5,0)-(6,0)? Not walled. (5,0): from (4,0)? (4,0)-(5,0) is walled. From (5,1)? Walled. So column 0 below row 4 is unreachable! (5,0) is only accessible from (5,1) [walled] or (4,0) [walled] or (6,0) [unknown]. (6,0) from (5,0) or (6,1) [walled] or (7,0) [unknown]. (7,0) from (6,0), (7,1) [box], (8,0). (8,0) from (7,0), (8,1). So the lower-left pocket {(5,0),(6,0),(7,0),(8,0)} can only be entered from (7,1) [box] or (8,1). Circular — the pocket + (8,1) is unreachable unless from above (7,1).
+L0045| 
+L0046| So to push the box up from (7,1), the player needs to be at (8,1), which requires the lower-left pocket, which is only reachable from (7,1)... which is the box. Dead end?!
+L0047| 
+L0048| Unless the box can be pushed left: from (7,1) to (7,0): the player at (7,2), push left: box (7,1)→(7,0). Then the box is at (7,0). Push up from (7,0) to (6,0): player at (8,0). (8,0) reachable: from (8,1) via (8,0)-(8,1). And (8,1) from (7,1) [now free]! So: push box left to (7,0), go down to (8,0) via (7,1)→(8,1)→(8,0), push box up (7,0)→(6,0)→(5,0)→(4,0)?? (4,0)-(5,0) is walled — the box's exit crosses a wall: no problem! The box can cross! The player's entry edges: (8,0)-(7,0), (7,0)-(6,0), (6,0)-(5,0) — none walled. The box goes (7,0)→(6,0)→(5,0)→(4,0). Then to push the box from (4,0) to (3,0), the player needs to be at (5,0). The player is at (4,0). The player moves down from (4,0) to (5,0): edge (4,0)-(5,0) is walled! The player can't!
+L0049| 
+L0050| The player has to circle around: from (4,0) to (5,0) is... (4,0)-(4,1)? Not walled! The player: (4,0)→(4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,0). Then push the box at (4,0)?? Wait, the player at (5,0)?? The player is at (8,0) — the box is at (4,0). The player has to get to (5,0): from (8,0) up: (8,0)→(7,0)→(6,0)→(5,0). All vertical edges in column 0: (7,0)-(8,0) not walled, (6,0)-(7,0) not walled, (5,0)-(6,0) not walled. OK! The player at (5,0). Push the box (4,0)→(3,0): player's entry (5,0)-(4,0) is walled!! (4,0)-(5,0) is a wall. No-op!
+L0051| 
+L0052| Hmm! So the player can't push the box up from (4,0).
+L0053| 
+L0054| Alternative: push the box from (5,0) to (4,0) — the player's entry (6,0)-(5,0) is not walled, the box crosses (4,0)-(5,0) [walled, no problem]. Box at (4,0). Next push (4,0)→(3,0): player needs to be at (5,0), entry (5,0)-(4,0) walled. Stuck.
+L0055| 
+L0056| Hmm. So column 0 is a dead end at row 4.
+L0057| 
+L0058| Then what about pushing the box left from (7,0)? (7,0) is the leftmost. No.
+L0059| 
+L0060| OK, another route: get the box into (7,1) (the box's current position is exactly (7,1)). Alternative plan: push the box up from (7,1) — needs the player at (8,1) — unreachable (pocket).
+L0061| 
+L0062| Hmm, so with the box at (7,1), is it truly unsolvable? Let me enumerate the box's possible pushes from (7,1):
+L0063| - Up to (6,1): player at (8,1) — unreachable.
+L0064| - Down to (8,1): player at (6,1) — reachable! Box (7,1)→(8,1). Then the box is at (8,1). Pushes: left (8,0): player at (8,2)? Wait, to push left, the player is to the right of the box: (8,2). Then the box is at (8,0): push up: player at (9,0) — out of range! Dead.
+L0065| - Right to (7,2): player at (7,0) — reachable? (7,0) from pocket {(7,0),(8,0)} — from (7,1)?? The box is there. Hmm, (7,0) is only reachable via (6,0) [walled to (6,1)], (7,1) [box], (8,0). And (8,0) via (8,1) [box after move? no, initially the box is at (7,1)], (7,0). Circular again. (8,1) via (7,1) [box] or (8,0). So (7,2): player at (7,0) unreachable.
+L0066| - Actually wait, from (7,1) to push the box right, the player at (7,0)?? No: push right = the box moves right, and the player is on the box's left = (7,0). That's right. Unreachable.
+L0067| 
+L0068| So from (7,1), only a downward push is possible. The box at (8,1) can only be pushed left to (8,0). From (8,0) nothing (can't push up — needs (9,0), out of range). So the box's only fate from (7,1) is: (8,1)→(8,0)→dead. The level is unsolvable in this state!!
+L0069| 
+L0070| I've lost the game — the box is trapped in the lower-left corner. I need to RESET and redo level 4.
+L0071| 
+L0072| Wait, wait. Hold on. Let me double-check the reachability of (8,1). The pocket argument: to get to (8,1), the player has to come from (7,1) [box] or (8,0). (8,0) from (7,0). (7,0) from (6,0) or (8,0). (6,0) from (5,0). (5,0) from (4,0) [walled] or (5,1) [walled]. So the pocket {(5,0),(6,0),(7,0),(8,0),(8,1)} is sealed off from the rest of the board except by (7,1). If the box occupies (7,1), the pocket is sealed. The player is outside the pocket (at (5,1)). Confirmed: the player can't get to (8,1).
+L0073| 
+L0074| So the state is lost. Time for RESET.
+L0075| 
+L0076| But actually, wait — is RESET a good idea? It restores the level's initial state (player at the initial position, box at the initial position). Level 4's initial state: from the handover, the level start — the plan I had initially was: push the box up column 3 from (4,3) to (0,3). Box's initial position is (4,3)? The handover said "box (3) at (4,3)" — that was the current state at that point, and the box hadn't been moved before. Yes, (4,3) is the box's initial position.
+L0077| 
+L0078| After RESET, replay the known-good route — but this time, avoiding the traps we discovered:
+L0079| - Column 4 is blocked at rows 2-3 (2,4)-(3,4) walled).
+L0080| - (2,3)-(2,4), (2,4)-(2,5), (1,3)-(1,4), (1,5)-(2,5), (2,6)-(3,6), (2,5)-(2,6), (3,6)-(3,7), (6,0)-(6,1), (5,0)-(5,1) all walled.
+L0081| 
+L0082| After reset, the player is at the initial position — where was that? From the handover: at the start of level 4, the player's initial position was... the summary said "player=5 at (0,3) on top of the 9-door" at the point of the handover — but that was mid-level. Hmm, what's the level 4 initial position? I don't have it directly. The first move in the 13-move plan at the handover was ACTION1, ACTION4 — and before that, the player was somewhere. The initial grid of level 4... I don't have it. I'll know after RESET — I can observe.
+L0083| 
+L0084| Actually, let me think about what the winning route was before I broke it. The original 13-move plan at the handover: from the player's position, ACTION1, ACTION4, [then] ACTION4, ACTION2×5, ACTION3, ACTION1×4. The player started the level at (1,2)?? ACTION1: (1,2)→(0,2), ACTION4: (0,2)→(0,3), ACTION4: (0,3)→(0,4), ACTION2×5: down column 4 to (5,4), ACTION3: (5,4)→(5,3), ACTION1×4: push the box (4,3)→(3,3)→(2,3)→(1,3)→(0,3).
+L0085| 
+L0086| But now we know that the downward move (2,4)→(3,4) in column 4 is walled! That plan would have failed at that point (just as it actually did — it was the 13-move in-progress plan that got stuck). So the original plan was already broken. Ugh.
+L0087| 
+L0088| OK so after RESET, I need a new winning route that respects all discovered walls. Let me think about what's known:
+L0089| 
+L0090| Box at (4,3), door at (0,3). The direct push-up route through column 3: push from (5,3) — box path (4,3)→(3,3)→(2,3)→(1,3)→(0,3). Player entry edges: (5,3)-(4,3), (4,3)-(3,3), (3,3)-(2,3), (2,3)-(1,3) — none walled! The box's exits: (3,3)-(4,3), (2,3)-(3,3), (1,3)-(2,3), (0,3)-(1,3) [walled — no problem]. So if I can get the player to (5,3) while the box is at (4,3), 4 pushes = victory.
+L0091| 
+L0092| How to get to (5,3)? (5,3) is adjacent to: (5,2) [walled], (5,4) [open], (6,3) [open? (6,2)-(6,3) walled, (6,3)-(7,3) walled, (6,3)-(6,4) walled, (5,3)-(6,3) not walled], (4,3) [box]. So enter (5,3) from (5,4) or (6,3).
+L0093| 
+L0094| (5,4): from (4,4) [open], (5,5) [walled], (6,4) [walled], (5,3). (4,4): from (3,4) [open], (4,3) [box initially], (4,5) [walled], (5,4). (3,4): from (2,4) [walled (2,4)-(3,4)], (3,3) [open? (3,3)-(3,4) not walled], (3,5) [open? (3,5)-(3,4) not walled], (4,4). Hmm (2,4)-(3,4) walled. (3,5): from (2,5)? (2,5)-(3,5) not walled. (2,5): from (1,5)? Walled. (2,6)? Walled. (2,4)? Walled. (3,5)? Circular. (3,5) from (3,6): (3,6)-(3,7) walled... (3,5)-(3,6) not walled. (3,6): from (2,6)? Walled. (3,7)? Walled. (4,6): not walled. (4,6): from (4,5)? Walled. (4,7): not walled. (5,6): not walled. (4,7): from (3,7)? Walled. (4,8)? (4,7)-(4,8)? Hmm not in the wall list... wait (3,8)-(4,8) walled, (4,7)-(4,6) walled, (4,7)-(5,7) walled. (4,7)-(4,8) not in the list. (5,6): from (5,5)? Walled? (5,5)-(5,6)? Not in the list. (5,6) from (4,6) [open], (5,7) [(5,7)-(5,6)? Not in list], (6,6) [open].
+L0095| 
+L0096| So the route to (5,4) after reset: the player's initial position (probably near the top) → ... → (4,4) via (3,4)→? (3,4) is reachable from (3,3) or (3,5). (3,3): from (2,3)? Walled (2,3)-(3,3)?? Wait (2,2)-(2,3) walled, (3,2)-(3,3) walled. (3,3)-(2,3) not walled. (2,3): from (1,3)? Walled (1,3)-(1,4)? No that's (1,3)-(1,4). (2,3)-(1,3)? Not walled! (2,3)-(2,4) walled, (2,3)-(2,2) walled. (1,3): from (0,3)? Walled. From (1,2)? Walled. From (1,4)? Walled. From (2,3). Circular!
+L0097| 
+L0098| Hmm, so (1,3) and (2,3) are only reachable from... (2,3) from (3,3) or (1,3) — both circular. So the {(1,3),(2,3)} pocket is only reachable from (3,3). And (3,3) from (3,4) or (4,3) [box] or (3,2) [walled] or (2,3).
+L0099| 
+L0100| So: (3,4)→(3,3)→(4,3)? The box is at (4,3) — moving down from (3,3) would push the box down to (5,3)! Oh. Interesting: player at (3,3), push down: box (4,3)→(5,3), player at (4,3). Then the box is at (5,3), door at (0,3) — pushing the box up from (6,3): player at (6,3), entry (6,3)-(5,3) not walled. The box's path going up: (5,3)→(4,3)→(3,3)→(2,3)→(1,3)→(0,3): crosses (4,3)-(5,3)? No problem... the box's exit edges are unchecked anyway. Pushes: the player's entry edges are (6,3)-(5,3), (5,3)-(4,3), (4,3)-(3,3), (3,3)-(2,3), (2,3)-(1,3) — none walled! So 5 pushes = victory. The player needs to be at (6,3): from (6,4) [walled], (6,2) [walled], (7,3) [walled], (5,3) [box]. Dead! (6,3) is sealed by walls! (6,2)-(6,3), (6,3)-(7,3), (6,3)-(6,4) all walled. Only open edge: (5,3)-(6,3). So the player can only enter (6,3) from (5,3). And (5,3) initially has the box. After pushing the box down to (5,3), the player is at (4,3). To get to (6,3): (4,3)→(5,3)? That's the box. Stuck. The route of pushing the box down fails.
+L0101| 
+L0102| Back to the main route: the player needs to reach (5,3) from (5,4) or (6,3) [sealed] → via (5,4). And (5,4) from (4,4) → from (3,4) → from (3,5) or (3,3). (3,3) from (3,4) circular, or (2,3) [pocket: (1,3),(2,3) only reachable from (3,3) — circular]. So (3,4) has to come from (3,5). (3,5) from (3,6) or (2,5) [walled from (1,5),(2,6); (2,5)-(3,5) open but (2,5) only reachable from (3,5)] → (3,6) → (4,6) or (3,7) [walled] or (2,6) [walled] → (4,6) → (4,7) or (5,6) → (4,7) → (4,8)? Or (5,7) [walled] or (3,7) [walled] → (4,8) → (4,9)? Hmm (4,8)-(4,9) not walled? Not in list. (4,9): from (3,9)? (3,8)-(3,9) walled, (3,9)-(4,9) not in list. (4,10): (4,9)-(4,10)? Not in list. (5,6) → (5,7)? (5,7)-(5,6) not walled? Not in the list. (5,7) from (4,7)? Walled, (5,8) walled, (6,7) [walled? (6,7)-(6,8) walled but (5,7)-(6,7) not in list], (5,6).
+L0103| 
+L0104| So the reachable corridor to (3,5) is from the right/bottom: e.g., ... → (5,6) → (4,6) → (3,6) → (3,5) → (3,4) → (4,4) → (5,4) → (5,3) → then 4 upward pushes.
+L0105| 
+L0106| But wait — (5,6): how does the player get there? From (4,6) [circular] or (6,6) [open? (6,6)-(6,7)? Not in list. (6,6)-(6,5)? Not in list. (6,6)-(7,6)? (7,6)-(8,6) walled, (6,6)-(7,6) not in list. (5,6)] or (5,7) or (5,5) [walled]. (6,6): from (6,5), (6,7), (7,6), (5,6). (6,5): from (6,4) [walled], (6,6), (5,5) [walled], (7,5). (6,7): from (6,8) [walled], (5,7), (7,7) [(7,7)-(8,7) walled, (6,7)-(7,7) not in list], (6,6). (7,5): from (7,4), (7,6), (6,5), (8,5) [(7,5)-(8,5) walled]. (7,4): from (7,3), (7,5), (6,4) [walled], (8,4) [(7,4)-(8,4) walled]. (7,3): from (7,2) [walled], (7,4), (6,3) [sealed], (8,3) [(7,3)-(8,3) walled]. (7,2): from (7,1), (7,3), (6,2) [walled], (8,2) [(7,2)-(8,2) walled]. (7,1): from (7,0), (7,2), (6,1), (8,1). (6,1): from (5,1), (6,0) [walled], (6,2) [walled], (7,1). (5,1): from (4,1), (5,0) [walled], (5,2) [walled], (6,1). (4,1): from (4,2) [open!], (3,1) [walled], (4,0) [walled], (5,1). (4,2): from (4,3) [box], (3,2) [walled], (4,1), (5,2) [walled]. (4,3) = box.
+L0107| 
+L0108| Hmm, so the lower half is connected: (4,2)→(4,1)→(5,1)→(6,1)→(7,1)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(6,6)→(5,6)→(4,6)→(3,6)→(3,5)→(3,4)→(4,4)→(5,4)→(5,3) → push up ×4 → victory.
+L0109| 
+L0110| And the upper half connects to (4,2): (4,2) from (3,2)? Walled. From the initial player position... the player's initial position is unknown — after RESET, observe. Probably up top (near (0,2)?). From the top: (1,2)→(2,2)→(3,2)?? (3,1)-(3,2) walled, (3,2)-(4,2)? Not in list! So (3,2)→(4,2) is open! And (2,2)→(3,2)? (2,2)-(3,2) not in list. (1,2)→(2,2)? Not in list. (0,2)→(1,2)? Not in list.
+L0111| 
+L0112| So the full winning route: player's initial position → (0,2)/(1,2)/(2,2)/(3,2) → (4,2) → (4,1) → (5,1) → (6,1) → (7,1) → (7,2) → (7,3) → (7,4) → (7,5) → (6,5) → (6,6) → (5,6) → (4,6) → (3,6) → (3,5) → (3,4) → (4,4) → (5,4) → (5,3) → A1×4 → victory!
+L0113| 
+L0114| That's about 21 moves + the initial approach. Much better than my previous mistakes.
+L0115| 
+L0116| But — the instructions say: don't plan moves in my head; write the guess into rules.py and call plan. If plan() can't find a plan from the current (lost) state, the fix is: RESET, and then plan() from the reset state. The current state is lost (box trapped), so RESET is the move. Then plan() should find the route — my rules model knows all the walls and should find a route equivalent to the one above.
+L0117| 
+L0118| Actually wait, let me double-check that plan() failed for the right reason. It said "your rules reach 1,145 boards from here, none satisfies won()." Yes — the box is trapped in the corner, so it's unsolvable under the rules. Correct.
+L0119| 
+L0120| So: do RESET, then plan, then play.
+L0121| 
+L0122| Also, let me record in rules.py the lesson: the pocket {(5,0),(6,0),(7,0),(8,0),(8,1)} is sealed off except by (7,1) — the walls (4,0)-(5,0), (5,0)-(5,1), (6,0)-(6,1), (7,1)-(7,2) form the seal. Not strictly needed for step(), but worth a comment. Actually, more importantly: I should double-check the won() function to make sure it handles the box on top of the door. Let me read all of rules.py.
+L0123| 

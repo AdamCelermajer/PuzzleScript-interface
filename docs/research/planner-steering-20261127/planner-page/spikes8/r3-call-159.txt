@@ -1,0 +1,135 @@
+# planner_loop r3 call 159 | move 110 | level 3 | 3515 thinking tokens | 134 lines
+L0001| The plan is saying that from the current board, there is no path to a winning board in the model. But I manually constructed a 9-push solution! Let me check what the model is doing.
+L0002| 
+L0003| Wait—the problem might be this: my step() models "player" movement on dark tiles, and _legal uses WHITE={1,0}, DARK={2}, CHECK={4}. Dark-to-dark movement: (a in WHITE) != (b in WHITE) → False==False → True ✓. Checker bridge ✓. This should work.
+L0004| 
+L0005| Hmm, let me debug with a simple script: from the current board, apply my manual solution and see where the model gets stuck.
+L0006| 
+L0007| Current board:
+L0008| ```
+L0009| 2 2 2 2 2 2
+L0010| 2 1 1 2 1 2
+L0011| 2 1 7 1 1 2
+L0012| 2 2 0 2 1 1
+L0013| 4 2 8 2 1 1
+L0014| 1 1 1 1 1 1
+L0015| ```
+L0016| Player (2,2)! Wait—no. Wait. In the observation after m110, the player is at (5,2) (row 5: `1 1 7 1 1 1`)! Let me re-read the observation:
+L0017| 
+L0018| ```
+L0019| 2 2 2 2 2 2
+L0020| 2 1 1 2 1 2
+L0021| 2 1 7 1 1 2      <- is the player at (2,2)??
+L0022| 2 2 0 2 1 1
+L0023| 4 2 8 2 1 1
+L0024| 1 1 7 1 1 1      <- there's a 7 here too?
+L0025| ```
+L0026| 
+L0027| No no, let me look at the actual last observation again:
+L0028| 
+L0029| grid:
+L0030| 2 2 2 2 2 2
+L0031| 2 1 1 2 1 2
+L0032| 2 1 7 1 1 2
+L0033| 2 2 0 2 1 1
+L0034| 4 2 8 2 1 1
+L0035| 1 1 1 1 1 1
+L0036| 
+L0037| Wait, that was the observation at the start of the level (after m102). The player was at (2,2). Then I moved: R R D D D L L (m103–m109) to reach (5,2), and at m110 I pushed up but it was blocked—the player stayed at (5,2). The grid in the last observation (after m110):
+L0038| ```
+L0039| 2 2 2 2 2 2
+L0040| 2 1 1 2 1 2
+L0041| 2 1 1 1 1 2
+L0042| 2 2 0 2 1 1
+L0043| 4 2 8 2 1 1
+L0044| 1 1 7 1 1 1
+L0045| ```
+L0046| Player is at (5,2). Right. So the current board is the one where the player is at (5,2).
+L0047| 
+L0048| My manual solution from (5,2): walk L,L,U,U,R,D to (4,1); push E; push E; walk to (5,4); push N; walk to (3,5); push W; walk to (4,3); push N; walk to (2,4); push W; push W; walk to (1,1); push S; walk to (3,0); push E → box lands on the pad.
+L0049| 
+L0050| Why does the model say no plan? Let me trace step() through this sequence and find where it breaks. Possible issues:
+L0051| 
+L0052| 1. (5,0)→(4,0) checker move: _legal(1, 4): b is in CHECK → True ✓.
+L0053| 2. (4,0)→(3,0): _legal(4, 2): a is in CHECK → b is in WHITE or DARK → True ✓.
+L0054| 3. (3,0)→(3,1) dark-to-dark ✓. (3,1)→(4,1) ✓.
+L0055| 4. Push E: player (4,1) dark → box (4,2) code 8, UNDER=2: _legal(2,2) → (a in WHITE)=False == (b in WHITE)=False → True ✓ allowed. Box → (4,3): _box_code(base(2)=2, (4,3) in pads? pads={(3,2)} no) → 8 ✓. Player → (4,2): under_old=2 → BASE_PLAYER[2]=5 ✓.
+L0056| 5. Push E again: player (4,2) base 2 → box (4,3) base 2: _legal(2,2) ✓. Box → (4,4): base 1 → code 3. Player → (4,3): BASE_PLAYER[2]=5 ✓.
+L0057| 6. Walk (4,3)→(4,2)→(4,1)→(4,0)→(5,0)→(5,1)→(5,2)→(5,3)→(5,4): dark-to-dark, dark-to-checker, checker-to-white ✓.
+L0058| 7. Push N: player (5,4) white → box (4,4) base 1: _legal(1,1) ✓. Box → (3,4): base 1 → 3. Player → (4,4): 7 ✓.
+L0059| 8. Walk (4,4)→(4,5)→(3,5) ✓ white.
+L0060| 9. Push W: player (3,5) → box (3,4) base 1 ✓. Box → (3,3): base 2 → 8. Player → (3,4): 7 ✓.
+L0061| 10. Walk to (4,3): (3,4)→(4,4)→(5,4)→(5,3)→(5,2)→(5,1)→(5,0)→(4,0)→(3,0)→(3,1)→(4,1)→(4,2)→(4,3) ✓ (white, then via checker, then dark-to-dark).
+L0062| 11. Push N: player (4,3) base 2 → box (3,3) base 2 ✓. Box → (2,3): base 1 → 3. Player → (3,3): 5 ✓.
+L0063| 12. Walk to (2,4): (3,3)→(4,3)→(4,2)→(4,1)→(4,0)→(5,0)→(5,1)→(5,2)→(5,3)→(5,4)→(4,4)→(3,4)→(3,5)→(2,5)→(2,4) ✓.
+L0064| 13. Push W: player (2,4) white → box (2,3) base 1 ✓. Box → (2,2): base 1 → 3. Player → (2,3): 7 ✓.
+L0065| 14. Push W: player (2,3) → box (2,2) base 1 ✓. Box → (2,1): 3. Player → (2,2): 7 ✓.
+L0066| 15. Walk to (1,1): (2,2)→(1,2)→(1,1) ✓.
+L0067| 16. Push S: player (1,1) white → box (2,1) base 1 ✓. Box → (3,1): base 2 → 8. Player → (2,1): 7 ✓.
+L0068| 17. Walk to (3,0): (2,1)→(2,2)→(2,3)→(2,4)→(2,5)→(3,5)→(4,5)→(5,5)→(5,4)→(5,3)→(5,2)→(5,1)→(5,0)→(4,0)→(3,0) ✓.
+L0069| 18. Push E: player (3,0) base 2 → box (3,1) base 2 ✓. Box → (3,2): base 0, (3,2) is in pads → code 0 (absorbed). Player → (3,1): base 2 → 5 ✓. Box disappears → won() is True ✓.
+L0070| 
+L0071| In the model, this should work! Then why "no plan"? The plan only searched 137 boards—extremely few. The search space is small... something is preventing most of the moves. Wait—"reaches 137 boards from here"—the number of reachable distinct board states under my rules is only 137? On a 6×6 with the player free to move, that's far too few (player position alone gives tens of states). So my step() is blocking almost everything! There must be a bug—most moves are getting blocked.
+L0072| 
+L0073| Let me look at step() again...
+L0074| 
+L0075| ```python
+L0076|     blocked = not (0 <= nr < H and 0 <= nc < W)
+L0077|     if not blocked and board[nr][nc] in PLAYER_BASE:
+L0078|         blocked = True
+L0079| ```
+L0080| 
+L0081| Oh my god. `board[nr][nc] in PLAYER_BASE`—PLAYER_BASE = {5: 2, 6: 4, 7: 1}. `in` on a dict checks keys: so if the tile is 5, 6, or 7 → blocked. That's correct (you can't move onto a tile where the player is). Hmm, that's fine.
+L0082| 
+L0083| Wait, actually, that check is... in the current board, the player is at (5,2) with code 7. If the plan tries to move to (5,2)... it's blocked, correct.
+L0084| 
+L0085| Hmm, what else... let me check _legal once more:
+L0086| 
+L0087| ```python
+L0088| def _legal(a, b, action=None):
+L0089|     if b in CHECK:
+L0090|         return True
+L0091|     if a in CHECK:
+L0092|         return b in WHITE or b in DARK
+L0093|     if (a in WHITE) != (b in WHITE):
+L0094|         return False
+L0095|     return True
+L0096| ```
+L0097| 
+L0098| a=1 (white), b=1: (True != True)=False → True ✓. a=2, b=2: (False != False) → True ✓. a=1, b=2: True != False → False (blocked) ✓. a=4, b=1: b is not CHECK, a is CHECK → b is in WHITE → True ✓. a=1, b=4: b is CHECK → True ✓. a=4, b=2: True ✓. a=2, b=4: True ✓.
+L0099| 
+L0100| Looks correct. So why only 137 boards? Let me actually run the plan's search myself with a debug script... no wait—the issue might be in how the plan is invoked: "plan uses rules.py to find an action from the current board"—the current board—how does the plan know the current board? From _MEM? Or from the harness tracking it via my step()? If the harness tracks the board by feeding observations through my step()... the current board should be the one after m110, with the player at (5,2).
+L0101| 
+L0102| Hmm, wait, maybe the issue is: _MEM state. _MEM["last"] etc. don't block movement. _MEM["pads"]—no problem.
+L0103| 
+L0104| Anyway, let me write a debug script: reproduce the current board, run my step() through a BFS, count the reachable states, and check specific moves like (5,2)→(5,1) left.
+L0105| 
+L0106| Actually—oh. I think I've got it. `if not blocked and board[nr][nc] in PLAYER_BASE: blocked = True`. PLAYER_BASE has keys 5, 6, 7. But the box codes 3, 8, 9... 3 is not in PLAYER_BASE's keys {5,6,7} ✓. No problem.
+L0107| 
+L0108| Hmm, what about `ORANGE = {3, 8, 9}`? box_pos finds 8 at (4,2) ✓.
+L0109| 
+L0110| Let me look at the push branch:
+L0111| ```python
+L0112|     if not blocked and board[nr][nc] in ORANGE:
+L0113|         br, bc = nr + dr, nc + dc
+L0114|         if not (0 <= br < H and 0 <= bc < W) or board[br][bc] in PLAYER_BASE:
+L0115|             blocked = True
+L0116|         elif not _legal(base(board[r][c]), base(board[nr][nc])):
+L0117|             blocked = True
+L0118| ```
+L0119| 
+L0120| base(board[nr][nc]): board[nr][nc] is a box code (3/8/9) → base() returns it as-is (not in PLAYER_BASE) → base(8)=8!! Then _legal(a, 8): 8 is not in CHECK; a is not in CHECK either; (a in WHITE) != (8 in WHITE) → 8 is not in WHITE → if a is white: True != False → False → blocked!!! Bug: in the push branch I'm using `base(board[nr][nc])`, which is the box's code, not the base under the box! I fixed `under_old` with UNDER[], but I left `_legal(base(board[r][c]), base(board[nr][nc]))`—base() doesn't unwrap box codes! It should be UNDER[board[nr][nc]].
+L0121| 
+L0122| So in the model, when the player is white and the box code is 8: _legal(1, 8) → blocked. And when the player is dark and the box is 8: _legal(2, 8): (2 in WHITE)=False, (8 in WHITE)=False → False != False → True → allowed ✓ (by accident!). That's why the earlier replay "predicted all 107 moves correctly": at m81/m82 the player was dark → the box was 8 → allowed by accident ✓; m110: player white, box 8 → blocked ✓ (correct result, but for the wrong internal reason—well, the result was right). But now in planning: a white player pushing a box on white (code 3): _legal(1, 3): 3 is not in WHITE (WHITE={1,0})! → True != False → blocked!!! So the model forbids a white player from pushing a white box—killing most of the search (only 137 boards: only dark-player pushes and plain white movement...).
+L0123| 
+L0124| Wait, then how did the m102 replay pass? The player (0,0) in lvl1 is... white? Pushing a box (1,0) code 3: _legal(1,3) → blocked → but the actual m102 push succeeded → the replay should flag m102 as wrong! The check says all 107 are correct... hmm! Unless (0,0) in lvl1 is dark: _legal(2,3): (2 in WHITE)=False; (3 in WHITE)=False → True → allowed ✓ lucky. So (0,0) in lvl1 is dark. And the m64 replay: the player (2,0) in lvl0 pushes a box (1,0)—what's the box code in lvl0? If it's 3 (white): the player must be dark for it to pass → (2,0) in lvl0 is dark. If the box is 8: the player is dark. Either way, (2,0) in lvl0 is dark. No problem—plausible, and the replay passed, so it's consistent.
+L0125| 
+L0126| Fix: in the push branch, use UNDER[board[nr][nc]] as the box's base for _legal.
+L0127| 
+L0128| ```python
+L0129|         elif not _legal(base(board[r][c]), UNDER[board[nr][nc]]):
+L0130|             blocked = True
+L0131| ```
+L0132| 
+L0133| Let me fix it and re-plan.
+L0134| 

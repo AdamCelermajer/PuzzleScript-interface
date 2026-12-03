@@ -1,0 +1,162 @@
+# planner_loop r3 call 248 | move 169 | level 4 | 11333 thinking tokens | 161 lines
+L0001| The checker is flagging 3 moves where my one-way rule predicts a move but observation shows blocked (or something else). Let me look:
+L0002| 
+L0003| Move 8 ACTION3: "predicted vs real: (0,1) 7->1, (0,2) 2->5". So the prediction: player moves from (0,2)? Wait, "7->1" at (0,1) means the predicted new board has code 1 (empty white) at (0,1) — player left there. And (0,2) 2->5 means the prediction has player on top of dark at (0,2). So the prediction: player was at (0,1) [code 7, on top of white] and moved left (ACTION3) to (0,2) [dark, code 2]. Real: blocked (board unchanged).
+L0004| 
+L0005| So a real move where player on white (0,1) tried to move left to dark (0,2) was blocked. This is consistent with white→dark being forbidden. Why did the checker flag this as "wrong prediction"? Because… my step() predicted this move was legal (dark→white? no wait).
+L0006| 
+L0007| Hold on. (0,1)=7 is player-on-white, (0,2)=2 is dark. ACTION3 = left. Player moves from (0,1) to (0,2): white→dark. Under one-way, this is forbidden. But the prediction shows player moved: (0,1) 7->1 (player's white tile reverts to empty white), (0,2) 2->5 (player appears on dark). So step() predicted success?! Why?
+L0008| 
+L0009| Oh wait. Maybe (0,2) is… in that level, (0,2) might be dark=2, but is that level's (0,1) actually a PAD? If (0,1) is pad-on-white (0), player code is 7, base is 0 (WHITE). a=0 (pad, white family). Hmm, `_legal(0, 2)`: b=2 is not CHECK/PADS. a=0 in PADS? Yes! `a in CHECK or a in PADS` → `return b in WHITE or b in DARK or b in CHECK or b in PADS` → b=2 in DARK → True. So moving from pad to dark is legal under "pad is bridge". And real: blocked!
+L0010| 
+L0011| So these 3 moves show: player on PAD (white pad, code 7 overlay) moved to adjacent DARK tile → BLOCKED. That refutes the "pad is full bridge" hypothesis — at least pad→dark is blocked. Interesting! So pad behaves by family: pad-on-white is white family, not a bridge.
+L0012| 
+L0013| Let me verify each:
+L0014| - Move 8: (0,1) 7, (0,2) 2, ACTION3. If (0,1) is white pad (0) → player 7. a=0. Prediction legal (pad bridge), real blocked.
+L0015| - Move 20: same cells — probably retry.
+L0016| - Move 41: (2,2) 7->1, (2,3) 2->5: player on (2,2) moved right (ACTION4)? no — ACTION3 = left. Hmm, "move 41 ACTION3: (2,2) 7->1, (2,3) 2->5". Player leaves (2,2) (7→1) and appears on (2,3)?? But ACTION3 is left (dc=-1). If player is at (2,3) and moves left to (2,2), prediction should be (2,3) 7→? and (2,2) →5. But it says (2,2) 7->1 and (2,3) 2->5 — player leaves (2,2) and goes to (2,3)?? That's rightward = ACTION4. Unless in that level the player was at (2,3)… no, 2->5 means (2,3) became player-on-dark=5.
+L0017| 
+L0018| Hmm wait, maybe I'm reading the diff format wrong. "predicted vs real: (cell) pred->real" format. So (0,1): predicted 7, real 1. (0,2): predicted 2, real 5?? No wait — if real is 5 at (0,2) then in reality the player did move to (0,2) and my prediction didn't. Hmm! So the diff shows cells where predicted board ≠ real board, in "pred->real" format.
+L0019| 
+L0020| Move 8: (0,1) 7->1: predicted player at (0,1), real empty white at (0,1). (0,2) 2->5: predicted empty dark at (0,2), real player-on-dark at (0,2). So real: player is at (0,2) — the move succeeded. Predicted: player stayed at (0,1) — predicted blocked!
+L0021| 
+L0022| So under the two-way model… no wait, the previous model (two-way) predicted all 165 correctly. Now under one-way, move 8 ACTION3 is: prediction is… wait, which model generated these predictions? The checker runs the current (one-way) rules.py against history. One-way rule predicts blocked (7 stays at (0,1)) — why? ACTION3 from (0,2) to (0,1)??
+L0023| 
+L0024| Hmm, let me redo: if player was at (0,2) [on top of dark, code 5] and ACTION3 (left) → (0,1) [white or white-pad, code 1/0]. One-way: a=dark, b=white/pad: legal → predict success: (0,2) 5→2 (empty dark), (0,1) 1→7 (player on white). But diff says predicted (0,1)=7, real (0,1)=1, and predicted (0,2)=2, real (0,2)=5. So predicted = success with player ending at (0,1)?? No: predicted (0,1)=7 means predicted player at (0,1). Real (0,1)=1 means in reality no player there. Predicted (0,2)=2, real (0,2)=5: real player at (0,2).
+L0025| 
+L0026| So: player was at (0,2), tried ACTION3 to (0,1), real = blocked (player stayed at (0,2)), my one-way rule predicted success (dark→white is allowed!). So these 3 moves are real dark→white (or dark→pad-on-white) moves that were blocked!
+L0027| 
+L0028| This directly refutes the one-way hypothesis?! Wait wait. Let me confirm what (0,1) was in that level. If (0,1) is white pad (0): player on dark (0,2) moves to pad (0,1): one-way rule: b=0 is in PADS → immediately True → legal. Real: blocked. So dark→PAD (white) is blocked?! But in lvl0 the box entered the pad from below (box entry is unrestricted), and the pad-as-bridge for the player was a guess. Hmm, so the player can't step onto pad from dark either?
+L0029| 
+L0030| Hold on. Let me look at the actual history. I need the actual board at moves 8, 20, 41. Let me check if I have a move log file. According to the summary, notes.md is stale (level 1 era) but there may be a move log. Let me check the files in the folder.
+L0031| 
+L0032| Actually, the checker's output is telling me the direction: one-way (dark→white allowed) makes 3 past moves that were blocked in reality get predicted as legal. So those 3 moves were:
+L0033| 1. Move 8: (0,2)→(0,1): dark→white/pad, blocked in reality.
+L0034| 2. Move 20: same.
+L0035| 3. Move 41: (2,2)→(2,3)? wait — let me parse again: (2,2) 7->1: predicted player at (2,2)?? No: predicted (2,2)=7 (player-on-white), real (2,2)=1 (empty white). (2,3) 2->5: predicted empty dark at (2,3), real player-on-dark at (2,3). So player was at (2,3) [dark], ACTION3 (left) to (2,2) [white] — blocked in reality. Predicted as success under one-way.
+L0036| 
+L0037| Hmm wait, that's weird: player at (2,3) on dark (5), moving left to (2,2) white (7→1 means (2,2) has player in prediction). ACTION3=left: from (2,3) to (2,2). Yes! Player at (2,3) moved left to (2,2): dark→white, blocked in reality.
+L0038| 
+L0039| Hmm, so in the past (level 0/1/2?) there are 3 blocked dark→white attempts. That kills one-way in the "dark→white is allowed" form!
+L0040| 
+L0041| But wait — maybe those tiles (0,1) and (2,2) were white pads, not plain white. Player on dark moving to pad… if pad is white family and the rule is family-based: dark→white-pad should also be blocked (white family!). And dark→plain-white is also blocked. So "family rule is two-way" holds for those. But then lvl4 is unsolvable per BFS…
+L0042| 
+L0043| Unless the bridge in lvl4 is something else: like the checker tile! In lvl4, to push the box up column 3 from below, player needs (5,3) white. Player at (4,2) checker: checker→white is always legal! Wait, why did I think the plan needed dark→white? Let me redo!
+L0044| 
+L0045| 8-move plan: A4 A4 → player (4,2) checker, box (4,3) white. Then to push box up, player needs (5,3). From checker (4,2):
+L0046| - A2: (4,2)→(5,2) dark [checker→dark OK]. Then A4: (5,2)→(5,3) white = dark→white (blocked per history!).
+L0047| - Or: A1: (4,2)→(3,2) dark; then (3,2)→(3,3) white: dark→white blocked.
+L0048| - Or: from checker (4,2) directly A4? That pushes the box to (4,4). No good.
+L0049| - Or: player back to (4,1) white [checker→white OK], then (4,1)→(5,1) white, (5,1)→(5,2) white→dark blocked. (5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)→… going down row 8: (8,3) white, (8,4) white… can row 8 reach (5,3)? Column 3: (8,3) white, (7,3) dark, (6,3) white. (8,3)→(7,3) white→dark blocked. Column 4: (8,4) white, (7,4) dark, (6,4) dark, (5,4) white, (4,4) white. (8,4)→(7,4) blocked. Column 5: (8,5) white, (7,5) dark, blocked. Column 6: (8,6) white, (7,6) dark, blocked. Column 7: (8,7) white, (7,7) dark, blocked. Column 8: (8,8) white, (7,8) white!, (6,8) white, (5,8) white, (4,8) white, (3,8) dark… wait r3: "2 1 2 1 1 1 1 2 2 1 1" → (3,8)=2 dark. Hmm, (3,8) dark. (2,8)? r2: "2 1 2 1 2 1 2 2 2 1 1" → (2,8)=2. So white pocket: (8,8),(7,8),(6,8),(5,8),(4,8),(4,9),(4,10),(3,9),(3,10),(2,9),(2,10),(5,9)… this pocket is far from (5,3). To reach (5,3) from this pocket: (4,8)→(4,7) white→dark? r4c7=1 white! r4: "P B . 1 1 2 2 1 1 1 1" → (4,7)=1. (4,7)→(4,6)? r4c6=2 dark, blocked. (4,7)→(3,7)? r3c7=2 dark, blocked. So that pocket is sealed off by dark. Can't reach (5,3).
+L0050| 
+L0051| So under the two-way family rule, the white pocket containing (5,3) {(4,3),(4,4),(5,3),(5,4),(6,3),(3,3),(2,3),(1,3),(3,4),(3,5),(3,6),(2,5),(2,3)} — wait (2,5)=1 white, (3,5)=1, (3,6)=1, (1,3)=1. To enter this pocket: from the checker (4,2)→(4,3) white: OK! The player can enter (4,3) via the checker! Then (4,3)→(5,3) white→white OK!!
+L0052| 
+L0053| Oh! I was an idiot. From the checker at (4,2), the player can go right… no wait, (4,3) is the box's position after A4 A4. Box at (4,3). Player at checker (4,2). To step on (4,3) pushes the box to (4,4). No good.
+L0054| 
+L0055| But: how about only 1 push to put the box at (4,2)? No wait, then the box is on the checker…
+L0056| 
+L0057| Let me re-plan with the real constraints:
+L0058| - The box must end at (0,3) pad.
+L0059| - To push the box up column 3 from (4,3) to (0,3), player must be at (5,3), which requires entry via white→white chain: the pocket {(4,3),(4,4),(5,3),(5,4),(6,3),(3,3),(2,3),(1,3),(3,4),(3,5),(3,6),(2,5)} — wait (2,5)=1 white, (3,5)=1, (3,6)=1, (1,3)=1. Can (5,3) be reached without white→dark or dark→white? The pocket's boundary: (4,3)←checker (4,2) [bridge OK], (1,3)←pad (0,3) [if pad is walkable?], (4,4)→(4,5)? r4c5=2 dark no. (6,3)→(7,3) dark no. (3,6)→(3,7) dark no. (5,4)→(5,5)? r5c5=2 dark no. So the only entry to the pocket is via the checker (4,2)→(4,3). And when the box is at (4,3), that entry is blocked by the box!
+L0060| 
+L0061| So: to push the box up column 3, box must be at (4,3) with player at (5,3) — but the only way to (5,3) is through (4,3) (via checker) — which is the box itself. Deadlock… unless the box temporarily vacates (4,3)!
+L0062| 
+L0063| Idea: push the box around and back, with the player passing through. E.g.:
+L0064| 1. A4: box (4,1)→(4,2), player (4,1).
+L0065| 2. A4: box (4,2)→(4,3), player (4,2) checker.
+L0066| 3. A4: box (4,3)→(4,4), player (4,3) white!! Now the player is inside the pocket at (4,3)!
+L0067| 4. A2: player (4,3)→(5,3) white.
+L0068| 5. A3: (5,3)→(5,2)?? white→dark blocked. Hmm, player needs to get below the box (4,4) to push it left back: box at (4,4), player needs (4,5)?? That's dark (r4c5=2) — and to reach (4,5): white→dark blocked. Dead end!
+L0069| 
+L0070| Alternative: box at (4,4), player at (4,3). Push box down: player needs (3,4) white! (4,4)→(5,4): player at (4,3)→(4,4)? That pushes the box right to (4,5) dark — box destination unrestricted? Box's own transition is unrestricted, but player's step onto the box tile (4,4) is white→white OK. Box (4,4)→(4,5) dark. Hmm, then the box is at (4,5), player (4,4). Not helpful for column 3.
+L0071| 
+L0072| What about pushing the box down into the white area below: box (4,3)→(5,3)→(6,3)→(7,3)? (7,3) is dark — box unrestricted, OK. Let me think: the pad is at (0,3). The box needs to travel up the white corridor in column 3: (1,3),(2,3),(3,3),(4,3),(5,3),(6,3).
+L0073| 
+L0074| What if the box goes down to (6,3) and the player goes around and pushes it up? Path: player (4,2) checker → (4,1) white → (5,1) → (6,1) → (7,1) → (8,1) → (8,2) → (8,3) → (8,4) → (8,5) → (8,6) → (8,7) → (8,8) → (7,8) → (6,8) → (5,8) → (4,8) → (4,7) → … dead end (sealed). Can't get around to the right of column 3. White→dark is completely blocked, and there's no other checker. So the player can't go around.
+L0075| 
+L0076| So under strict two-way family rule: the only bridge is the checker at (4,2), and the only pocket reachable on the white side of the checker is {(4,0),(4,1),(3,1),(2,1),(5,1),(6,1),(7,1),(8,1),(8,2),(8,3),(8,4),(8,5),(8,6),(8,7),(8,8),(7,8),(6,8),(5,8),(4,8),(4,7),(4,9),(4,10),(3,9),(3,10),(2,9),(2,10),(5,9)… wait (4,8)→(4,9) yes, both white; (3,9),(3,10),(2,9),(2,10),(5,9),(5,10),(6,9),(6,10),(7,9),(7,10),(8,9),(8,10) — all white, connected via (4,8)-(4,9)}. And the pocket on the box side {(4,3),(4,4),(5,3),(5,4),(6,3),(3,3),(2,3),(1,3),(3,4),(3,5),(3,6),(2,5)}. These two pockets connect only via (4,2) checker. And the dark side: everything dark (checker connects to both sides).
+L0077| 
+L0078| The player can be anywhere: white-left-pocket, dark (all dark tiles), or… via the checker to white-right-pocket only if the checker-adjacent tile (4,3) is empty — or (4,1) to the left pocket (same pocket as start? (4,1) is in the left pocket, yes).
+L0079| 
+L0080| Key insight: the checker tile (4,2) itself is walkable at any time (checker→anything OK, anything→checker OK? Wait, can the player step on the checker from dark? "checker is the only bridge (white<->checker<->dark)" — yes established: both directions).
+L0081| 
+L0082| So the player can park on the checker at (4,2) at any time… well, only if (4,2) is empty. Initially (4,2) is checker (empty), the box is at (4,1).
+L0083| 
+L0084| Winning requires the box to arrive at (0,3). Final push: box (1,3)→(0,3) with player at (2,3) (pushing up) or box (0,2)→(0,3) with player at (0,1) (pushing right) — (0,1) is dark, player can stand on dark fine! And to push the box to (0,2): box from (1,2)?? r1c2=2 dark, box can go there (unrestricted), player at (2,2) dark pushing up… and so on.
+L0085| 
+L0086| Let me think about the box's path. Box transitions are unrestricted! Box's path from (4,1) to (0,3): e.g., (4,1)→(4,2)→(4,3)→(3,3)→(2,3)→(1,3)→(0,3). Each push requires the player to be one square behind the box:
+L0087| - Push 1: player (4,0), box (4,1)→(4,2). Player moves to (4,1). ✓ (given initial state!)
+L0088| - Push 2: player (4,1), box (4,2)→(4,3). Player moves to (4,2) checker. ✓ legal (white→checker OK).
+L0089| - Push 3: box (4,3)→(3,3), player needs (5,3). Player is at (4,2). Getting to (5,3): (4,2)→(4,3) blocked by box; via (5,2) dark: (4,2)→(5,2) [checker→dark OK], (5,2)→(5,3) [dark→white — blocked if two-way!].
+L0090| - Alternative box path: (4,1)→(4,2)→(4,3)→(4,4)?? Then need to push it left back: box (4,4)→(4,3), player (4,5) dark: to reach (4,5): from (4,4)? Player on (4,4) white… wait, player at (4,4) after pushing box to (4,4)? no: push 3: player (4,2)→(4,3) pushing box (4,3)→(4,4). Player at (4,3). Then player needs to get to (4,5) to push box left: (4,3)→(4,4) pushes the box further right (no good). Around the box: (4,3)→(5,3)→(5,4)→(6,4)?? r6c4=2 dark, white→dark blocked. (5,4)→(5,5)? r5c5=2 dark, blocked. Dead end.
+L0091| 
+L0092| Hmm. So the white-right-pocket is a cul-de-sac accessible only from (4,3).
+L0093| 
+L0094| What about pushing the box from below at the start? Box (4,1): push up: player at (5,1) white, box (4,1)→(3,1) white, player (4,1). Then push up again: player (4,1)→(3,1) box (3,1)→(2,1), player (3,1). Again: box (2,1)→(1,1)?? r1c1=2 dark — box unrestricted OK! Player (3,1)→(2,1). Then box (1,1), player (2,1). Push right: box (1,1)→(1,2) dark, player (1,1) white→(1,1)?? wait, player moves to (1,1)?? Push right: player (2,1)… to push box at (1,1) rightward, player must be at (1,0) (left of box). (1,0) is dark. Player (2,1) white→(1,1)?? that's up onto the box → pushes it up, not right. Hmm.
+L0095| 
+L0096| To push the box at (1,1) rightward: player at (1,0) dark. From (2,1) white: white→dark blocked. From (1,1)?? occupied by box. So no.
+L0097| 
+L0098| Alternative: box (4,1)→(3,1)→(2,1)→(1,1)→(0,1)?? r0c1=2 dark, box unrestricted. Player (2,1)→(1,1) after push? Sequence: push 3: player (3,1)→(2,1), box (2,1)→(1,1). Push 4: player (2,1)→(1,1), box (1,1)→(0,1). Player (1,1) white. Box (0,1) dark. Push right: player needs (0,0) dark. (1,1)→(0,1) pushes box up — out of bounds (r=-1), blocked. (1,1)→(1,0) dark: white→dark blocked. Dead end again.
+L0099| 
+L0100| Ugh. The white→dark wall is really strict. The only dark-side access points for the player: from the checker at (4,2). And the player can walk around all of the dark side (dark→dark OK) — wait, can the player walk around the dark side? Is the dark region all connected? Let me check: dark tiles: r0: c0,c1,c2,c4,c5,c6,c7,c8,c9,c10. r1: c0,c1,c2,c4,c5,c6,c7,c8,c9,c10. r2: c0,c2,c4,c6,c7,c8. r3: c0,c2,c7,c8. r4: c5,c6. r5: c0,c2,c5,c6,c7. r6: c0,c2,c4,c5,c6,c7. r7: c0,c2,c3,c4,c5,c6,c7. r8: c0. Connectivity: (4,5),(4,6) dark connect r4 to r5: (4,5)→(5,5) dark ✓. (5,5),(5,6),(5,7) → (6,5),(6,6),(6,7) → (7,5)…(7,7) → (7,3),(7,4) → (7,2)→(6,2)→(5,2)→(4,2)?? (5,2)→(4,2) is dark→checker — that's a move onto the checker, allowed. OK, and the upper dark: (3,2)→(2,2)→(1,2)→(0,2) column; (2,2)→(2,1)?? no (2,1) is white. (2,2)→(2,3)? white. (2,4) dark: (1,4),(0,4),(1,5)? (1,5) dark… (2,4)→(1,4)→(0,4)→(0,5)… connected to the right side via (2,6),(2,7),(2,8)→(3,7),(3,8)→(4,7)?? (4,7) is white. (3,7)→(3,8)→(4,8)? white. Hmm, (2,8)→(3,8)→(3,7). And (3,2)→(3,1)? white. Is the upper-left dark (r0/r1 c0-c2, c4+) connected to the lower dark? (1,2)→(1,3)? white. (0,2)→(0,3) pad. (1,4)→(2,4)→(2,3)? white. (2,4)→(3,4)? white. (2,6)→(2,5)? white. (2,8)→(3,8)→(3,7)→(2,7)→(2,6)→(2,5)? white… (3,7)→(4,7)? white. (3,8)→(4,8)? white. Hmm, is the upper dark region (rows 0-3) connected to the mid-lower dark (rows 4-8)? Via column 2: (3,2)→(4,2)?? (4,2) is checker. (5,2)→(4,2) checker. So (3,2) and (5,2) are only connected via the checker at (4,2) (or via the pad at (0,3) — (0,2)→(0,3) pad→(1,3)?? (1,3) is white. (0,3)→(0,4) dark: if pad is walkable and dark→pad→dark allowed…).
+L0101| 
+L0102| If player is on the upper dark (r0-r1 c0-c2 area or c4-c10), can they get back to the lower dark? Via checker (4,2): (0,2)→(1,2)→(2,2)→(3,2)→(4,2) checker ✓ (dark→dark, dark→checker OK). So the player can always return to the checker via column 2!
+L0103| 
+L0104| Now, the winning push: box at (0,2) → (0,3) pad, player at (0,1) dark ✓ (dark player pushing box on dark: player's step onto box tile (0,2) dark→dark OK!).
+L0105| 
+L0106| Can we get the box to (0,2)? Box path from (4,1): the box must be pushed… Let me think of the box's trajectory along column 2: (4,2)→(3,2)→(2,2)→(1,2)→(0,2), pushing up, player follows below: player (5,2)→(4,2)→(3,2)→(2,2)→(1,2). All player moves: (5,2) dark→(4,2) checker OK, then dark→dark. And the player needs to be at (5,2) below the box at (4,2), and the box needs to be at (4,2):
+L0107| - Push box (4,1)→(4,2): A4, player (4,0)→(4,1) ✓.
+L0108| - Player (4,1)→(5,1) A2 white→white ✓.
+L0109| - Player (5,1)→(5,2) A4: white→dark blocked. ✗!!
+L0110| - Player (4,1)→(4,2)?? pushes box further right. ✗
+L0111| - Other routes to (5,2)? Neighbors of (5,2): (4,2) checker [box is there!], (6,2) dark, (5,1) white, (5,3) white. From (6,2) dark: player can be at (6,2) (dark side is connected via checker). (6,2)→(5,2) dark→dark ✓!!!
+L0112| 
+L0113| So: after box at (4,2), player at (4,1):
+L0114| 1. A4: push box (4,1)→(4,2); player (4,0)→(4,1). [player white (4,1)]
+L0115| 2. Player to (6,2): (4,1)→(5,1) A2 ✓ white→white. (5,1)→(6,1) A2 ✓. (6,1)→(6,2)?? white→dark ✗!!! Damn. (6,1) is white, (6,2) is dark.
+L0116| 
+L0117| Routes to (6,2): neighbors (5,2) dark, (7,2) dark, (6,1) white, (6,3) white. (5,2) and (7,2) are only reachable via dark (from checker) or white (from (5,1)/(5,3) — blocked) — circular. (6,3) white: neighbors (5,3) white, (7,3) dark, (6,2) dark, (6,4) dark. (5,3) white: neighbors (4,3) white [box at (4,2)? no wait box is at (4,2), (4,3) is empty white], (6,3) white, (5,2) dark, (5,4) white. Can player reach (4,3)?? (4,2) has the box. (4,3)'s other neighbors: (3,3) white, (4,4) white. The entire right white pocket is accessible only via (4,2) checker — which is blocked by the box!
+L0118| 
+L0119| Aaargh. When the box is on the checker (4,2), the right white pocket is sealed off. When the box is off the checker, the player can enter (4,3) and go to (5,3)/(5,2)?? (5,3)→(5,2) is white→dark blocked. So even if the box vacates the checker, the player can reach (5,3) but not (5,2). And (6,2) is unreachable from the right pocket: (6,3)→(6,2) white→dark ✗, (6,3)→(7,3) ✗.
+L0120| 
+L0121| So (5,2)/(6,2) (dark tiles adjacent to white) are unreachable from the white right pocket, and from the white left pocket. Only from other dark tiles, which are reached via the checker at (4,2)…
+L0122| 
+L0123| So: to have the player at (5,2) below the box at (4,2), the player must come from the dark side, i.e., via the checker — but the box is on the checker! Contradiction. Unless the player enters the dark side before the box gets on the checker, stays on the dark side, and waits:
+L0124| 
+L0125| Sequence:
+L0126| 1. Player (4,0)→(4,1)?? wait, I need the player to first reach the dark side via the empty checker at (4,2): (4,1)→(4,2) checker ✓ (white→checker). (4,2)→(5,2) dark ✓ (checker→dark). Now the player is at (5,2) dark, below the box's destination (4,2)!
+L0127| 2. But the box is at (4,1), and the player at (5,2) can't push it (not adjacent in a line). Box at (4,1): push from (4,0) [right] or (3,1) [down] or (5,1) [up] or (4,2) [left — that's the checker, where the player came from… wait, to push box (4,1) leftward to (4,0)? no, we want to push it rightward to (4,2). Player needs to be at (4,0). Player at (5,2): (5,2)→(5,1)?? dark→white blocked (two-way). (5,2)→(4,2) checker ✓. (4,2)→(4,1)?? pushes the box left to (4,0). ✗. (4,2)→(4,3) ✓ white. Now player (4,3), box (4,1). (4,3)→(4,2) checker ✓. (4,2)→(4,1) pushes the box left. ✗. Can't get to (4,0)! White left pocket: (4,0),(4,1) [box],(3,1),(2,1),(5,1),(6,1),(7,1),(8,1),(8,2)… reachable from (4,3)?? (4,3)→(4,2)→(4,1) [box] ✗. Via (3,1): from (3,2) dark ✓ (checker→dark… wait (3,2) is dark; player on the checker can go to (3,2) dark). Then (3,2)→(3,1) dark→white blocked (two-way)!!
+L0128| 
+L0129| So under two-way, the player can't re-enter the white left pocket from the dark. And from the right pocket via the checker: (4,2)→(4,1) is the box. Dead end.
+L0130| 
+L0131| OK, so under strict two-way: it's really unsolvable (consistent with BFS). Under one-way (dark→white allowed, white→dark forbidden): moves 8/20/41 (real blocked dark→white attempts) contradict this.
+L0132| 
+L0133| So… the truth is somewhere else. What if the rule is not about white/dark families at all but about something else, and the pattern of moves 8/20/41 reveals it? I need the actual boards for those moves. Let me look for a move history file in the folder. If there's no log, maybe I can reason from level 0/1/2 board memories… I don't remember the details beyond what's in the summary. Let me first check the folder contents.
+L0134| 
+L0135| And, an alternative: what if the rule is "dark→white forbidden but white→dark allowed" (opposite one-way)?? But move 8: player (0,2) dark → (0,1) white was blocked. Under "white→dark allowed, dark→white forbidden": this move is dark→white = forbidden → blocked ✓ consistent! Let me check move 41: player (2,3) dark → (2,2) white: dark→white = forbidden → blocked ✓. And the lvl1 m67: "white player (0,2) pushing box on dark (1,2) downward was blocked" — player (0,2) white → box tile (1,2) dark: white→dark = allowed under this opposite rule?? But it was blocked. ✗!! Unless (0,2) in that level was dark… I don't remember. Hmm.
+L0136| 
+L0137| And under opposite one-way, lvl4: the 8-move plan needs (5,2) dark → (5,3) white = dark→white = forbidden ✗. And the (5,2)→(4,2) checker push plan: player (6,2)… to (6,2): from checker (4,2)? Box is at (4,2). From (5,2): unreachable (same circular problem: (5,2)'s dark neighbors are (4,2) [box], (6,2), (5,1) [white], (5,3) [white]. Dark→white is forbidden, so from (5,2) can't get to (5,1)/(5,3). To enter (5,2) from (6,2) requires reaching (6,2) first: (6,2)'s neighbors: (5,2),(7,2) dark, (6,1),(6,3) white. (7,2): neighbors (8,2) white, (7,1) white, (7,3) dark!, (6,2). (7,3) dark: neighbors (7,4) dark, (8,3) white, (6,3) white, (7,2). (7,4): (7,5) dark… (7,5),(7,6),(7,7) dark → (6,7) dark → (6,6),(6,5) dark → (5,7) dark → (5,6),(5,5) dark → (4,5) dark → (4,6) dark → (4,6)→(3,6)?? white. (4,5)→(4,4)?? white. Hmm, so the lower dark cluster (r4-c5c6, r5 c5-7, r6 c4-7, r7 c2-7, r5-6 c2, r8c0? (8,0) dark → (7,0) dark? r7c0=2 yes, (6,0),(5,0) dark, (4,5)…(6,0),(6,1)? (6,1) white. (7,0)→(8,0)→? (8,1) white. Is the lower dark connected to the checker area? (5,2) is in this cluster: (5,2)→(6,2)→(7,2)→(7,3)… ✓ all dark. And entry to this cluster: only via the checker (4,2)→(5,2) or (4,2)→(3,2) (upper dark)? Wait, is the upper dark (r0-3 c2 column, r0-1 c0-1, r0-2 c4-10, r2 c6-8, r3 c7-8) connected to the lower dark? Via (3,2)→(4,2) checker ✗ (that's the checker tile itself — going onto the checker is OK! (3,2) dark → (4,2) checker: allowed! then (4,2) checker → (5,2) dark: allowed!). Of course — the player can pass through the checker: dark→checker→dark is fine (that's exactly what a bridge does).
+L0138| 
+L0139| So under opposite one-way (white→dark allowed, dark→white forbidden):
+L0140| - Player (4,0) white.
+L0141| - A4: push box (4,1)→(4,2) checker. Player (4,1) white.
+L0142| - A2: (4,1)→(5,1) white ✓. A2: (5,1)→(6,1) ✓. A2: (6,1)→(7,1) ✓. A2: (7,1)→(8,1) ✓. A4: (8,1)→(8,2) ✓. A4: (8,2)→(8,3) ✓. A4: (8,3)→(8,4) ✓. A4: (8,4)→(8,5) ✓. A4: (8,5)→(8,6) ✓. A4: (8,6)→(8,7) ✓. A4: (8,7)→(8,8) ✓. A1: (8,8)→(7,8) ✓. A1: (7,8)→(6,8) ✓. A1: (6,8)→(5,8) ✓. A1: (5,8)→(4,8) ✓. A3: (4,8)→(4,7) ✓. (4,7)→(4,6) white→dark ✓ (allowed in opposite rule!). (4,6)→(4,5) ✓. (4,5)→(5,5) ✓. (5,5)→(5,6) ✓. (5,6)→(5,7) ✓. (5,7)→(5,8)?? I came from there; instead (5,7)→(6,7)→(6,6)→(6,5)→(6,4)→(6,3)?? white ✗. (6,4)→(6,3) white ✗, (6,4)→(7,4) ✓ dark. (7,4)→(7,3) ✓. (7,3)→(7,2) ✓. (7,2)→(6,2) ✓. (6,2)→(5,2) ✓. Player at (5,2) dark, below the box at (4,2) checker!!
+L0143| - A1: push box (4,2)→(3,2) dark; player (5,2)→(4,2) checker ✓.
+L0144| - A1: push box (3,2)→(2,2); player (4,2)→(3,2) dark ✓.
+L0145| - A1: box (2,2)→(1,2); player (3,2)→(2,2) ✓.
+L0146| - A1: box (1,2)→(0,2); player (2,2)→(1,2) ✓.
+L0147| - Now box at (0,2), player (1,2) dark. Need to push right: player at (0,1) dark. (1,2)→(1,1) white? dark→white ✗ blocked in opposite rule! (1,2)→(0,2) pushes box up, out of bounds ✗. Hmm. (1,2)→(2,2)→(2,1)?? dark→white ✗. (2,2)→(3,2)→(4,2) checker ✓ →(4,1) white ✓ (checker→white OK) →(4,0) ✓ →(3,0)?? dark ✓ (white→dark allowed) →(2,0) ✓ →(1,0) ✓ →(0,0) ✓ →(0,1) ✓!!
+L0148| - A4: player (0,1) pushes box (0,2)→(0,3) pad ✓✓✓ WIN!
+L0149| 
+L0150| Wow, that works — long, but works! About 2+16+4+… Let me count: to (4,1): A4 (1). Down column 1 to (8,1): 4 moves (2-5). Row 8 to (8,8): 7 moves (6-12). Up column 8 to (4,8): 4 (13-16). A3 (4,8)→(4,7) (17). (4,7)→(4,6) A3 (18), (4,6)→(4,5) A3 (19), (4,5)→(5,5) A2 (20), (5,5)→(5,6) A4 (21), (5,6)→(5,7) A4 (22), (5,7)→(6,7) A2 (23), (6,7)→(6,6) A3 (24), (6,6)→(6,5) A3 (25), (6,5)→(6,4) A3 (26), (6,4)→(7,4) A2 (27), (7,4)→(7,3) A3 (28), (7,3)→(7,2) A3 (29), (7,2)→(6,2) A1 (30), (6,2)→(5,2) A1 (31). Pushes: A1 A1 A1 A1 (32-35) → box (0,2), player (1,2). Then: A2 (1,2)→(2,2) (36), A2 (2,2)→(3,2) (37), A2 (3,2)→(4,2) (38), A3 (4,2)→(4,1) (39), A3 (4,1)→(4,0) (40), A1 (4,0)→(3,0) (41), A1 (3,0)→(2,0) (42), A1 (2,0)→(1,0) (43), A1 (1,0)→(0,0) (44), A4 (0,0)→(0,1) (45), A4 push (46). 46 moves. Long, but within budget.
+L0151| 
+L0152| But wait — is opposite one-way consistent with m67 (white player pushing box on dark, blocked)? m67: "white player (0,2) pushing box on dark (1,2) downward was blocked (board actually unchanged)." Player (0,2) white → box tile (1,2) dark: white→dark — allowed in opposite one-way → push should be legal → contradicts the blocked observation!! Unless the blocking factor was something else (box's destination (2,2) had something on it?). I don't remember the exact lvl1 board. Hmm.
+L0153| 
+L0154| And what about lvl0's win: box pushed onto pad from below — "pad entry unrestricted" — player below the pad, pushed up. Player tile → box tile (on white pad) — no problem in either rule.
+L0155| 
+L0156| Hmm, what else was established: "lvl1 m110 (white player vs dark box) also fits" — R1 check blocked it. And the four blocked eastward-entries in lvl0: "family-blocked pushes (pusher was opposite family)". So there were blocked pushes with white pusher against dark box, and maybe dark pusher against white box too? "The 4 blocked eastward-entries in lvl0 were family-blocked pushes (pusher was opposite family)" — if among them there was a dark pusher pushing a white box (dark→white push) that was blocked, that would support two-way or "white→dark forbidden"…
+L0157| 
+L0158| I'm going in circles with half-remembered history. I need the actual move log. Let me check the folder for a history file.
+L0159| 
+L0160| Also, let me reconsider the 3 flagged moves more carefully — their exact boards matter. Let me read notes.md and look for a log.
+L0161| 

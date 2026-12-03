@@ -1,0 +1,79 @@
+# planner_loop r3 call 122 | move 83 | level 2 | 3901 thinking tokens | 78 lines
+L0001| Now only 3 "mistakes" remain, all stemming from the same old contradiction: my current rule (the box can only be pushed along a horizontal-priority route to the pad at (2,0)) predicts the following:
+L0002| 
+L0003| - m74: push box (1,2) up toward (0,2): horizontal-priority route from (1,2) to pad (2,0): first west to column 0: (1,1),(1,0), then down to (2,0). Pushing up = off-route → my model says BLOCKED. Actual: blocked ✓✓ — wait, the checker is saying "prediction vs actual: (0,2) 3->1" — my model predicted the box moved to (0,2) (i.e., the push was permitted)! Why? _push_ok: box (1,2), pad (2,0). nc(2) != tx(0) → horizontal phase: requires dr==0 (horizontal move) — but dr=-1 (up) → returns False → blocked…
+L0004| 
+L0005| Hmm, wait, maybe _MEM["pads"] was empty at that point during replay! The replay starts from the level-0 board… pads get synced on each step. In level 0, if there was a pad somewhere (probably (0,0)), _MEM["pads"] = {(0,0)}. Then level 1 (5×5) — shape changes → _MEM is reset, pads = {(2,0)} from level 1's grid. So at the point of m74 (replay), pads = {(2,0)}. _push_ok(1,2, -1, 0): pads is non-empty → tx,ty=(2,0). nc=2 != tx=0 → horizontal phase: dr==-1 ≠ 0 → False → blocked. So my model should have blocked m74…
+L0006| 
+L0007| Maybe the replay isn't in order, or shape-reset didn't fire. Hmm wait — actually, maybe the replay passes level-0 boards (3×5) for moves 1..64 and level-1 boards (5×5) for 65 onward. Shape (3,5) → (5,5): reset happens on move 65. No problem.
+L0008| 
+L0009| But wait: the reported mistake at m74 says "my prediction vs actual: (0,2) 3->1" — meaning my predicted board has 3 at (0,2), i.e., the box moved up to (0,2). So _push_ok returned True for the up-push. When? If _MEM["pads"] was empty → returns True. Why would pads be empty at replay point of m74? … Ah. I got it: _sync_pads is called with `board` (current state) inside step() — but only when action is in DIRS, after the p=None check. In the replay, before m74 comes m73 etc. — pads should accumulate. But… the replay starts fresh per level? Or the checker calls step() with the actual board at each move — then pads should be synced.
+L0010| 
+L0011| Hmm wait, maybe the issue is: m74's replay — the checker replays all 81 moves from the start. Moves 1-64 are level 0. In level 0, were there any tiles with code 0? If level 0 had no pads (i.e., pads never appeared in any level-0 board), then at the shape-reset point pads = {} (m65), and m65's board = level 1 start shows (2,0)=0 → pads={ (2,0) } — but _sync_pads is called in m65's step() with m65's input board… m65 = the first action of level 1 (ACTION3, from (0,4) to (0,3))? The board shown after level completion was level 1 start with (2,0)=0. So after m65 pads={(2,0)} ✓.
+L0012| 
+L0013| Then m74: pads={(2,0)} non-empty → _push_ok(1,2,-1,0) → horizontal phase, dr≠0 → False → blocked. Prediction = no change. Actual = no change. Should match!
+L0014| 
+L0015| But the checker says my model predicted the box moved to (0,2) at m74. So _push_ok returned True. That happens when pads is empty. So at m74 during replay pads was empty?!
+L0016| 
+L0017| Oh wait. Got it — `_sync_pads` resets state when shape changes: `_MEM["undo"] = []` etc. That's fine. But the reset happens when the shape differs from _MEM["shape"]. Level 0: 3 rows × 5 cols → shape (3,5). Level 1: (5,5). No problem.
+L0018| 
+L0019| Hmm, maybe… the checker isn't replaying from move 1, but only the most recent N moves? Or the replay process imports rules.py fresh and steps through in order — pads at m74: {(2,0)} — then my model blocks m74 and matches. So why the mismatch?!
+L0020| 
+L0021| Let me look at the diff more carefully: "Move 74 ACTION1: prediction vs actual: (0,2) 3->1, (1,2) 5->8, (2,2) 1->7". Interpretation: at cell (0,2), my predicted value is 3, actual is 1. (1,2): predicted 5 (player on dark), actual 8 (box). (2,2): predicted 1 (white), actual 7 (player). So my model: player moved up from (2,2) to (1,2)?? No wait — predicted (1,2)=5 means the player is on dark at (1,2)… and box at (0,2) = 3. So my model performed a push: box (1,2)→(0,2), player (2,2)→(1,2). Yes, my model permitted the up-push. So during replay _push_ok returned True → at that moment pads was empty.
+L0022| 
+L0023| Why empty? … Maybe the replay is done per level, or _MEM is fresh per move (fresh import per move!). If the checker imports rules.py fresh for each move (no memory persistence), then _MEM["pads"] = always empty → _push_ok always True → my model says any in-bounds push is legal → m74 (up) "permitted" ✗, m81 (west) permitted ✓ (matches), m82 ✓. Then only m74 would mismatch, plus… m67 (down-push (1,2)→(2,2)): fresh import → pads empty → permitted → mismatch! But m67 isn't in the mismatch list. Hmm!! m67 ACTION2 — the current list of wrong moves is: 74, 81, 82. m67 is not on the list — so at m67 my model correctly predicted blocked. If pads were empty at m67, _push_ok → True → push (1,2)→(2,2) permitted → predicted box at (2,2), player at (1,2) — actual is no change → should be reported as a mismatch. Not reported → so my model did block m67 → at m67 pads was not empty?!
+L0024| 
+L0025| Contradiction with the pads-empty theory… unless the replay memory persists and pads got filled by m67, but… no wait, pads only get filled from tiles with code 0. In level 1, (2,0)=0 in all boards. So from m65 onward pads={(2,0)}.
+L0026| 
+L0027| Hmm, so with pads={(2,0)}:
+L0028| - m67: push box (1,2) down: nc=2≠0 → horizontal phase: dr=+1≠0 → False → blocked ✓ (matches actual).
+L0029| - m74: push box (1,2) up: horizontal phase: dr=-1≠0 → False → blocked ✓. But the checker says it was predicted as permitted!
+L0030| 
+L0031| So something else is going on. Let me recompute _push_ok(1,2,-1,0) with tx,ty=(2,0):
+L0032| `if nc != tx:` → nc=2, tx=0 → True. `return dr == 0 and (...)` → dr=-1 → False. So blocked. My model should block m74!
+L0033| 
+L0034| Maybe… the replay at m74 has pads = {(0,0)}?? From level 0! If the shape reset didn't fire… Level 0 is 3×5 = shape (3,5); level 1 is (5,5) — different → reset fires. Unless level 0's grid was 5×5?? No — the level-0 board was 3 rows × 5 cols, as established in the summary ("level 0: 3×5"). Hmm, wait — was it? "Level 0: 3×5, level 1: 5×5". OK.
+L0035| 
+L0036| Or, the checker's "mismatch" for m74/81/82 is a diff between my predicted board and the actual next board, and the actual boards for these moves are… no, m81/m82: my model predicted the box moved west (push permitted) — matches actual (box moved west). So why is it reported as wrong?! "Move 81 ACTION3: prediction vs actual: (1,1) 2->8, (1,2) 8->5, (1,3) 5->2": predicted (1,1)=2, actual (1,1)=8. So my model did not move the box at m81! My model blocked m81's push! And m82 similarly blocked. But m74 was predicted as permitted. It's inverted!!
+L0037| 
+L0038| So during replay: at m74 pads was empty (permitted up-push), at m81 pads = {(2,0)} (blocked west-push?? wait: _push_ok(1,2,0,-1) [west: dc=-1]: nc=2≠tx=0 → horizontal phase: dr==0 ✓, nc>tx and dc<0 → 2>0 and -1<0 ✓ → True → permitted. So with pads={(2,0)}, m81's west-push is permitted (matches actual). With pads empty: also permitted. Either way m81's push should be permitted! But the checker says my model predicted no push at m81!!
+L0039| 
+L0040| I'm confused. Maybe… the replay board at m81's input isn't what I think. Replay: m81's input = actual board after m80 (player (1,3), box (1,2))… my model at m81: player (1,3) ACTION3 → nr,nc=(1,2)=box → push: br,bc=(1,1) in-bounds, board[1][1]=2 not a player → _push_ok(1,2,0,-1) → pads? → True (probably) → permitted → box → (1,1) (dark → 8), player → (1,2) (base under old box=8 → dark → 5). Prediction: (1,1)=8, (1,2)=5, (1,3)=2. That's the actual! But the checker says my prediction was (1,1)=2, (1,2)=8, (1,3)=5 — no change — i.e., my model blocked.
+L0041| 
+L0042| So during replay at m81, _push_ok returned False → pads non-empty and… _push_ok(1,2,0,-1) with pads={(2,0)}: I computed True above. Let me recompute: `tx, ty = min(pads, key=...)` → (2,0). `if nc != tx:` nc=2, tx=0 → 2≠0 True → `return dr == 0 and ((nc < tx and dc > 0) or (nc > tx and dc < 0))` → dr=0 ✓ and (nc>tx ✓ 2>0 and dc<0 ✓ -1<0) → True. So permitted.
+L0043| 
+L0044| Unless pads contains something else — like {(0,0),(2,0)} (if shape-reset didn't fire because the checker's replay has… hmm, if level-0's shape was also (5,5)?? No, that's not it.
+L0045| 
+L0046| OK, another thought: maybe the checker isn't replaying in a single process, and my _MEM state at each check is from the checker's own sequential replay — but with _push_ok taking pads={(2,0)}, m74 (up) → blocked ✓ matches, m67 → blocked ✓, m81 → permitted ✓, m82 → permitted ✓, m83: push box (1,0) west: br,bc=(1,-1) out of bounds → blocked ✓. All match. So with persistent memory my model is consistent with everything… but the checker reports 3 mismatches (74, 81, 82).
+L0047| 
+L0048| The diffs reported for 81/82 look like my model blocked the west-push, and for 74 it permitted the up-push. What state of pads would permit up (m74) and block west (m81)? _push_ok(1,2,-1,0) True with pads empty. _push_ok(1,2,0,-1) False with pads non-empty and horizontal-phase failure… (1,2) to pad (2,0) west: I computed True. So it's not (2,0). What if pads = {(0,0)} (stale value from level 0!)? Then: m74 up: nc=2≠tx=0 → horizontal: dr=-1≠0 → False → blocked. That contradicts (m74 was permitted). What if pads = {(0,2)}?? m74 up: tx=0,ty=2: nc=2==tx=2?? nc=2, tx=0… no: pad (0,2) → tx=0? I named it `tx, ty = min(...)` — the tuple is (row, col)! I'm treating pad (r,c) as tx=col?? Let me look: `tx, ty = min(pads, key=...)` — pads contains (r, c) tuples. So tx = row, ty = col! And in the body: `if nc != tx:` compares column to row. Variable-naming bug — transposed!
+L0049| 
+L0050| Let me redo with the correct interpretation: pads={(2,0)} → unpacked: tx=2 (row!), ty=0 (col!). _push_ok(1,2, dr,dc): `if nc != tx:` → nc(col)=2 vs tx(row)=2 → equal → skip horizontal phase → `return dc == 0 and ((boxr < ty and dr > 0) or (boxr > ty and dr < 0))` → dc==0? For up-push (dr=-1,dc=0): dc==0 ✓, ty=0: boxr=1 > ty=0 → need dr<0 ✓ (dr=-1) → True → permitted! (m74 up permitted ✗ wrong — actual was blocked).
+L0051| 
+L0052| m81 west (dr=0,dc=-1): nc=2 vs tx=2 equal → `dc == 0`? dc=-1 → False → blocked ✗ wrong (actual: permitted).
+L0053| 
+L0054| m67 down (dr=1,dc=0): nc=2==tx=2 → dc==0 ✓, boxr=1 < ty=0? No; boxr>ty ✓ 1>0, dr<0? dr=+1 no → False → blocked ✓ correct!
+L0055| 
+L0056| So the reported mismatches (74, 81, 82) exactly match the transposed-tuple bug. Fix: use consistent (r, c) naming:
+L0057| 
+L0058| ```python
+L0059| def _push_ok(boxr, boxc, dr, dc):
+L0060|     pads = _MEM["pads"]
+L0061|     if not pads:
+L0062|         return True
+L0063|     tr, tc = min(pads, key=lambda p: abs(p[0] - boxr) + abs(p[1] - boxc))
+L0064|     if boxc != tc:
+L0065|         return dr == 0 and ((boxc < tc and dc > 0) or (boxc > tc and dc < 0))
+L0066|     return dc == 0 and ((boxr < tr and dr > 0) or (boxr > tr and dr < 0))
+L0067| ```
+L0068| 
+L0069| Check m74 up: box (1,2), pad (2,0): tr=2,tc=0. boxc=2 ≠ tc=0 → horizontal phase: dr==-1 ≠ 0 → False → blocked ✓.
+L0070| m67 down: boxc=2≠0 → horizontal: dr=1≠0 → False → blocked ✓.
+L0071| m81 west: boxc=2≠0 → dr==0 ✓, boxc>tc (2>0) and dc<0 ✓ → True → permitted ✓.
+L0072| m82 west: box (1,1): boxc=1≠0 → dr==0, 1>0, dc=-1<0 → True ✓.
+L0073| m83: out of bounds first ✓.
+L0074| Level 0 m64: box (1,0), pad (0,0) (assumed): boxc=0==tc=0 → vertical phase: dc==0 ✓, boxr=1>tr=0, dr=-1<0 ✓ → permitted ✓.
+L0075| Level 0 m12/m31/m54/m61: push box (1,0) west: out of bounds → blocked ✓.
+L0076| 
+L0077| All 81 moves should now be predictable. Fixing it.
+L0078| 

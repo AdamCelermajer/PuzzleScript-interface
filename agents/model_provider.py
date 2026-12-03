@@ -11,6 +11,8 @@ API_PROVIDERS = {
     # Self-hosted vLLM on a rented vast.ai machine, behind an SSH tunnel on the host
     # (docs/research/vast-setup-20261021.md). Its variable is the endpoint, not a secret.
     "vast": {"label": "vast.ai vLLM", "origin": VAST_BASE_URL, "env_key": "VAST_LLM_BASE_URL", "default": VAST_BASE_URL},
+    # The Claude API directly (lean-loop only: agents/lean_loop_anthropic.py).
+    "anthropic": {"label": "Anthropic API", "origin": "https://api.anthropic.com", "env_key": "ANTHROPIC_API_KEY"},
 }
 
 
@@ -42,6 +44,11 @@ def resolve_model(model: str) -> tuple[str, str]:
         if not native or any(not part for part in native.split("/")):
             raise ValueError("Use vast/<served-model-name> for the self-hosted vLLM")
         return "vast", native
+    if model.startswith("anthropic/"):
+        native = model.removeprefix("anthropic/")
+        if not native or "/" in native:
+            raise ValueError("Use anthropic/<model>, e.g. anthropic/claude-haiku-5-5, for the Claude API")
+        return "anthropic", native
     if model.startswith("openrouter/"):
         native = model.removeprefix("openrouter/")
         if "/" not in native or any(not part for part in native.split("/")):

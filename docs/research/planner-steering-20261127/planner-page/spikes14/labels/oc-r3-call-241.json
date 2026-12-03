@@ -1,0 +1,18 @@
+{"file": "oc-r3-call-241.txt",
+ "summary": "The turn checks batch G against the plan, traces the final 77-move route by hand and concludes the crate ends at (0,4) rather than the blue ring at (0,3), suspects plan or won() is wrong, and ends by deciding to read rules.py to check.",
+ "segments": [
+  {"l0": 1, "l1": 14, "label": "HAND_PLANNING", "note": "checks batch G move by move"},
+  {"l0": 15, "l1": 23, "label": "HAND_PLANNING", "note": "lists batch H moves"},
+  {"l0": 24, "l1": 56, "label": "HAND_PLANNING", "note": "traces last pushes, crate at (0,4)"},
+  {"l0": 57, "l1": 64, "label": "SOLVER", "note": "suspects plan string or won check"},
+  {"l0": 65, "l1": 99, "label": "HAND_PLANNING", "note": "traces last pushes by hand"},
+  {"l0": 100, "l1": 122, "label": "SOLVER", "note": "suspects planner's won check"},
+  {"l0": 123, "l1": 164, "label": "HAND_PLANNING", "note": "traces all 77 moves move by move"},
+  {"l0": 165, "l1": 170, "label": "SOLVER", "note": "concludes plan or rules bug"},
+  {"l0": 171, "l1": 177, "label": "OTHER", "note": "rechecks target position"},
+  {"l0": 178, "l1": 263, "label": "HAND_PLANNING", "note": "tokenizes plan string, counts 77"},
+  {"l0": 264, "l1": 269, "label": "SOLVER", "note": "sees plan and trace disagree"},
+  {"l0": 270, "l1": 298, "label": "OTHER", "note": "debates how to verify, picks script"},
+  {"l0": 299, "l1": 315, "label": "HAND_PLANNING", "note": "recounts left pushes"},
+  {"l0": 316, "l1": 339, "label": "OTHER", "note": "decides to read rules.py"}
+ ]}

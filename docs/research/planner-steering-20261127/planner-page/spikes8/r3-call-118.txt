@@ -1,0 +1,229 @@
+# planner_loop r3 call 118 | move 83 | level 2 | 8638 thinking tokens | 228 lines
+L0001| The checker replayed all 77 moves with the new rules. There are 2 issues, both within the replayed history:
+L0002| 
+L0003| 1. Move 64 (Level 0: stepping onto an orange 3 from the south): In the new model, the box was pushed to (0,0), and the player moved to (1,0). No error occurred there — interesting, no error. Wait, the error is at move 64, line 133: `nb[nr][nc] = BASE_PLAYER[base(board[nr][nc])]` — KeyError: 3?? base(board[nr][nc]) = 3 means board[nr][nc] is 3 (an orange) — but this branch is the non-push branch… no wait. Hmm, KeyError: 3 means BASE_PLAYER[3]. That line is in the else branch (non-orange destination). If board[nr][nc] is not in ORANGE, base(...) should be 1/0/2/4. KeyError 3 means… hold on.
+L0004| 
+L0005| Ah! I got it. In the checker's replay of move 64, the board state comes from the actual game history. At the time of move 64 (Level 0), the orange at (1,0) was 3, and the player moved upward from (2,0) to (1,0). In the new push model: nr,nc=(1,0) is orange → push branch: br,bc = (0,0). No problem, no error…
+L0006| 
+L0007| Wait, the error message says move 64, line 133, KeyError: 3. Line 133 is `nb[nr][nc] = BASE_PLAYER[base(board[nr][nc])]` — this is inside the else (non-orange) branch. For a KeyError to occur there, board[nr][nc] would need to be… base(5)? No. Hmm, wait: PLAYER_BASE = {5:2, 6:4, 7:1} — what if board[nr][nc] is the player's code? In that case it's blocked beforehand ("board[nr][nc] in PLAYER_BASE → blocked"). Hmm.
+L0008| 
+L0009| Wait, maybe move 64 in the checker's history isn't the level-clearing move. Let me recount: "actions_used=64/800" was displayed after LEVEL COMPLETED (1/4) — the move that cleared Level 0 was action #64. So the checker's move 64 = entering the orange on Level 0. Hmm.
+L0010| 
+L0011| But wait — the push branch at move 64: `nb[br][bc] = 3 if base(under) not in DARK else 8`. under = board[br][bc] = board[0][0]. If Level 0's (0,0) is… whatever, no problem. `nb[nr][nc] = BASE_PLAYER[base(board[nr][nc])]` — (nr,nc) = (1,0), the orange's old tile, board[nr][nc] = 3 → base(3) = 3 (base() only maps player codes) → BASE_PLAYER[3] → KeyError: 3!!!
+L0012| 
+L0013| That's it. Bug: in the push branch, for `nb[nr][nc]` (the tile the player lands on = the box's old tile), it's computing `BASE_PLAYER[base(board[nr][nc])]`, but board[nr][nc] is the box's code (3/8), not a player/base code. I need the base under the box. Under the box at (1,0) on Level 0: white or dark? The box was 3 (orange on white) → the base under the box is white-family. So the player landing on (1,0) should be 7 (or 0/7 if it's a pad).
+L0014| 
+L0015| Fix: In the push branch, the player's landing tile: base_under_box = 3 (white-family) if board[nr][nc]==3, else 2 (dark) if ==8. And the landing code = 0/7 (if a pad — (nr,nc) is in pads), else BASE_PLAYER[base_under_box].
+L0016| 
+L0017| Also the box's destination: under = board[br][bc]; base(under) — if the box's destination is a pad (0): base(0)=0 → not DARK → 3 ✓ (a box on a pad displays as 3, presumably).
+L0018| 
+L0019| 2. Move 67 (Level 1: attempting to enter the orange from the north, was blocked): In the new model, the destination (1,2) is the orange → push branch: player is at (0,2), moves down, the box (1,2) would be pushed to (2,2). (2,2) is in-range white, not the player → the model says PUSH succeeds. But in the actual game, it was blocked (m67)!
+L0020| 
+L0021| Oh my. So pushing the box down from (1,2) to (2,2) was blocked in the real game?! But at m81/m82, pushing the box west (1,2)→(1,1)→(1,0) succeeded. And the push out at m83 was blocked (out of range).
+L0022| 
+L0023| Wait, wait. Let me re-check m67. m67: player at (0,2) white, orange at (1,2). ACTION2 (down). The grid is unchanged. In the push model: the box should move from (1,2) to (2,2) — both in-range. But it was blocked!
+L0024| 
+L0025| Hmm! So what's the difference between the push at m67 (down: (1,2)→(2,2)) and the pushes at m81/m82 (west: (1,2)→(1,1)→(1,0))?
+L0026| 
+L0027| - m81: push the box from (1,2) to (1,1): (1,1) is a dark tile (part of the dark cluster).
+L0028| - m82: push the box from (1,1) to (1,0): (1,0) is a white tile (border).
+L0029| - m67: push the box from (1,2) to (2,2): (2,2) is a white tile (interior room).
+L0030| 
+L0031| So the push to the white (1,0) succeeded (m82), but the push to the white (2,2) was blocked (m67)?? Hmm. What's the difference?
+L0032| 
+L0033| - (2,2) is an interior white tile; (1,0) is a border white tile.
+L0034| - Around (2,2): N (1,2) box, S (3,2) dark, E (2,3) dark, W (2,1) white.
+L0035| - Around (1,0): N (0,0) white, S (2,0) pad, E (1,1) box-origin, W out of range.
+L0036| 
+L0037| Hmm, what if the box can only be pushed along tiles of the same family as…? No, m82 crossed dark→white.
+L0038| 
+L0039| What if the push is direction-specific? The box only slides in certain directions? West: worked (m81, m82). Down (m67): blocked. East: untested (the box is at the west edge, so pushing east would require the player to be at (1,-1) — impossible; so east is untestable in this state). Up: untested (would require the player to be at (2,0) below the box (1,0) and push up — possible: (2,0) is a pad!).
+L0040| 
+L0041| Hmm, what if the box only slides west?? That seems arbitrary. Or: the box slides in the direction of the door (the level's "exit direction")? Or the box is a "goal marker" that should be pushed to a specific tile, and pushes are only allowed if they bring the box closer to the target?? Sokoban with a "only moves that reduce distance to target are allowed" rule?
+L0042| 
+L0043| Target = pad (2,0): distance from box (1,2) to pad (2,0): |1-2|+|2-0| = 3. Push down to (2,2): |2-2|+|2-0| = 2 < 3 — closer, should be allowed if the rule is "get closer". But it was blocked. So not that (if target = pad).
+L0044| 
+L0045| If target = corner (0,0): box (1,2) distance 3. Push down to (2,2): distance 4 — farther → blocked ✓. Push west to (1,1): distance 2 — closer → allowed ✓. Push west to (1,0): distance 1 — closer → allowed ✓. Push out (1,-1): distance 0 but out of range → blocked ✓ (m83). Oh! This fits all the push observations!
+L0046| 
+L0047| Hmm, interesting. So the hypothesis: a push is only allowed if it moves the box one step (Manhattan distance) closer to a corner? Or to the nearest corner? Or to a specific corner (the level's "exit corner")?
+L0048| 
+L0049| Checking against Level 0: the box (orange 3) is at (1,0); the completion push is up to (0,0). If the rule is "pushing only closer to corner (0,0)": (1,0) distance 1 → (0,0) distance 0, closer → allowed ✓. And on Level 0, the other pushes (east, e.g., (1,0)→(1,1)) would be blocked — but on Level 0 the player never pushed the box (entry attempts from the east at m12/m31/m54/m61 were blocked as entry — under the new push model, those "entry from the east" attempts were actually attempted pushes! The player at (1,1) pushes the box (1,0) west → (1,-1) out of range → blocked ✓. Wait, no — on Level 0 the box is at (1,0) and the player was at (1,1) to its right; pushing left pushes the box out of the west side of the board → blocked ✓ consistent!
+L0050| 
+L0051| Oh, interesting — so Level 0's "entry blocked from the east" was actually "pushing the box out of the board" — same as m83. And Level 0's completion: the player at (2,0) pushes the box (1,0) up to (0,0) — corner — level complete. So the "entry" semantics on Level 0 was also a push, and completion occurred when the box reached the corner (0,0) (or the pad at (0,0) — same tile!).
+L0052| 
+L0053| Now, is the target "a corner" or "the pad"? Level 1: the pad is at (2,0). Box is at (1,0). If the rule is "pushes only allowed if closer to pad (2,0)": push down (1,0)→(2,0) distance 1→0 closer → should be allowed; push up (1,0)→(0,0) distance 1→2 farther → blocked. If the rule is "closer to a corner": push down (1,0)→(2,0): distance to nearest corner (4,0)? |1-4|+0=3 → |2-4|=2 closer; to (0,0): 1→2 farther. Hmm, "nearest corner" vs "any corner" vs "specific corner" — different predictions.
+L0054| 
+L0055| Current state: box (1,0), pad (2,0) directly south. Candidate next pushes:
+L0056| - Down (player from (0,0)): box → (2,0) = pad. If target = pad: closer (1→0) allowed; if completion, level complete.
+L0057| - Up (player from (2,0)): box → (0,0) corner. If target = corner (0,0): closer (1→0) allowed; if completion, level complete.
+L0058| 
+L0059| The two hypotheses (pad vs corner) both predict that their respective target push is allowed, and the other push is blocked (farther from that target).
+L0060| 
+L0061| So: push down to the pad first (cheaper route: player (1,1) → (0,0) is 6 moves, then 1 push = 7). If the push is blocked (i.e., the rule is corner-target and pad-push = farther), then push up to the corner (player (1,1) → (2,0): (1,1)→(1,2)→(1,3)→(2,3)→(3,3)→(3,2)→(3,1)→(2,1)→(2,0) = 8 moves + 1 push = 9).
+L0062| 
+L0063| Hmm wait, but hold on — what about m67's push down (1,2)→(2,2) under the corner hypothesis: box (1,2) to corner (0,0): 3; (2,2) to (0,0): 4 → farther → blocked ✓. Under the "any corner" hypothesis: (1,2) to nearest corner: (0,0) d=3, (0,4) d=5, (4,0) d=5, (4,4) d=6 → 3. (2,2) to nearest: (0,0) 4, (0,4) 4, (4,0) 4, (4,4) 4 → 4. Farther → blocked ✓ same.
+L0064| 
+L0065| And m81: box (1,2)→(1,1): to (0,0): 3→2 closer ✓ (all corner variants: nearest corner of (1,1): (0,0) 2, (0,4) 4, (4,0) 4, (4,4) 5 → 2 < 3 ✓).
+L0066| m82: box (1,1)→(1,0): to (0,0): 2→1 ✓ (nearest of (1,0): 1) ✓.
+L0067| m83: out of range → blocked ✓.
+L0068| 
+L0069| Great, the "push only if box gets closer to the target corner (0,0) [or the nearest corner]" hypothesis fits all 5 push observations (m67 blocked, m81 OK, m82 OK, m83 blocked, and Level 0's m12/m31/m54/m61 out-of-range blocks, and the m64 completion push).
+L0070| 
+L0071| But wait — one more check on m67 under "any nearest corner": is there a corner where (2,2) is closer than (1,2)? Corners: (0,0): 4 vs 3; (0,4): |2|+|2|=4 vs |1|+|2|=3… (0,4): (1,2): 1+2=3, (2,2): 2+0=2?? Wait: (2,2) to (0,4): |2-0|+|2-4| = 2+2 = 4. (1,2) to (0,4): 1+2 = 3. (4,0): (2,2): 2+2=4; (1,2): 3+2=5 → (2,2) is closer to (4,0)!! Oh no. Under "any corner" (if any corner gets closer), the push (1,2)→(2,2) would be allowed (closer to (4,0): 5→4). But m67 was blocked. So "any corner" is ruled out!
+L0072| 
+L0073| Under "nearest corner": box (1,2)'s nearest corner = (0,0) at 3 (others: (0,4) 3?? Wait (1,2) to (0,4): |1-0|+|2-4| = 1+2 = 3. Oh! (0,0): |1|+|2| = 3. Tie: (0,0) and (0,4) both at distance 3!). Hmm, ties are messy. (2,2) to (0,0): 4, to (0,4): 2+2=4, to (4,0): 2+2=4, to (4,4): 4. So if the target = the nearest corner at push time, with a tie between (0,0)/(0,4): push down → box (2,2): distance to (0,0) = 4 > 3 → farther → blocked ✓ (works with either of the tied targets).
+L0074| 
+L0075| Under "specific corner (0,0)": also blocked ✓.
+L0076| Under "specific corner = the level's designated corner": fits.
+L0077| 
+L0078| So the hypothesis: there's a target corner (maybe designated per level; in both Level 0 and Level 1, (0,0) fits), and a push is only legal if it decreases the box's Manhattan distance to that corner. And when the box reaches the corner, the level is complete.
+L0079| 
+L0080| Wait, actually — hmm, another possibility: what if the target is the pad and pushes only get closer to the pad? Checking m67: box (1,2) → push down (2,2): distance to pad (2,0): (1,2): 1+2=3; (2,2): 0+2=2 → closer → should be allowed. But m67 was blocked. So the pad-target hypothesis is dead (m67 refutes it).
+L0081| 
+L0082| Unless… the pad isn't at (2,0) for the rule's purposes, or the target is something else. OK, so target = corner (0,0) (fits all data), with "nearest corner" as a variant. Current box (1,0): pushing up to (0,0) corner: closer (1→0) → allowed, and probably completes. Pushing down to (2,0): (0,0) 1→2 farther → blocked; to nearest corner: (1,0)'s nearest corner: (0,0) 1 vs (4,0) 3 → (0,0); (2,0) to (0,0): 2 > 1 → blocked. So both corner hypotheses predict: the push to (0,0) completes the level, the push to the pad (2,0) is blocked.
+L0083| 
+L0084| Therefore the plan: get the player to (2,0) (south of the box), push up. Route: player (1,1) → (1,2) → (1,3) → (2,3) → (3,3) → (3,2) → (3,1) checker → (2,1) → (2,0) pad → push up. 8 moves + 1 push = 9 moves.
+L0085| 
+L0086| Or via the bottom: (1,1)→(1,2)→(1,3)→(2,3)→(3,3)→(4,3)→(4,2)→(4,1)→(4,0)→(3,0)→(2,0): 10 moves + push. Longer. First route = 9 moves.
+L0087| 
+L0088| First, fix the rules.py bug (the player's landing tile on a push uses the box's code), encode the "push only if closer to corner (0,0)" rule, and set won() = box at a corner (specifically (0,0); for generality, any corner? Level 1's target is (0,0); Level 0's target is (0,0). For generality, use (0,0), but the plan only needs the current level. Hmm — the push-legal rule needs a specific target: use (0,0). If Level 3's target corner differs, the plan will fail and I'll adapt.)
+L0089| 
+L0090| Also update won(): box at (0,0) → won (more generally: a corner).
+L0091| 
+L0092| Let me rewrite the push part of step():
+L0093| 
+L0094| ```python
+L0095|     if not blocked and board[nr][nc] in ORANGE:
+L0096|         # push the box: legal only if the box gets closer to the target corner (0,0)
+L0097|         br, bc = nr + dr, nc + dc
+L0098|         if not (0 <= br < H and 0 <= bc < W) or board[br][bc] in PLAYER_BASE:
+L0099|             blocked = True
+L0100|         else:
+L0101|             d0 = abs(nr - 0) + abs(nc - 0)
+L0102|             d1 = abs(br - 0) + abs(bc - 0)
+L0103|             if d1 >= d0:
+L0104|                 blocked = True
+L0105|     ...
+L0106|     if board[nr][nc] in ORANGE:
+L0107|         br, bc = nr + dr, nc + dc
+L0108|         under = board[br][bc]
+L0109|         nb[br][bc] = 3 if base(under) not in DARK else 8
+L0110|         # player lands on the box's old tile; base under the old box tile:
+L0111|         under_old = 2 if board[nr][nc] == 8 else 1
+L0112|         if (nr, nc) in _MEM["pads"]:
+L0113|             nb[nr][nc] = 7
+L0114|         else:
+L0115|             nb[nr][nc] = BASE_PLAYER[under_old]
+L0116| ```
+L0117| 
+L0118| Wait, BASE_PLAYER[1]=7, BASE_PLAYER[2]=5 ✓.
+L0119| 
+L0120| And won():
+L0121| ```python
+L0122| def won(board):
+L0123|     bp = box_pos(board)
+L0124|     if bp is None:
+L0125|         return False
+L0126|     H, W = len(board), len(board[0])
+L0127|     return bp in {(0, 0), (0, W - 1), (H - 1, 0), (H - 1, W - 1)}
+L0128| ```
+L0129| (For planning, any corner is fine; (0,0) is the live target.)
+L0130| 
+L0131| Note: the checker will replay all 77 moves: the push-legal rule must reproduce: m12/m31/m54/m61 (Level 0 pushes out of range → blocked ✓), m64 (Level 0 push to (0,0) → closer ✓, box to (0,0) → player (1,0)… wait, Level 0: box (1,0) pushed up to (0,0): the player lands on (1,0). Base under the old box tile (1,0): box code 3 → white → player code 7. And the board: nb[(0,0)] = 3 or 8 depending on base(under): Level 0's (0,0) — what was it? If white → 3. And the level completes (the observation shows the next level, so the replay's next "board" = the Level 1 start grid — the checker probably handles level transitions specially; the earlier "0 incorrect / 5 errors" report: 5 errors = 2 KeyErrors at m64 + 2 KeyErrors at m67?? It said "5 moves… earliest: m64, m67" — there may be 3 more errors (m74? m81? m82?). Let's see what remains after the fix.
+L0132| 
+L0133| Actually m67: the old code had a KeyError: 8 at line 133 (player-landing line, box code 8) — that's the m67 push (the box at (1,2) is 8). In the new code, m67: push-down → d1 >= d0 check: (1,2) d=3, (2,2) d=4 → blocked ✓ matches reality.
+L0134| 
+L0135| m74 (Level 1, player (2,2) pushing box (1,2) up to (0,2)): wait — m74: player (2,2) ACTION1 up → box (1,2) pushed up to (0,2): d0 = 3, d1 = |0|+|2| = 2 < 3 → closer to (0,0)!! But m74 was blocked in the real game! Uh oh!!
+L0136| 
+L0137| Wait wait. m74: player at (2,2), ACTION1 (up), destination (1,2) = box 8. In reality: blocked. Under my corner (0,0) hypothesis: pushing the box (1,2)→(0,2) reduces distance from 3 to 2 → should be allowed. Contradiction!
+L0138| 
+L0139| Hmm!! Let me re-check the m74 observation: "Last action: ACTION1 … grid: 1 1 1 1 1 / 1 2 8 2 1 / 0 1 7 2 1 / …" — the player is still at (2,2) (code 7, row 2 col 2), the box is still at (1,2). Yes, blocked.
+L0140| 
+L0141| So the push (1,2)→(0,2) [up, closer to (0,0)] was blocked, but the push (1,2)→(1,1) [west, closer to (0,0)] was allowed, and the push (1,2)→(2,2) [down, farther from (0,0)] was blocked. Both up and west decrease the distance to (0,0), yet up was blocked and west was allowed!
+L0142| 
+L0143| So it's not "closer to a corner". It's direction-specific: pushing the box west is allowed; pushing up is not; pushing down is not. (East is untested — the box can't currently be pushed east, since the player would need to be at (1,-1); actually wait, the box is now at (1,0); pushing east would require the player to be at (1,-1), which is out of range, so east is untestable forever in this state… unless the box comes back.)
+L0144| 
+L0145| Hmm, so what distinguishes west from up/down?
+L0146| 
+L0147| Let me re-tabulate all push attempts at the box (1,2) on Level 1:
+L0148| - m67: player (0,2), push down: box (1,2)→(2,2). Blocked.
+L0149| - m74: player (2,2), push up: box (1,2)→(0,2). Blocked.
+L0150| - m81: player (1,3), push left: box (1,2)→(1,1). Allowed.
+L0151| - m82: player (1,2), push left: box (1,1)→(1,0). Allowed.
+L0152| - m83: player (1,1), push left: box (1,0)→(1,-1). Blocked (out of range).
+L0153| 
+L0154| So the box only slides west?! Pushing the box up/down is blocked even to valid in-range tiles. Interesting!
+L0155| 
+L0156| And on Level 0: box at (1,0). Attempts: push west (from (1,1)): out of range → blocked (m12/m31/m54/m61). Push up (from (2,0)): box (1,0)→(0,0): allowed, level complete (m64). Push down (from (0,0)): box (1,0)→(2,0): untested.
+L0157| 
+L0158| So on Level 0, pushing the box north (up) worked, and on Level 1, pushing the box west works. Not a global direction rule — it's per level: each level designates a "slide direction" (or equivalently, a target the box must reach by sliding in that direction)!
+L0159| 
+L0160| Level 0: box (1,0) slides up → (0,0) → complete.
+L0161| Level 1: box (1,2) slides west → (1,1) → (1,0) → … next: (1,-1) is out of range (m83 blocked!).
+L0162| 
+L0163| Uh oh. If the box can only slide west and the west side of the board is blocked, Level 1 is… unsolvable by continuing to slide west?! Unless the completion happens when the box is pushed against the edge? But the m83 push-out was blocked and the level didn't complete.
+L0164| 
+L0165| Wait, wait. Hmm. Let me reconsider. The rule might not be "a fixed slide direction per level". Let me reconsider: what if the box can only slide along a "corridor" of a specific tile family? On Level 1, the box's westward path: (1,2) dark → (1,1) dark → (1,0) white. It crossed dark→white without issue (m82). So it's not a family corridor.
+L0166| 
+L0167| What if the box only slides to tiles it can legally "occupy" for the player…? (2,2) white: the player can occupy it. (0,2) white: occupiable. So no.
+L0168| 
+L0169| What if the box only slides along the row/column of…? Hmm, Level 1's box slides west along row 1; Level 0's box slides north along column 0. What's special? The slide direction is… the direction that moves the box to the edge in the fewest steps? Level 1: (1,2): west edge is 2 steps, north edge 1 step, south 3 steps, east 2 steps. North (1 step) is shortest — but north was blocked. No.
+L0170| 
+L0171| The direction the box should be pushed toward the pad? Level 1's pad (2,0): from (1,2), the direction toward the pad = down, then west. Push down was blocked. No.
+L0172| 
+L0173| The direction from the box to the player's starting position? Level 1's player start (0,4). Box (1,2): toward the start = up-right. No (up was blocked).
+L0174| 
+L0175| The direction from the player start to…? Hmm.
+L0176| 
+L0177| A fixed slide direction per level, and Level 1's direction = west, and the goal is… the box slides to the west edge, and then the level completes when the box touches the edge? But it's at the edge now (m82/m83: box at (1,0) = west edge) and it hasn't completed. So no.
+L0178| 
+L0179| Hmm hmm hmm. Let me think from a different angle. What if the box has to be pushed onto a specific tile, and pushes are only allowed if they're along the correct "path"? If the goal is for the box to reach (2,0) (the pad), via a specific route, e.g., along row 1 to (1,0), then down column 0 to (2,0)? In that case, pushes along the "designated path" are allowed: (1,2)→(1,1)→(1,0)→(2,0). Pushes off-path are blocked: (1,2)→(2,2) (down) off-path ✓ blocked; (1,2)→(0,2) (up) off-path ✓ blocked. Level 0: designated path for the box (1,0): north to (0,0): push up allowed ✓; push west off-path/out-of-range ✓ blocked. If the pad were the destination on Level 0 at (0,0), it fits!
+L0180| 
+L0181| So: the box can only slide along a hidden "conveyor path" leading to the target (pad or corner). On Level 1: the path is (1,2)→(1,1)→(1,0)→(2,0) [the pad below], or →(3,0)→(4,0)? The target is unknown, but (2,0) (the pad) is the natural candidate.
+L0182| 
+L0183| Current state: box at (1,0). To complete: push down (player from (0,0)): box (1,0)→(2,0) pad. If that's on the designated path → allowed; and if the pad is the target → level complete.
+L0184| 
+L0185| Next test: player (1,1) → route to (0,0): (1,1)→(1,2)→(1,3)→(0,3)→(0,2)→(0,1)→(0,0) = 6 moves, then push down (ACTION2): box → (2,0). Total 7 moves. If blocked: the target/path is different — push up to the corner (0,0) (player via (2,0): 8+1 moves), or the box has to slide… hmm, from (1,0) only up/down are possible (west is out of range, east is untestable). So the remaining tests are: pad (down) or corner (0,0) (up).
+L0186| 
+L0187| Given that the pad was "a walkable tile with no observed effect" — it may actually be the box's target (that's the purpose!). And Level 0's completion at (0,0) — if Level 0's pad were at (0,0), everything fits: the box's path leads to the pad, and the push onto the pad completes.
+L0188| 
+L0189| Plan: push the box down onto the pad. Route to (0,0): right, right, up, left, left, left, then down (push).
+L0190| 
+L0191| Wait: player (1,1) → ACTION4 → (1,2) → ACTION4 → (1,3) → ACTION1 → (0,3) → ACTION3 → (0,2) → ACTION3 → (0,1) → ACTION3 → (0,0) → ACTION2 (push down: box (1,0)→(2,0)). 7 moves.
+L0192| 
+L0193| Before that, fix rules.py:
+L0194| 1. Push-landing bug (KeyError).
+L0195| 2. Push legality: encode "the box only slides along the designated path to the target pad". For the current level: path = box (1,2)→(1,1)→(1,0)→(2,0); target = (2,0) pad. General encoding: a push is legal if the destination is on the path from the box to the target pad (Manhattan shortest path?). (1,2)→(2,0): shortest paths: down-west-west or west-west-down. The observed allowed pushes: west, west, (then down is expected). The blocked pushes: down first, up. So the path = "west, west, down" — one of the two shortest paths. How to choose generally? A path that goes along the box's row to the pad's column, then along the column? I.e., "horizontal first, then vertical"? (1,2)→(2,0): horizontal to column 0: (1,0), then vertical to row 2: (2,0). ✓ fits! Level 0: box (1,0), target pad (0,0) (assumed): horizontal to column 0: already there; vertical to row 0: (0,0). Push up ✓ fits (push west is off-path/out-of-range ✓ blocked).
+L0196| 
+L0197| Hmm, "horizontal first, then vertical" is a guess, but it fits all the data. Or maybe the path is "the direction that reduces |col - pad_col| first"… same thing. OK.
+L0198| 
+L0199| Actually, hmm, wait: is the target the pad, or a corner? If Level 0's pad isn't at (0,0)… then the Level 0 target = corner (0,0) with the path being vertical. My "horizontal-first" rule: Level 0 box (1,0) → corner (0,0): same column, vertical only: up ✓ also fits. For Level 1 with target corner (0,0): box (1,2) → (0,0): horizontal-first path: (1,0) then (0,0): pushes west, west, up. But the m74 push up was blocked (from (1,2) — off the horizontal-first path ✓ consistent!), m67 push down blocked ✓ consistent. So "target = (0,0) corner, path horizontal-first" also fits all the data!! And the next push is: box (1,0) → up to (0,0) (player from (2,0)).
+L0200| 
+L0201| Ugh. Both hypotheses (pad target via (2,0); corner (0,0) target via (0,0)) fit all the data and differ on the next move: push down (pad) vs push up (corner).
+L0202| 
+L0203| Cost: pad test = 7 moves; corner test = 9 moves (player (1,1)→…→(2,0) then push up). Which first?
+L0204| 
+L0205| Hmm. Which is more likely as the game's design? The blue pad exists as a distinct tile type (code 0). If it's just a walkable floor, why is it specially rendered (a blue square with a white center)? It must have a purpose. The box's target = the pad is the most economical design: "deliver the box to the pad." Level 0: the pad at (0,0), the box pushed onto it → complete. Level 1: the pad at (2,0), the box pushed onto it → complete. And my earlier "entry" confusion on Level 0 was actually a push.
+L0206| 
+L0207| Also Level 1's pad (2,0) is placed so that the box's row 1 → column 0 path ends exactly at the pad. The designer deliberately placed the pad below the box's western endpoint. I'll bet on the pad.
+L0208| 
+L0209| Decision: push down to the pad (7 moves). If blocked, push up to the corner (9 moves from the current state… well, re-plan).
+L0210| 
+L0211| Now update rules.py:
+L0212| - Push-landing bug fix.
+L0213| - Push legality: the box's destination must be on the designated path to the target: target = the pad's position (from _MEM["pads"] — the level may have multiple pads? Assume one); path = "horizontal first, then vertical" from the box's current position to the target. Push is legal if the box's destination is the next step on that path (i.e., reduces the horizontal distance if it's still nonzero, else reduces the vertical distance).
+L0214|   Implementation: box (br0,bc0)… let me write it:
+L0215|   ```python
+L0216|   def _push_ok(bx, by, tx, ty, dx, dy):
+L0217|       # proposed box step toward the target (tx,ty) via horizontal-first path
+L0218|       nbx, nby = bx+dx, by+dy
+L0219|       if nx,ny is not in range: blocked
+L0220|       if cx != tx: return dx==0 and ((cx<tx and dy>0) or (cx>tx and dy<0))  # move horizontally toward the target
+L0221|       else: return dy==0 and ((by<ty and dy>0) or (by>ty and dy<0))  # then vertically
+L0222|   ```
+L0223| - won(): the box is on the pad (bp is in _MEM["pads"]) — keep the corner as a fallback too? If the pad is the target, won = box on the pad. Keep: won = the box is on the pad (primary). If memory is empty, fall back to a corner.
+L0224| 
+L0225| Then run plan: from the current board, it should find: A4 A4 A1 A3 A3 A3 A2.
+L0226| 
+L0227| Let me write the new rules.py.
+L0228| 

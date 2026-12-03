@@ -1,0 +1,746 @@
+# planner_loop oc-r2 call 165 | move 128 | level 4 | 63977 thinking tokens | 745 lines
+L0001| Let's check NOTES.md and the current board.
+L0002| 
+L0003| Current board (Level 4), 11 columns × 9 rows:
+L0004| ```
+L0005| 2 2 2 9 2 2 2 2 2 2 2
+L0006| 2 2 2 1 2 2 2 2 2 2 2
+L0007| 2 1 2 1 2 1 2 2 2 1 1
+L0008| 2 1 2 1 1 1 1 2 2 1 1
+L0009| 7 3 4 1 1 2 2 1 1 1 1
+L0010| 2 1 2 1 1 2 2 2 1 1 1
+L0011| 2 1 2 1 2 2 2 2 1 1 1
+L0012| 2 1 2 2 2 2 2 2 1 1 1
+L0013| 2 1 1 1 1 1 1 1 1 1 1
+L0014| ```
+L0015| 
+L0016| DEC:
+L0017| - 0: ('W',1,0,0) white + target
+L0018| - 1: ('W',0,0,0) white
+L0019| - 2: ('D',0,0,0) dark
+L0020| - 3: ('W',0,1,0) white + crate
+L0021| - 4: ('C',0,0,0) checkered pattern
+L0022| - 5: ('D',0,0,1) dark + player
+L0023| - 6: ('C',0,0,1) checkered + player
+L0024| - 7: ('W',0,0,1) white + player
+L0025| - 8: ('D',0,1,0) dark + crate
+L0026| - 9: ('D',1,0,0) dark + target (guessed value)
+L0027| 
+L0028| So in the current board:
+L0029| - Row 0: all dark, (0,3) = 9 = dark + target (guessed value)
+L0030| - Row 1: dark, (1,3)=1 white
+L0031| - Row 2: (2,0)=2 dark, (2,1)=1 white, (2,2)=2 dark, (2,3)=1 white, (2,4)=2 dark, (2,5)=1 white, (2,6..8)=2 dark, (2,9)=1, (2,10)=1
+L0032| - Row 3: (3,0)=2, (3,1)=1, (3,2)=2, (3,3)=1, (3,4)=1, (3,5)=1, (3,6)=1, (3,7)=2, (3,8)=2, (3,9)=1, (3,10)=1
+L0033| - Row 4: (4,0)=7 player + white, (4,1)=3 white + crate, (4,2)=4 checkered pattern, (4,3)=1, (4,4)=1, (4,5)=2, (4,6)=2, (4,7)=1, (4,8)=1, (4,9)=1, (4,10)=1
+L0034| - Row 5: (5,0)=2, (5,1)=1, (5,2)=2, (5,3)=1, (5,4)=1, (5,5)=2, (5,6)=2, (5,7)=2, (5,8)=1, (5,9)=1, (5,10)=1
+L0035| - Row 6: (6,0)=2, (6,1)=1, (6,2)=2, (6,3)=1, (6,4)=2, (6,5)=2, (6,6)=2, (6,7)=2, (6,8)=1, (6,9)=1, (6,10)=1
+L0036| - Row 7: (7,0)=2, (7,1)=1, (7,2)=2, (7,3)=2, (7,4)=2, (7,5)=2, (7,6)=2, (7,7)=2, (7,8)=1, (7,9)=1, (7,10)=1
+L0037| - Row 8: (8,0)=2, (8,1)=1, (8,2)=1, (8,3)=1, (8,4)=1, (8,5)=1, (8,6)=1, (8,7)=1, (8,8)=1, (8,9)=1, (8,10)=1
+L0038| 
+L0039| Player is at (4,0) white. Crate is at (4,1) white. Checkered pattern is at (4,2). Target is at (0,3) dark (guessed value, id 9).
+L0040| 
+L0041| Goal: push the crate at (4,1) to (0,3).
+L0042| 
+L0043| Checkered pattern tile (4,2) is the bridge between white and dark.
+L0044| 
+L0045| Crate's route: crate is at (4,1) white. The crate has to cross into the dark zone to reach (0,3).
+L0046| 
+L0047| Hmm. The crate can be on any floor. But for the player to push the crate, the player's floor→crate's floor transition must be permitted.
+L0048| 
+L0049| Let me think. Target (0,3) is dark. Adjacent cells to (0,3): (0,2) dark, (0,4) dark, (1,3) white.
+L0050| 
+L0051| To push the crate onto (0,3):
+L0052| - From (0,2) pushing right: player at (0,1) dark, crate at (0,2) dark → D→D push is OK. Crate dark→dark.
+L0053| - From (0,4) pushing left: player at (0,5) dark, crate at (0,4) dark → OK.
+L0054| - From (1,3) pushing up: player at (2,3) white, crate at (1,3) white → W→W push OK, crate white→dark OK (crates can go anywhere).
+L0055| 
+L0056| Interesting — pushing the crate up from (1,3) (white) to (0,3) (dark) works with the player on white at (2,3). That's a clean approach!
+L0057| 
+L0058| How does the crate get to (1,3)? (1,3) is white. Adjacent cells: (0,3) dark, (1,2) dark, (1,4) dark, (2,3) white. So the crate comes from (2,3) white pushed up by the player at (3,3) white. W→W OK.
+L0059| 
+L0060| How does the crate get to (2,3)? (2,3) is white. Adjacent cells: (1,3) white, (2,2) dark, (2,4) dark, (3,3) white. So from (3,3) pushed up (player at (4,3) white, W→W), or from (2,2)/(2,4) dark pushed left/right (player on dark pushing dark crate: D→D OK).
+L0061| 
+L0062| So a natural route: crate (4,1) → (4,2)? Wait, (4,2) is checkered pattern. Hmm, but checkered pattern is a bridge. Actually, let me think about whether the crate can go directly to the dark zone.
+L0063| 
+L0064| Crate is at (4,1) white. Adjacent cells: (4,0) white (player's starting position), (4,2) checkered pattern, (3,1) white, (5,1) white.
+L0065| 
+L0066| Route idea: push the crate up column 1? (3,1) white, (2,1) white, (1,1) dark. Then (1,1)→? (0,1) dark, (1,0) dark, (1,2) dark. Hmm, to push the crate from (2,1) white to (1,1) dark, the player is at (3,1) white: W→W push, crate white→dark OK. Next, the crate is at (1,1) dark. To push the crate right to (1,2) dark, the player must be at (1,0) dark: D→D OK. Next, push the crate from (1,2) right to (1,3)? Wait, that moves away from the target. The target is at (0,3). From (1,2), push up to (0,2) dark: player at (2,2) dark: D→D OK, crate dark→dark OK. Next, push the crate right from (0,2) to (0,3): player at (0,1) dark: D→D. Crate onto target. Done!
+L0067| 
+L0068| But wait — how does the player get to the dark zone to do these pushes? The player can only enter dark via checkered pattern. The checkered pattern at (4,2) is the only checkered tile in this level (let me confirm: searching the grid for 4s: only (4,2)). Yes, only one checkered tile.
+L0069| 
+L0070| So the player's route to dark: (4,0) → (4,1)? No wait, crate is at (4,1). Player is at (4,0). Player's moves: up (3,0) dark — W→D blocked. Down (5,0) dark — blocked. Right (4,1) crate — push! Push the crate right to (4,2) checkered pattern: W→C push OK (crate's destination checkered pattern is fine, any floor OK). So if the player pushes right, the crate goes to (4,2) and the player lands on (4,1).
+L0071| 
+L0072| Hmm, but do we want to push the crate to (4,2)? That puts the crate on the checkered bridge. Then from (4,2), the crate can be pushed... Let me reconsider the whole plan.
+L0073| 
+L0074| Alternative: first push the crate up. The player needs to be below the crate at (5,1) and push up. Player is at (4,0). Route to (5,1): (4,0)→? (4,0)'s adjacent cells: (3,0) dark [blocked], (5,0) dark [blocked], (4,1) crate. So the player at (4,0) can only move right (pushing the crate) — can't go anywhere else! (4,0) is at the left edge. Up (3,0) is dark: W→D blocked. Down (5,0) is dark: blocked.
+L0075| 
+L0076| So the player's first move must be ACTION4 (right), pushing the crate from (4,1) to (4,2). The player lands on (4,1).
+L0077| 
+L0078| After that: crate (4,2) checkered pattern, player (4,1) white.
+L0079| 
+L0080| Now, what's the plan? The crate must reach (0,3).
+L0081| 
+L0082| Option A: push the crate up along column 2: (4,2)→(3,2) dark→(2,2) dark→(1,2) dark→(0,2) dark, then right to (0,3).
+L0083| 
+L0084| Pushing the crate up from (4,2): the player must be at (5,2) below. (5,2) is dark. The player must reach (5,2) — dark — via checkered pattern (4,2)... but the crate is on (4,2)! Problem: the checkered bridge is blocked by the crate. The player can't enter dark.
+L0085| 
+L0086| Hmm. So if the crate is on (4,2), the player is stuck in the white zone, and the only push possible is... The player can push the crate right (to (4,3)) or left (to (4,1)), or up (player at (5,2) — unreachable, dark), or down (player at (3,2) — dark, unreachable).
+L0087| 
+L0088| So while the crate is on (4,2), the player (on white) can only push it left or right.
+L0089| 
+L0090| Option B: push the crate right: (4,2)→(4,3) white→(4,4) white→(4,5)? (4,5) is dark. Push the crate from (4,4) white to (4,5) dark: player at (4,3) white: W→W OK, crate white→dark OK.
+L0091| 
+L0092| Next, the crate is at (4,5) dark. To continue pushing the crate, the player must be on dark (or checkered pattern) adjacent to the crate. Player is at (4,4) white after the push. Player must go around: (4,4)→(4,3)→(4,2) checkered pattern→(5,2) dark→... Wait, (4,2) is now free (the crate has moved on). So the player: (4,4)→(4,3) white→(4,2) checkered pattern (W→C OK)→(5,2) dark (C→D OK)→...
+L0093| 
+L0094| Next, the player is on dark. Crate is at (4,5) dark. To push the crate up to (3,5) white: player at (5,5) dark. (5,5) is dark. Player's route: (5,2)→(5,3)? (5,3) is white — D→W blocked. (5,2)→(6,2) dark→(7,2) dark→(7,3) dark→...→(5,5)? Let me map the dark region.
+L0095| 
+L0096| Dark tiles:
+L0097| Row 0: (0,0),(0,1),(0,2),(0,3)target,(0,4),(0,5),(0,6),(0,7),(0,8),(0,9),(0,10) — all dark.
+L0098| Row 1: (1,0),(1,1),(1,2), then (1,3) white, (1,4),(1,5),(1,6),(1,7),(1,8),(1,9),(1,10) dark.
+L0099| Row 2: (2,0),(2,2),(2,4),(2,6),(2,7),(2,8) dark; (2,1),(2,3),(2,5),(2,9),(2,10) white.
+L0100| Row 3: (3,0),(3,2),(3,7),(3,8) dark; (3,1),(3,3),(3,4),(3,5),(3,6),(3,9),(3,10) white.
+L0101| Row 4: (4,5),(4,6) dark; the rest are white/checkered pattern except (4,0) player white, (4,1) white, (4,2) checkered pattern.
+L0102| Row 5: (5,0),(5,2),(5,5),(5,6),(5,7) dark; (5,1),(5,3),(5,4),(5,8),(5,9),(5,10) white.
+L0103| Row 6: (6,0),(6,2),(6,4),(6,5),(6,6),(6,7) dark; (6,1),(6,3),(6,8),(6,9),(6,10) white.
+L0104| Row 7: (7,0),(7,2),(7,3),(7,4),(7,5),(7,6),(7,7) dark; (7,1),(7,8),(7,9),(7,10) white.
+L0105| Row 8: (8,0) dark; (8,1)-(8,10) white.
+L0106| 
+L0107| Is the dark region connected? Let me check: (4,5),(4,6) dark in row 4. (4,5)'s adjacent cells: (3,5) white, (5,5) dark, (4,4) white, (4,6) dark. So (4,5) connects to (5,5) dark. (5,5)'s adjacent cells: (5,4) white, (5,6) dark, (4,5) dark, (6,5) dark. So the dark region of the lower right: (4,5),(4,6),(5,5),(5,6),(5,7),(6,4),(6,5),(6,6),(6,7),(7,3),(7,4),(7,5),(7,6),(7,7) — connected to (7,2)? (7,2)'s adjacent cells: (7,1) white, (7,3) dark, (6,2) dark, (8,2) white. So (7,2) connects to (6,2) and (7,3). (6,2)'s adjacent cells: (6,1) white, (6,3) white, (5,2) dark, (7,2) dark. (5,2)'s adjacent cells: (5,1) white, (5,3) white, (4,2) checkered pattern, (6,2) dark. So the dark region including (5,2): (5,2),(6,2),(7,2),(7,3),...,(6,4),(6,5),... Is (6,3) white? Yes (6,3)=1. So (6,2) connects to (6,3)? No, (6,3) is white.
+L0108| 
+L0109| Let me build the dark connected components:
+L0110| - Upper region: all of row 0, row 1 (except (1,3)), (2,0),(2,2),(2,4),(2,6),(2,7),(2,8), (3,0),(3,2),(3,7),(3,8).
+L0111|   - (2,2)'s adjacent cells: (1,2) dark, (3,2) dark, (2,1) white, (2,3) white. So (2,2) connects to (1,2) and (3,2).
+L0112|   - (3,2)'s adjacent cells: (3,1) white, (3,3) white, (2,2) dark, (4,2) checkered pattern. So (3,2) connects down to (2,2), and down to checkered (4,2).
+L0113|   - So the upper dark region is connected to checkered (4,2) via (3,2).
+L0114| - Lower region: (4,5),(4,6),(5,5),(5,6),(5,7),(6,4),(6,5),(6,6),(6,7),(7,3),(7,4),(7,5),(7,6),(7,7) plus (5,2),(6,2),(7,2) — wait, (7,2) connects to (7,3). So the lower region: (5,2),(6,2),(7,2),(7,3),(7,4),(7,5),(7,6),(7,7),(6,4),(6,5),(6,6),(6,7),(5,5),(5,6),(5,7),(4,5),(4,6). Is (6,4) connected to (7,4)? (6,4)'s adjacent cells: (6,3) white, (6,5) dark, (5,4) white, (7,4) dark. Yes.
+L0115|   - Is the lower region connected to the upper region? (4,5)'s adjacent cells: (3,5) white, (4,4) white, (4,6), (5,5). (5,7)'s adjacent cells: (5,6), (5,8) white, (4,7) white, (6,7). (4,6)'s adjacent cells: (4,5), (4,7) white, (3,6) white, (5,6). So the lower region's upper boundary: (4,5),(4,6) — above is (3,5) white, (3,6) white. So the lower dark region is not directly connected to the upper dark region!
+L0116|   - The lower region connects to checkered (4,2) via (5,2): (5,2)'s adjacent cells: (4,2) checkered pattern. Yes.
+L0117| - Left strip: (8,0) dark. (8,0)'s adjacent cells: (8,1) white, (7,0) dark. (7,0)'s adjacent cells: (7,1) white, (6,0) dark, (8,0). (6,0)'s adjacent cells: (6,1) white, (5,0) dark, (7,0). (5,0)'s adjacent cells: (5,1) white, (4,0) white, (6,0). (4,0) is the player's white position. So the left dark strip: (5,0),(6,0),(7,0),(8,0) — is it connected to anything else? (5,0)'s adjacent cells: (4,0) white, (5,1) white, (6,0) dark. So the left strip is a separate component, not connected to checkered or the upper region!
+L0118|   - Wait, (4,0) is white. So the left dark strip { (5,0),(6,0),(7,0),(8,0) } is isolated. The player can't even reach it... W→D is blocked, and it's not adjacent to checkered. Actually, is it adjacent to any white the player can reach? The player can't enter D from W in the first place. So the left strip is inaccessible to the player. It only matters if a crate could be pushed there — but to push a crate onto (5,0), the player must be on an adjacent tile: (4,0) white pushing down: W→D blocked. (5,1) white pushing left: W→D blocked. So a crate can never go there. No problem.
+L0119| 
+L0120| So the key point: there are two dark regions, upper and lower, each connected to checkered (4,2) (upper via (3,2), lower via (5,2)).
+L0121| 
+L0122| Target (0,3) is in the upper dark region.
+L0123| 
+L0124| Plan: get the crate to the upper dark region and maneuver it to (0,3).
+L0125| 
+L0126| Approach 1 (white route): crate (4,1) → (4,2) [forced first push] → then? To get the crate to (1,3) white (directly below the target) and push it up: the player at (2,3) white pushes the crate up from (1,3) to (0,3). The crate route: (4,2)→(4,3)→(4,4)→(3,4)→(3,3)→(2,3)→(1,3)→(0,3). All white pushes, except the last one (crate white→dark, OK; player W→W OK).
+L0127| 
+L0128| Wait, but can the crate go from (4,4) to (3,4)? (3,4) is white. Push up: player at (5,4) white. No problem. (3,4)→(3,3): push left, player at (3,5) white. (3,3)→(2,3): push up, player at (4,3) white. (2,3)→(1,3): push up, player at (3,3) white. (1,3)→(0,3): push up, player at (2,3) white.
+L0129| 
+L0130| But wait — there's a problem. The player must be able to reach these pushing positions. The player is in the white zone. White zone: all white tiles + checkered. Is the white zone connected? Let me check: (4,0),(4,1),(4,3),(4,4),(4,7),(4,8),(4,9),(4,10), (3,1),(3,3),(3,4),(3,5),(3,6),(3,9),(3,10), (2,1),(2,3),(2,5),(2,9),(2,10), (1,3), (5,1),(5,3),(5,4),(5,8),(5,9),(5,10), (6,1),(6,3),(6,8),(6,9),(6,10), (7,1),(7,8),(7,9),(7,10), (8,1)...(8,10). Plus checkered (4,2).
+L0131| 
+L0132| Connectivity: (4,1)↔(4,2 checkered)↔(4,3)↔(4,4). (4,4)↔(3,4)↔(3,3)↔(2,3)↔(1,3). (3,4)↔(3,5)↔(3,6)? (3,6)'s adjacent cells: (3,5), (3,7) dark, (2,6) dark, (4,6) dark. So (3,6) is a dead-end white tile. (2,5)↔(3,5)? (2,5)'s adjacent cells: (2,4) dark, (2,6) dark, (1,5) dark, (3,5) white. Yes.
+L0133| (4,3)↔(5,3)↔(5,4)? (5,3)'s adjacent cells: (5,2) dark, (5,4) white, (4,3) white, (6,3) white. (5,4)'s adjacent cells: (5,3), (5,5) dark, (4,4) white, (6,4) dark. Yes.
+L0134| (4,7)↔(4,8)↔...→(4,10), (3,9),(3,10),(2,9),(2,10),(5,8)... Is the right white cluster connected to the left? (4,7)'s adjacent cells: (4,6) dark, (4,8), (3,7) dark, (5,7) dark. So (4,7) connects leftward only via...? (4,7)'s left neighbor (4,6) is dark. Hmm! Is the right white cluster {(4,7),(4,8),(4,9),(4,10),(3,9),(3,10),(2,9),(2,10),(5,8),(5,9),(5,10),(6,8),(6,9),(6,10),(7,8),(7,9),(7,10),(8,2)...(8,10)} connected to the central white cluster via row 8? Row 8: (8,1) white, (8,2) white, ..., (8,10) white — all white! (8,1)↔(8,2)↔... So row 8 connects the left/center to the right. (8,1)↔(7,1)? (7,1)'s adjacent cells: (7,0) dark, (7,2) dark, (6,1) white, (8,1) white. Yes.
+L0135| 
+L0136| OK, so the white zone is one big connected component (via row 8, and via checkered (4,2)).
+L0137| 
+L0138| So Approach 1 works in terms of player movement. But wait: the forced first move pushes the crate to (4,2) (checkered pattern). Then we push the crate right to (4,3): player at (4,1), crate at (4,2) checkered pattern: W→C push OK. Crate checkered→white OK. Player lands on (4,2) checkered pattern.
+L0139| 
+L0140| Then push the crate right again: (4,3)→(4,4): player at (4,2) checkered pattern pushing right: C→W OK. Player lands on (4,3).
+L0141| 
+L0142| Then push the crate up from (4,4) to (3,4): player at (5,4). Player's route: (4,3)→(5,3)→(5,4). All white, no problem.
+L0143| 
+L0144| Then push the crate up from (3,4)→(3,3)? No wait, the crate route is (3,4)→(3,3)→(2,3)→(1,3)→(0,3). Push left: player at (3,5). Player's route: from (4,4) (after pushing up, the player lands on (4,4))... wait, after pushing the crate from (4,4) to (3,4), the player is at (4,4). To push the crate left from (3,4) to (3,3), the player must be at (3,5) (to the right of the crate). Route: (4,4)→(4,3)? No wait, the crate is at (3,4), not (4,3). (4,3) is now free. (4,4)→(4,3)→(3,3)→(3,4)? No, the crate is there. (4,4)→(5,4)→(5,3)→(4,3)→(3,3)→? To get to (3,5): (3,3)→(2,3)→? (2,3)'s adjacent cells: (1,3),(2,2) dark,(2,4) dark,(3,3). Hmm. (3,5): from (3,4) [crate] or (3,6) or (2,5) or (4,5) dark. (3,6)↔(3,5). (3,6) from (3,5)... circular. Let's see: (3,6)'s adjacent cells: (3,5),(3,7) dark,(2,6) dark,(4,6) dark. So (3,6) is only reachable from (3,5). (2,5)'s adjacent cells: (2,4) dark,(2,6) dark,(1,5) dark,(3,5). Only from (3,5). So to reach (3,5), you must go through (3,4) — the crate's position! Problem!
+L0145| 
+L0146| Alternative: push the crate up from (3,4) to (2,4)? (2,4) is dark. Push up: player at (4,4) white: W→W OK, crate white→dark OK. Then the crate is at (2,4) dark. Hmm, then to push the crate further, the player must be on dark or checkered adjacent to the crate. This complicates things.
+L0147| 
+L0148| Alternative route: crate (4,4) → (3,4) → (3,5)?? No wait, pushing right: (3,4)→(3,5), player at (3,3). Then the crate is at (3,5). Push up to (2,5) white: player at (4,5) dark — D→W? No wait: push up from (3,5) to (2,5): player must be at (4,5) (below the crate). (4,5) is dark. The player must be on dark: the player's floor → crate's floor: D→W is blocked! Can't push. ✗
+L0149| 
+L0150| Hmm. Push the crate left from (3,5) to (3,4): player at (3,6): D? No, (3,6) is white. W→W OK. But it's just going back.
+L0151| 
+L0152| Let me reconsider. The white corridor near the target: column 3: (1,3),(2,3),(3,3),(4,3) are all white, (0,3) is the target dark. So the "straight shot": push the crate up column 3: (4,3)→(3,3)→(2,3)→(1,3)→(0,3). For that, the crate must be at (4,3), and the player pushes up from (5,3), then... wait, to push the crate up from (4,3) to (3,3), the player must be at (5,3). After the push, the player is at (4,3). To push again (crate (3,3)→(2,3)), the player must be at (4,3) — already there! Just push up again: player at (4,3), crate at (3,3): W→W OK. Player → (3,3), crate → (2,3). Push up again: player (3,3), crate (2,3): → player (2,3), crate (1,3). Push up again: player (2,3), crate (1,3): W→W, crate (1,3) white→(0,3) dark OK. Done! The crate is on the target!
+L0153| 
+L0154| So the ideal: get the crate to (4,3), get the player to (5,3), and push up 4 times.
+L0155| 
+L0156| Crate at (4,2) (after the forced first push). Push right: player at (4,1) → crate (4,2)→(4,3), player lands on (4,2). Then the player must get to (5,3): route (4,2)→(4,1)→(5,1)→(5,3)? (5,1)↔(5,2)? (5,2) is dark. (5,1)'s adjacent cells: (5,0) dark,(5,2) dark,(4,1) white,(6,1) white. Hmm, (5,3) is not adjacent to (5,1). Route: (4,2)→(4,1)→(4,0)? (4,0) white. (4,0)'s adjacent cells: (3,0) dark,(5,0) dark,(4,1). Dead end.
+L0157| Route via row 8: (4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)→... then up: (8,3)→(7,3)? (7,3) dark. (8,4)→(7,4) dark. Hmm, how do we get from row 8 to (5,3)? (6,3)'s adjacent cells: (6,2) dark,(6,4) dark,(5,3) white,(7,3) dark. So (6,3) is only reachable from (5,3)! And (5,3)'s adjacent cells: (5,2) dark,(5,4) white,(4,3) white,(6,3) white. So the white cluster {(5,3),(5,4),(6,3)}: (5,4)'s adjacent cells: (5,3),(5,5) dark,(4,4) white,(6,4) dark. So (5,4) connects to (4,4).
+L0158| 
+L0159| So to reach (5,3), the player must come via (4,3) or (5,4) [from (4,4)]. After pushing the crate to (4,3), (4,3) is occupied by the crate. So the player's route: (4,2)→(4,1)→(4,0)? No. Hmm: (4,2)→? (4,2)'s adjacent cells: (4,1) white,(4,3) crate,(3,2) dark,(5,2) dark. So from (4,2), the player can only go to (4,1). From (4,1): (4,0),(5,1),(3,1). (3,1)'s adjacent cells: (3,0) dark,(3,2) dark,(2,1) white,(4,1). (2,1)'s adjacent cells: (2,0) dark,(2,2) dark,(1,1) dark,(3,1). Dead end. (5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)→(8,5)... to get to (5,4): (5,4)↔(4,4). (4,4)↔(4,3)? crate. (4,4)↔(3,4). (3,4)↔(3,3)? (3,3)'s adjacent cells: (3,2) dark,(3,4) white,(2,3) white,(4,3) crate. (3,4)↔(4,4),(3,3),(2,4) dark,(3,5) white. (3,5)↔(3,4),(3,6),(2,5),(4,5) dark. (3,6)↔(3,5). (2,3)↔(1,3),(2,2) dark,(2,4) dark,(3,3). (1,3)↔(0,3) dark? Wait (0,3) is dark (target). (1,3)↔(1,2) dark,(1,4) dark,(2,3).
+L0160| 
+L0161| So from the left cluster {(4,0),(4,1),(3,1),(2,1),(5,1),(6,1),(7,1),(8,1),...row 8..., right cluster}, to reach (4,4) or (4,3): the only connection between the left/row 8 area and the central cluster {(4,3),(4,4),(3,3),(3,4),(3,5),(3,6),(2,3),(2,5),(1,3)} is... (4,2) checkered pattern ↔ (4,1) and (4,3)! And (8,2)? (8,2) is row 8. (4,2) is checkered pattern in row 4. So the central cluster is only reachable via checkered (4,2) ↔ (4,3), or via (4,4) ↔ (5,4) ↔ (5,3) ↔ ... no wait, (5,3) connects to (6,3), but that's a dead end.
+L0162| 
+L0163| Wait a moment: is (5,4) connected to row 8? (5,4)'s adjacent cells: (4,4),(5,3),(5,5) dark,(6,4) dark. No. (6,3)'s adjacent cells: (5,3),(6,2) dark,(6,4) dark,(7,3) dark. So {(5,3),(5,4),(6,3)} connects only to (4,4) [and (4,3)].
+L0164| 
+L0165| So the central white cluster {(1,3),(2,3),(3,3),(3,4),(3,5),(3,6),(4,3),(4,4),(5,3),(5,4),(6,3),(2,5)} is only reachable from the left cluster via checkered (4,2) → (4,3).
+L0166| 
+L0167| Now: the crate is at (4,3) (after push 2). The player is at (4,2) checkered pattern. The player needs (5,3) to push the crate up. (5,3) is in the central cluster. The player at (4,2) can enter the central cluster via (4,3) — occupied by the crate! ✗. Can the player enter the central cluster via some other route? The central cluster's boundary with the rest: (4,3) [crate], (4,4)↔(5,4) [inside the cluster], (4,5) dark adjacent to (3,5) and (4,4) [the player can't cross dark from white], (3,2) dark adjacent to (3,3) [no], (5,2) dark adjacent to (5,3) [no], (2,2) dark adjacent to (2,3) [no], (2,4) dark adjacent to (2,3),(3,4) [no], (1,2) dark adjacent to (1,3) [no], (1,4) dark adjacent to (1,3) [no], (2,6) dark adjacent to (2,5),(3,5)... [no], (3,7) dark adjacent to (3,6) [no].
+L0168| 
+L0169| So with the crate at (4,3), the player (in the left cluster + checkered) cannot reach (5,3)!! ✗✗
+L0170| 
+L0171| Damn. So Approach 1 with the crate at (4,3) fails. The player can't get below the crate.
+L0172| 
+L0173| Hmm. Let me rethink. Maybe the crate route should go through (4,4): crate (4,2)→(4,3)→(4,4), then up column 4? (4,4)→(3,4)→(2,4) dark. No.
+L0174| 
+L0175| Or: the crate goes around to enter the central cluster from the (4,4)/(5,4) side? The crate's route: (4,2)→(4,3)→(4,4)→(5,4)→(5,3)→(4,3)→(3,3)→(2,3)→(1,3)→(0,3)?
+L0176| 
+L0177| Let me check the pushes:
+L0178| - (4,2)→(4,3): player at (4,1) W, crate C→W... wait, the crate is on checkered (4,2), the player pushes right: player's floor W (4,1) → crate's floor C (4,2): W→C OK. Crate's destination (4,3) W is free. ✓
+L0179| - (4,3)→(4,4): player at (4,2) C → crate's floor W: C→W OK. Crate → (4,4) W. ✓ Player lands on (4,3).
+L0180| - (4,4)→(5,4): push down: player at (3,4) W → crate W: W→W OK. Player's route: from (4,3): (4,3)→(3,3)→(3,4). ✓ (all white, no obstacles). Player at (3,4), pushes down: crate (4,4)→(5,4), player → (4,4).
+L0181| - (5,4)→(5,3): push left: player at (5,5)?? (5,5) is dark. To push the crate left from (5,4) to (5,3), the player must be at (5,5) (to the right of the crate). (5,5) is dark — the player is currently at (4,4) white. To reach (5,5) dark: via checkered (4,2): (4,4)→(4,3)→(4,2)→(5,2) dark→...→(5,5)? (5,2)'s adjacent cells: (5,1) W,(5,3) W,(4,2) C,(6,2) D. From (5,2): (6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(5,5)? (6,5)'s adjacent cells: (6,4),(6,6),(5,5),(7,5). Yes. So the player's route: (4,4)→(4,3)→(4,2)→(5,2)→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(5,5). All D→D after C→D. ✓ Then push left: player (5,5) D → crate (5,4) W: D→W blocked! ✗✗
+L0182| 
+L0183| Damn. Pushing a white crate requires the player on white (or checkered). (5,5) is dark → can't push the white crate at (5,4).
+L0184| 
+L0185| OK, so pushing a white crate requires the player on white/checkered. Pushing a dark crate requires the player on dark/checkered. The checkered tile (4,2) is the universal bridge.
+L0186| 
+L0187| So the plan: maneuver the crate along white so that the player (in white) can push it, and when the crate needs to go to dark, the player must be on the dark side of checkered... wait, no: the player's transition is player's floor → crate's floor. If the crate is on checkered, the player can be on W, D, or C. If the crate is on white, the player must be on W or C. If the crate is on dark, the player must be on D or C.
+L0188| 
+L0189| Key insight: the checkered tile (4,2) is the only C. The player uses it to cross between zones. The crate can also be pushed onto (4,2) — that's fine, but then the player must be on W/D/C adjacent to it to push further.
+L0190| 
+L0191| Let me reconsider the route. The target is (0,3) dark, upper region. Adjacent cells to the target: (0,2) D, (0,4) D, (1,3) W.
+L0192| 
+L0193| The final push is either:
+L0194| (a) From (1,3) W pushed up, player at (2,3) W. (W→W push, crate W→D.)
+L0195| (b) From (0,2) D pushed right, player at (0,1) D. (D→D.)
+L0196| (c) From (0,4) D pushed left, player at (0,5) D. (D→D.)
+L0197| 
+L0198| Option (a) is cleanest: the crate arrives at (1,3) via white, and the player stays in white the whole time! The crate's route is entirely white until the final push. The crate's route: (4,1)→(4,2)→(4,3)→(4,4)→(5,4)→(5,3)→(6,3)?? No...
+L0199| 
+L0200| Wait, let me re-verify: the crate's route must be a sequence of adjacent tiles from (4,1) to (1,3), and for each push, the player must be able to stand on the tile behind the crate (which must be walkable for the player at that moment, and the transition must be allowed).
+L0201| 
+L0202| The crate's route candidate (white only): (4,1) → (4,2) C → (4,3) → (4,4) → (3,4) → (3,3) → (2,3) → (1,3) → (0,3).
+L0203| 
+L0204| Check each push and the player's position:
+L0205| 1. (4,1)→(4,2): player at (4,0) W. W→C OK. ✓ [forced first move anyway]
+L0206| 2. (4,2)→(4,3): player at (4,1) W. W→C OK (crate on C). ✓ Player lands on (4,2).
+L0207| 3. (4,3)→(4,4): player at (4,2) C. C→W OK. ✓ Player lands on (4,3).
+L0208| 4. (4,4)→(3,4): push up, player at (5,4) W. Player's route from (4,3): (4,3)→(5,3)→(5,4). ✓ (both white, free). Push: W→W OK, crate W→W ✓. Player lands on (4,4).
+L0209| 5. (3,4)→(3,3): push left, player at (3,5) W. Player's route from (4,4): (4,4)→(3,4)→(3,5). ✓ Push: W→W. Player lands on (3,4).
+L0210| 6. (3,3)→(2,3): push up, player at (4,3) W. Route from (3,4): (3,4)→(4,4)→(4,3). ✓ Push. Player lands on (3,3).
+L0211| 7. (2,3)→(1,3): push up, player at (3,3) — already there! W→W. Player lands on (2,3), crate at (1,3).
+L0212| 8. (1,3)→(0,3): push up, player at (2,3) — already there! W→W, crate W→D onto target. ✓✓✓
+L0213| 
+L0214| So the crate's route: (4,1)→(4,2)→(4,3)→(4,4)→(3,4)→(3,3)→(2,3)→(1,3)→(0,3), 8 pushes, with the player's walk-around in between. Total moves: 8 pushes + walk moves.
+L0215| 
+L0216| Walks:
+L0217| - After push 2, the player is at (4,2). Needs (5,4): (4,2)→(4,1)→(5,1)? No wait, that's the left cluster; (5,4) is in the central cluster reachable via (4,3)/(4,4). Hmm: the player is at (4,2) C. (4,3) is free (the crate moved to (4,3) in push 2? No wait — push 2 moves the crate (4,2)→(4,3), and the player lands on (4,2). Then push 3 moves the crate (4,3)→(4,4), and the player lands on (4,3). After push 3, the player is at (4,3). For push 4, the player needs (5,4): (4,3)→(5,3)→(5,4). 2 moves. ✓
+L0218| - After push 4, the player is at (4,4). For push 5, needs (3,5): (4,4)→(3,4)→(3,5). 2 moves. ✓
+L0219| - After push 5, the player is at (3,4). For push 6, needs (4,3): (3,4)→(4,4)→(4,3). 2 moves. ✓
+L0220| - Push 7: the player is at (3,3), the crate at (3,3)?? No wait. Push 6: crate (3,3)→(2,3), player at (4,3) pushes up, player lands on (3,3). Push 7: crate (2,3)→(1,3), player must be at (3,3) — already there. 0 moves.
+L0221| - Push 8: crate (1,3)→(0,3), player at (2,3) — after push 7, the player is at (2,3). 0 moves.
+L0222| 
+L0223| Total: 8 pushes + 2+2+2 walks = 14 moves.
+L0224| 
+L0225| Wait, but I need to double-check the central cluster connectivity and that the crate never blocks the player's route. Let me trace it carefully.
+L0226| 
+L0227| Initial state: P(4,0), K(4,1), C(4,2).
+L0228| 
+L0229| Push 1: P(4,0) → ACTION4 (right). K(4,1)→(4,2). P→(4,1). Board: P(4,1), K(4,2).
+L0230| Push 2: P(4,1) → ACTION4. K(4,2)→(4,3). P→(4,2). Board: P(4,2), K(4,3).
+L0231| Push 3: P(4,2) → ACTION4. K(4,3)→(4,4). P→(4,3). Board: P(4,3), K(4,4).
+L0232| Walk: P(4,3) →(5,3) [ACTION2 down], →(5,4) [ACTION4 right]. Board: P(5,4), K(4,4).
+L0233| Push 4: P(5,4) → ACTION1 (up). K(4,4)→(3,4). P→(4,4). Board: P(4,4), K(3,4).
+L0234| Walk: P(4,4) →(3,4)?? No — the crate is now at (3,4)! (4,4)→(3,4) is blocked by the crate. Route to (3,5): (4,4)→(4,3)→(3,3)→(3,4)? Blocked. Hmm! (3,5) is adjacent to (3,4) [crate], (3,6), (2,5), (4,5) D. (3,6) is adjacent to (3,5). (2,5) is adjacent to (3,5). How to reach (3,5)/(3,6)/(2,5)? Only via (3,4) — the crate! ✗
+L0235| 
+L0236| Damn. The cluster {(3,5),(3,6),(2,5)} is only reachable via (3,4). With the crate at (3,4), the player can't get to (3,5).
+L0237| 
+L0238| So push 5 (crate (3,4)→(3,3), player at (3,5)) is impossible.
+L0239| 
+L0240| I need a different order: push the crate left before pushing it up? The crate is at (4,4). Options: push left (4,4)→(4,3): player at (4,5) D — D→W blocked ✗. Push up (4,4)→(3,4): player at (5,4) W ✓ (that was push 4). Push right (4,4)→(4,5) D: player at (4,3) W, W→W OK, crate W→D. Then the crate is at (4,5) dark. Next, the player must be on dark to push further. The player is at (4,4). Route to dark: (4,4)→(4,3)→(4,2) C→(3,2) D or (5,2) D. The crate is at (4,5): adjacent cells (3,5) W, (5,5) D, (4,4) W, (4,6) D. To push the crate up (4,5)→(3,5): player at (5,5) D: D→D OK, crate D→W OK. Player's route: (4,4)→(4,3)→(4,2)→(5,2)→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(5,5). Then push up: crate (4,5)→(3,5) W, player → (4,5) D. Then the crate is on white (3,5), the player is on dark (4,5) — can't push a white crate from dark (D→W blocked). The player must return to white: (4,5)→(4,2)? (4,5) D's adjacent cells: (4,4) W — D→W blocked! (4,5)→(5,5) D, (4,6) D, (3,5) W [blocked D→W]. So the player is trapped in the lower dark region until the crate moves... The crate at (3,5) W: to push it, the player must be on white adjacent: (3,4), (3,6), (2,5). The player is in the lower dark region — can't reach white except via checkered (4,2): but (4,2) is adjacent to (5,2) D ✓ and (4,1) W, (4,3) W. Wait, the player can re-cross checkered! (4,2) C: adjacent to (5,2) D. The player at (5,5) D → ... → (5,2) D → (4,2) C → (4,3) W. Yes, the player can always come back via checkered. OK, so there's no real trap, just extra walking.
+L0241| 
+L0242| This is getting complicated. Let me reconsider the problem holistically.
+L0243| 
+L0244| The real constraint: the central white cluster {(1,3),(2,3),(2,5),(3,3),(3,4),(3,5),(3,6),(4,3),(4,4),(5,3),(5,4),(6,3)} has exactly one entrance: (4,3) ↔ (4,2) checkered. (Wait, is that right? (4,4)↔(5,4): both inside the cluster. The cluster's boundary tiles: (4,3) [adjacent to (4,2) C and (5,3) inside], (4,4) [adjacent to (4,5) D, (5,4) inside, (3,4) inside, (4,3) inside], (3,3) [(3,2) D], (3,4) [(2,4) D, (3,2)? No], (2,3) [(2,2) D, (2,4) D], (1,3) [(0,3) D, (1,2) D, (1,4) D], (3,5) [(4,5) D, (2,6)? No (2,6) is D, adjacent to (3,6)], (3,6) [(3,7) D, (2,6) D, (4,6) D], (2,5) [(2,4) D, (2,6) D, (1,5) D], (5,3) [(5,2) D], (5,4) [(5,5) D, (6,4) D], (6,3) [(6,2) D, (6,4) D, (7,3) D].
+L0245| 
+L0246| So indeed, the only entrance to the central cluster is (4,3)↔(4,2) checkered. Everything else borders dark (the player can't enter from white), and dark can't be entered from white.
+L0247| 
+L0248| So the player's access to the central cluster: only via checkered (4,2) → (4,3).
+L0249| 
+L0250| Now, to push the crate within the central cluster, the player must maneuver within the cluster (the player enters via (4,3) and must exit the same way if needed).
+L0251| 
+L0252| Crate's target subgoal: get the crate to (1,3). The crate enters the cluster via (4,3) (pushed from (4,2) by the player at (4,1)), or... the crate can't enter from dark (pushing a crate from a dark tile to white: the player must be on the dark tile adjacent to the dark tile where the crate is; e.g., crate at (2,2) D pushed right to (2,3) W: player at (2,1) W: W→D blocked ✗. Crate at (2,4) D pushed left to (2,3) W: player at (2,5) W: W→D? No wait — pushing the crate at (2,4) left: the player is at (2,5) (to the right of the crate), pushing left. Player's floor W (2,5) → crate's floor D (2,4): W→D blocked ✗. Crate at (3,2) D pushed right to (3,3) W: player at (3,1) W: W→D ✗. Crate at (2,2) D pushed down to (3,2)? Both dark, the player is at (1,2) D: D→D ✓, but the crate stays dark.)
+L0253| 
+L0254| So the crate enters the central cluster only via (4,3) from checkered (4,2), or via (5,3) from (5,2) D? Crate at (5,2) D pushed right to (5,3) W: player at (5,1) W: W→D ✗. Or from (6,3)? The crate at (6,3) W comes from (5,3) W (push down, player at (4,3) W ✓) or (6,4) D (push right? player at (6,5) D: D→W? No: pushing the crate at (6,4) D right to (6,3) W: the player is at (6,5) D → crate's floor D: D→D OK! The crate's destination (6,3) W is free ✓. So a dark crate at (6,4) can be pushed right by a player at (6,5) D. Interesting, but the crate has to get to (6,4) D first...)
+L0255| 
+L0256| OK, so the simplest is: the crate enters via (4,3).
+L0257| 
+L0258| Now, within the cluster, the crate must go (4,3)→?→(1,3). And the player must be able to reach the pushing positions. The player enters/exits the cluster only via (4,3). So the player's pushes within the cluster: the player enters via (4,3), walks to the pushing position, pushes (landing on the crate's previous tile — which is inside the cluster, fine), walks to the next pushing position... The player can stay in the cluster the whole time as long as the route exists.
+L0259| 
+L0260| Crate's route: (4,3)→(4,4)→(3,4)→(3,3)→(2,3)→(1,3)→(0,3)?
+L0261| - Push (4,3)→(4,4): player at (4,2) C (outside the cluster, no problem). [This is the "enter the cluster" push]
+L0262| - Push (4,4)→(3,4): player at (5,4). The player enters via (4,3)→(5,3)→(5,4). ✓
+L0263| - Push (3,4)→(3,3): player at (3,5). The player is at (4,4) after the previous push. Route to (3,5): (4,4)→(3,4) [now free — the crate moved to (3,3)]→(3,5). ✓!! (Because the crate moved from (3,4) to (3,3), (3,4) is free and the route opens up.)
+L0264| - Push (3,3)→(2,3): player at (4,3). The player is at (3,4) after the previous push. Route: (3,4)→(4,4)→(4,3). ✓
+L0265| - Push (2,3)→(1,3): player at (3,3). The player is at (4,3). Route: (4,3)→(3,3)? Wait, (3,3) is free (the crate moved to (2,3)). (4,3)→(3,3) directly adjacent ✓. 1 move.
+L0266| - Push (1,3)→(0,3): player at (2,3). The player is at (2,3) after the previous push (the player lands on the crate's previous tile = (2,3)). ✓ 0 moves.
+L0267| 
+L0268| Let me re-verify the player's landing positions: when pushing the crate from tile X to tile Y (in direction d), the player moves from X-d to X. So:
+L0269| - Push (4,4)→(3,4): player (5,4)→(4,4). ✓
+L0270| - Push (3,4)→(3,3): player (3,5)→(3,4). ✓
+L0271| - Push (3,3)→(2,3): player (4,3)→(3,3). ✓
+L0272| - Push (2,3)→(1,3): player (3,3)→(2,3). ✓
+L0273| - Push (1,3)→(0,3): player (2,3)→(1,3). The crate is on (0,3) = target. Win!
+L0274| 
+L0275| Full trace:
+L0276| State: P(4,0), K(4,1), checkered (4,2).
+L0277| 
+L0278| 1. ACTION4 (right): P(4,0)→(4,1), K(4,1)→(4,2). [W→C push ✓]
+L0279| 2. ACTION4: P(4,1)→(4,2), K(4,2)→(4,3). [W→C push ✓]
+L0280| 3. ACTION4: P(4,2)→(4,3), K(4,3)→(4,4). [C→W push ✓]
+L0281| 4. ACTION2 (down): P(4,3)→(5,3). [W→W ✓]
+L0282| 5. ACTION4 (right): P(5,3)→(5,4). [W→W ✓]
+L0283| 6. ACTION1 (up): P(5,4)→(4,4), K(4,4)→(3,4). [W→W push ✓]
+L0284| 7. ACTION1 (up): P(4,4)→(3,4). [W→W ✓ — (3,4) is free, the crate moved to (3,4)?? No wait!!]
+L0285| 
+L0286| Hold on. After move 6, the crate is at (3,4) and the player is at (4,4). Move 7: the player at (4,4) moves up to (3,4) — the crate is there! That's a push: K(3,4)→(2,4). (2,4) is dark. W→W push, crate W→D. That's not what I wanted! I wanted the player to walk to (3,5) and push the crate left.
+L0287| 
+L0288| Player's route from (4,4) to (3,5): (4,4)→(3,4)? The crate is there — that's a push, not a walk. ✗. (4,4)→(4,3)→(3,3)→(3,4)? The crate. (4,3)→(3,3)→(2,3)→? (2,3)→(1,3)... (3,3) is not adjacent to (3,5). Hmm: (3,5)'s adjacent cells: (3,4) [crate], (3,6), (2,5), (4,5) D. (3,6) is adjacent to (3,5). (2,5) is adjacent to (3,5). So the routes to (3,5): via (3,4) [blocked by the crate], via (3,6), via (2,5). (3,6) is adjacent to (3,5), (3,7) D, (2,6) D, (4,6) D. So (3,6) is only reachable via (3,5). (2,5) is adjacent to (2,4) D, (2,6) D, (1,5) D, (3,5). Only via (3,5). So {(3,5),(3,6),(2,5)} is a sub-pocket connected to the rest of the cluster only via (3,4). With the crate at (3,4), the pocket is sealed. ✗
+L0289| 
+L0290| So push (3,4)→(3,3) (player at (3,5)) is impossible. The crate at (3,4) can only be pushed: up (player (4,4) ✓ → crate to (2,4) D), left (player (3,5) ✗ sealed), right (player (3,3) ✓ → crate to (3,5)), down (player (2,4) D: D→W? Player D (2,4) → crate W (3,4): D→W blocked ✗).
+L0291| 
+L0292| So from (3,4), the crate can go: up to (2,4) D [player (4,4)] or right to (3,5) [player (3,3)].
+L0293| 
+L0294| Option: crate (3,4)→(3,5) [push right, player at (3,3)]. The player's route from (4,4): (4,4)→(4,3)→(3,3). ✓ 2 moves. Then push: P(3,3)→(3,4), K(3,4)→(3,5).
+L0295| Now the crate is at (3,5). Pushes: up (3,5)→(2,5): player at (4,5) D: D→W blocked ✗. Left (3,5)→(3,4): player at (3,6): the pocket is now open (the crate left (3,4)). The player is at (3,4): route (3,4)→(3,5)? The crate. (3,4)→(4,4)→(4,3)→(3,3)→(3,4)→? To reach (3,6): via (3,5) [crate] or (2,5) [via (3,5)] — both sealed by the crate at (3,5)?? Wait, (3,6)'s adjacent cells: (3,5) [crate], (3,7) D, (2,6) D, (4,6) D. (2,5)'s adjacent cells: (3,5) [crate], (2,4) D, (2,6) D, (1,5) D. So with the crate at (3,5), the pocket {(3,6),(2,5)} is sealed (the only white connection is (3,5)). ✗. Down (3,5)→(4,5) D: player at (2,5) W: W→W OK! The player's route: from (3,4): (3,4)→(3,3)→(2,3)→(1,3)? No... (2,5)'s adjacent cells: (3,5) [crate], (2,4) D, (2,6) D, (1,5) D. Sealed by the crate at (3,5)!! ✗✗.
+L0296| 
+L0297| Ugh. With the crate at (3,5), the player (inside the cluster) can only push the crate... let me enumerate: up ✗ (player (4,5) D), left ✗ (player (3,6) sealed), right (3,5)→(3,6): player at (3,4) ✓!! The player is at (3,4). Push right: K(3,5)→(3,6), P→(3,5). And the crate is at (3,6), a dead-end white tile (all other adjacent cells are dark). Pushes: left (3,6)→(3,5): player at (3,7) D: D→W ✗. Up (3,6)→(2,6) D: player at (4,6) D: D→W ✗ (crate is white). Down (3,6)→(4,6) D: player at (2,6) D: D→W ✗. Right (3,6)→(3,7) D: player at (3,5) W: W→W OK! K→(3,7) D, P→(3,6). And the crate is at (3,7) D: pushes require the player on D/C: (3,7)'s adjacent cells: (3,6) W, (3,8) D, (2,7) D, (4,7) W. Push right (3,7)→(3,8): player at (3,6) W: W→D blocked ✗. Push up (3,7)→(2,7): player at (4,7) W: W→D ✗. Push down (3,7)→(4,7): player at (2,7) D: D→D OK, crate D→W. The player's route: from (3,6) to (2,7) D: via checkered: (3,6)→(3,5)→(3,4)→(4,4)→(4,3)→(4,2) C→(3,2) D→(2,2) D→(1,2) D→(0,2) D→(0,3)? No wait, I need (2,7): (0,2)→(0,3)→(0,4)→...→(0,7)→(1,7)→(2,7). A long route but it exists. Then push down: K(3,7)→(4,7), P→(3,7). And the crate is at (4,7) W — far from the goal. This is a detour into the right cluster. Not good.
+L0298| 
+L0299| OK, the (3,5)/(3,6) pocket is a trap. The crate must not go there.
+L0300| 
+L0301| So the crate at (3,4): only up to (2,4) D is viable (or right to the trap). Let's go up: K(3,4)→(2,4) D, player at (4,4). Now the crate is at (2,4) D. The player is at (4,4) W. The crate at (2,4) D: pushes require the player on D/C adjacent: (2,4)'s adjacent cells: (1,4) D, (3,4) W, (2,3) W, (2,5) W.
+L0302| - Push down (2,4)→(3,4): player at (1,4) D: D→D OK, crate D→W. (Backward)
+L0303| - Push left (2,4)→(2,3): player at (2,5) W: W→D blocked ✗.
+L0304| - Push right (2,4)→(2,5): player at (2,3) W: W→D ✗.
+L0305| - Push up (2,4)→(1,4): player at (3,4) W: W→D ✗.
+L0306| 
+L0307| So the crate at (2,4) D can only be pushed back down (player via dark to (1,4)). Useless! The crate is stuck at (2,4) unless the player goes around via dark to (1,4) to push it back.
+L0308| 
+L0309| So the crate's route via (3,4) is a dead end. ✗
+L0310| 
+L0311| Let me reconsider. The problem: the pocket around (3,5) seals off the player. Let me think about which crate routes within the cluster are viable, taking the player's accessibility into account.
+L0312| 
+L0313| Cluster tiles: (1,3), (2,3), (2,5), (3,3), (3,4), (3,5), (3,6), (4,3), (4,4), (5,3), (5,4), (6,3). The player enters/exits only via (4,3)↔(4,2) C.
+L0314| 
+L0315| For a push, the player must be adjacent to the crate in the direction opposite to the push, and the player must be able to reach that tile.
+L0316| 
+L0317| Crate route idea 2: (4,3) → (5,3) → (5,4) → (4,4) → ... no wait, let me think: (4,3) down to (5,3): push down, player at (3,3). The player enters the cluster via (4,3)... wait, the crate is at (4,3), and the player pushes down from (3,3): the player must be at (3,3), i.e., already inside the cluster. The player's route: the player is at (4,2) C [after pushing the crate (4,2)→(4,3)... no wait, that push puts the crate at (4,3) and the player at (4,2)]. For the crate at (4,3) to be pushed down, the player must be at (3,3). The player's route from (4,2): (4,2)→(4,3)? The crate. Hmm, the only entrance is (4,3) — the crate is there. So the player can't enter the cluster to push the crate down from (3,3). ✗
+L0318| 
+L0319| So the crate at (4,3) can only be pushed: right (player (4,2) C ✓), up (player (5,3): the player must be in the cluster — unreachable while the crate is at (4,3) ✗), left (player (4,4): the cluster, unreachable ✗), down (player (3,3): the cluster, unreachable ✗).
+L0320| 
+L0321| So the crate at (4,3) can only be pushed right to (4,4). Confirmed. Then as established, the crate at (4,4) can be pushed: up (player (5,4) ✓ reachable via (4,3)→(5,3)→(5,4)), left (player (4,5) D ✗ D→W), down (player (3,4) ✓ reachable), right (player (4,3) ✓ reachable).
+L0322| 
+L0323| Sub-branch: push (4,4) down to (5,4): K(4,4)→(5,4), P(3,4)→(4,4). Then the crate is at (5,4). Pushes: left (5,4)→(5,3): player at (5,5) D ✗ D→W. Right (5,4)→(5,5) D: player at (5,3) W ✓ W→W, crate W→D. P→(5,4). The crate is at (5,5) D: pushes require the player on D: (5,5)'s adjacent cells: (5,4) W, (5,6) D, (4,5) D, (6,5) D. Push right (5,5)→(5,6): player at (5,4) W ✗ W→D. Push down (5,5)→(6,5): player at (4,5) D: the player's route from (5,4): via checkered to dark: (5,4)→(5,3)→(4,3)→(4,2) C→(5,2) D→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(4,5)? Wait, I need (4,5): (6,5)→(5,5)? The crate. (6,5)→(6,4)? (6,4) D. (6,4)'s adjacent cells: (6,3) W, (6,5) D, (5,4) W, (7,4) D. (4,5)'s adjacent cells: (3,5) W, (5,5) D [crate], (4,4) W, (4,6) D. (4,6)'s adjacent cells: (4,5) D, (4,7) W, (3,6) W, (5,6) D. So (4,5) is reachable via (4,6) from (5,6) D or (3,6) W [the player is in dark, can't go D→W]. The player is in the lower dark region: (5,2),(6,2),(7,2),(7,3),(7,4),(7,5),(6,4),(6,5),(6,6),(6,7),(5,5) [crate],(5,6),(4,5),(4,6),(7,6),(7,7). To reach (4,5): (6,5)→? (6,5)'s adjacent cells: (5,5) crate, (6,4), (6,6), (7,5). (6,6)'s adjacent cells: (6,5),(6,7),(5,6),(7,6). (5,6)'s adjacent cells: (5,5) crate, (5,7) D, (4,6) D, (6,6). (4,6)'s adjacent cells: (4,5), (4,7) W, (3,6) W, (5,6). So the route: (6,5)→(6,6)→(5,6)→(4,6)→(4,5). ✓ Then push down: K(5,5)→(6,5), P(4,5)→(5,5). And the crate is at (6,5) D. This is drifting further from the goal (the goal is up). ✗ Not useful.
+L0324| 
+L0325| Sub-branch: push (4,4) right to (4,5) D: K(4,4)→(4,5), P(4,3)→(4,4). The crate is at (4,5) D. Pushes: up (4,5)→(3,5): player at (5,5) D: the player's route from (4,4): (4,4)→(4,3)→(4,2) C→(5,2) D→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(5,5). ✓ D→D push, crate D→W. K→(3,5), P→(4,5). The crate is at (3,5) W, the player is at (4,5) D. The crate at (3,5): the pushes analyzed earlier — right to the (3,6) trap, up/down/left require the player on the sealed pocket or D. ✗ Dead end.
+L0326| 
+L0327| So the only viable push from (4,4) is up to (3,4) [→(2,4) D dead end]... hmm, wait, let me re-verify (3,4)→(3,3) once more. Push left, the player at (3,5). For the player to reach (3,5), the pocket {(3,5),(3,6),(2,5)} must be open, i.e., (3,4) must be free — but the crate is at (3,4). Circular. ✗ Confirmed impossible.
+L0328| 
+L0329| Hmm, so with the crate starting at (4,1), every white-only route seems blocked?! Let me re-verify...
+L0330| 
+L0331| Wait, maybe the crate route should use the dark lower region and come around? Or the crate goes to the upper dark region via another route.
+L0332| 
+L0333| Let me reconsider: the final approach to the target (0,3) via (0,2) D or (0,4) D (the player pushes in dark), not via (1,3).
+L0334| 
+L0335| Crate's route to (0,2) D: adjacent cells: (0,1) D, (1,2) D, (0,3) [target]. So the crate goes (1,2) D →(0,2) D [push up, player (2,2) D: D→D ✓], then (0,2)→(0,3) [push right, player (0,1) D ✓].
+L0336| The crate's route to (1,2) D: adjacent cells: (0,2) D, (1,1) D, (1,3) W, (2,2) D. From (2,2) D: push up, player (3,2) D: D→D ✓. From (1,1) D: push right, player (1,0) D ✓.
+L0337| The crate's route to (2,2) D: adjacent cells: (1,2) D, (3,2) D, (2,1) W, (2,3) W. From (3,2) D: push up, player (4,2) C: C→D ✓!! The player on checkered pushes the dark crate up: C→D OK. The crate's destination (2,2) D ✓.
+L0338| The crate's route to (3,2) D: adjacent cells: (2,2) D, (4,2) C, (3,1) W, (3,3) W. From (4,2) C: push up, player (5,2) D: D→D ✓, crate C→D ✓. From (3,3) W: push left, player (3,4) W: W→W ✓, crate W→D ✓!! From (3,1) W: push right, player (3,0) D: D→W ✗.
+L0339| 
+L0340| So a dark route: crate → (3,3) W [in the cluster] → push left → (3,2) D → push up (player (4,2) C) → (2,2) D → push up (player (3,2) D) → (1,2) D → push up (player (2,2) D) → (0,2) D → push right (player (0,1) D) → (0,3) target!
+L0341| 
+L0342| So the crate must reach (3,3) W. The crate's route to (3,3): from (4,3) W [push up, player (5,3) W ✓], from (3,4) W [push left, player (3,5) W — the pocket problem!], from (2,3) W [push down, player (1,3) W ✓!!], from (3,2) D [push right, player (3,1) W: W→D ✗].
+L0343| 
+L0344| So the crate → (2,3) W → push down → (3,3). The crate's route to (2,3): from (1,3) W [push down, player (0,3)?? The player is at (0,3) D: D→W ✗], from (3,3) W [push up, player (4,3) W ✓ — but that's a cycle], from (2,2) D [push right, player (2,1) W: W→D ✗], from (2,4) D [push left, player (2,5) W: W→D ✗].
+L0345| 
+L0346| So the crate → (2,3) only from (3,3) (a cycle) or from (1,3) (✗). Hmm!
+L0347| 
+L0348| The crate → (3,3) from (4,3) [player (5,3)] — but the player at (5,3) requires the cluster to be entered via (4,3) — the crate is at (4,3)!! ✗ (same problem as before).
+L0349| 
+L0350| Ugh!! So (3,3) is unreachable by the crate (except by cycling through (2,3) which is also unreachable...). Let me verify: can the crate reach (4,3)? Yes: (4,2) C → push right, player (4,1) W. The crate at (4,3). From (4,3), the crate can only go right to (4,4) (the only legal push). From (4,4): up to (3,4) → (2,4) D [dead end, only pushable back down by the player at (1,4) D]...
+L0351| 
+L0352| Wait, actually let me re-verify the crate at (2,4) D. Pushes: down (player (1,4) D, D→D, crate →(3,4) W). That's the only one. And the crate at (3,4) W from there: up (player (4,4): crate →(2,4) D — a cycle), left (player (3,5): the pocket is open now! The crate is at (3,4), the pocket {(3,5),(3,6),(2,5)} is sealed by the crate at (3,4)... no wait: the pocket's only connection to the cluster is (3,4). If the crate is at (3,4), the pocket is sealed. To push the crate left from (3,4) to (3,3), the player must be at (3,5) — inside the sealed pocket. The player can't get in. ✗), right (player (3,3) ✓!! The player at (3,3) pushes the crate right: K(3,4)→(3,5), P→(3,4)). And the crate is at (3,5): as analyzed, only right to (3,6) [player (3,4) ✓], then the crate at (3,6): only right to (3,7) D [player (3,5) W: W→W ✓ crate W→D]. The crate at (3,7) D: push down (player (2,7) D: D→D ✓ crate →(4,7) W), push right (player (3,6) W: W→D ✗), push up (player (4,7) W: W→D ✗). So the crate (3,7) D → (4,7) W, the player → (3,7) D. The crate at (4,7) W: pushes: left (player (4,8) W ✓ → (4,6) D), up (player (5,7) D: D→W ✗), down (player (3,7) D: D→W ✗), right (player (4,6) D: D→W ✗). So the crate → (4,6) D [player (4,8)]. The crate at (4,6) D: pushes: left (player (4,7) W: W→D ✗), up (player (5,6) D: D→D ✓ → (3,6) W), down (player (3,6) W: W→D ✗), right (player (4,5) D: D→D ✓ → (4,7) W). The crate at (3,6) W: pushes: left (player (3,7) D: D→W ✗), up (player (4,6) D: D→W ✗), down (player (2,6) D: D→W ✗), right (player (3,5) W ✓ → (3,7) D — a cycle). Hmm, the crate is bouncing around the (3,5)-(3,7) area. This is going nowhere — the target is up at (0,3).
+L0353| 
+L0354| Clearly the right side is a waste of time. Let me go back to the basics.
+L0355| 
+L0356| Constraint summary:
+L0357| - The player's only entry to the central cluster: (4,3) [from checkered (4,2)].
+L0358| - The crate enters the cluster only via (4,3) [from (4,2) C, pushed by the player at (4,1) W].
+L0359| - Once the crate is inside, the player must be able to reach the pushing positions.
+L0360| 
+L0361| The crate's only first move in the cluster: (4,3)→(4,4).
+L0362| The crate's moves in (4,4): →(3,4) [up], →(5,4) [down], →(4,5) D [right]. (→(4,3) [left] is only by the player at (4,5) D: D→W ✗.)
+L0363| 
+L0364| Case A: crate →(3,4) → then only →(2,4) D [up] (left is ✗ sealed, right is →(3,5) trap, down is ✗ D→W).
+L0365|   The crate at (2,4) D → only back to (3,4). Dead end. ✗
+L0366| 
+L0367| Case B: crate →(5,4) [down, player (3,4)]. The crate at (5,4): →(5,3) [left, player (5,5) D ✗], →(5,5) D [right, player (5,3) W ✓], →(4,4) [up, player (6,4) D ✗ D→W], →(6,4) D [down, player (4,4) W ✓].
+L0368|   B1: crate (5,4)→(5,5) D, player →(5,4). The crate at (5,5) D: →(5,6) D [right, player (5,4) W ✗ W→D], →(6,5) D [down, player (4,5) D ✓], →(5,4) W [left, player (5,6) D ✓], →(4,5) D [up, player (6,5) D ✓].
+L0369|     B1a: crate (5,5)→(6,5) D [player (4,5)]: the player's route: from (5,4): (5,4)→(5,3)→(4,3)→(4,2) C→(5,2)→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(6,4)→? I need (4,5): (6,4)→(6,5)→... (4,5)'s adjacent cells: (3,5) W, (4,4) W, (4,6) D, (5,5) [crate]. Via (4,6): (6,5)→(6,6)→(5,6)→(4,6)→(4,5) ✓. Then push: K(5,5)→(6,5), P(4,5)→(5,5). The crate is at (6,5) D: →(6,4) D [left, player (6,6) D ✓], →(6,6) D [right, player (6,4) D ✓], →(5,5) [up, player (7,5) D ✓], →(7,5) D [down, player (5,5) D ✓]. The crate is drifting in the lower dark region. To get the crate to the goal (upper), it must come back up... via where? The lower dark region doesn't connect to the upper dark region (verified: the upper boundary of the lower region is (4,5),(4,6) [white above], (5,2) [checkered above], (5,7) [white above], (6,4) [white above], (7,7) [white above]). So a crate in the lower dark region can only leave via: (5,2) C?? A crate can't push itself; the crate at (6,2) D pushed up to (5,2) C: player at (7,2) D: D→D ✓, crate D→C ✓. Then the crate at (5,2) C: pushed up to (4,2) C: player at (6,2) D ✓ D→C... the crate at (4,2) C: pushed right to (4,3) W: player at (4,1) W ✓. So a dark crate can exit the lower region via column 2!! And re-enter the cluster via (4,3). Interesting, but it's a long detour.
+L0370|     B1b: crate (5,5)→(4,5) D [player (6,5)]: the player's route to (6,5): as above. Push: K(5,5)→(4,5), P(6,5)→(5,5). The crate is at (4,5) D: →(3,5) W [up, player (5,5) D ✓ D→D, crate D→W], →(4,6) D [right, player (4,4) W ✗ W→D], →(4,4) W [left, player (4,6) D ✓], →(5,5) [down, player (3,5) W ✗ W→D].
+L0371|       B1b1: crate (4,5)→(3,5) W [player (5,5)]: P→(4,5) D. The crate at (3,5) W: →(3,6) [right, player (3,4) W: the player's route from (4,5): (4,5)→? D→W is blocked everywhere... (4,5) D's adjacent cells: (4,4) W ✗, (4,6) D, (3,5) [crate], (5,5) D. The player is stuck in dark! To reach white: via checkered (4,2): (4,5)→(4,6)→(5,6)→(5,5)→(5,2)?? (5,5) D's adjacent cells: (5,4) W ✗, (5,6) D, (4,5) [crate], (6,5) D. (5,6)→(5,7)→? (5,7) D's adjacent cells: (5,6), (5,8) W ✗, (4,7) W ✗, (6,7) D. (6,7)→(6,6)→(6,5)→(6,4)→? (6,4) D's adjacent cells: (6,3) W ✗, (6,5), (5,4) W ✗, (7,4). (7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) C→(4,3) W. A long route but it works! Then the player at (3,3)→(3,4)? Wait, the player needs (3,4) to push the crate (3,5) right: (4,3)→(3,3)→(3,4) ✓. Push: K(3,5)→(3,6), P(3,4)→(3,5). The crate is at (3,6) W: →(3,7) D [right, player (3,5) W ✓]. The crate is at (3,7) D: →(4,7) W [down, player (2,7) D: the player's route: from (3,5): (3,5)→(3,4)→(4,4)→(4,3)→(4,2) C→(3,2) D→(2,2)→(1,2)→(0,2)→(0,3)?? The target tile (0,3) — the player walks on the target, no problem (the target is walkable, and it reappears... wait, does the target disappear under the player? No — the target is a floor marker; the player standing on it encodes as player+target. The ID for player+target+dark is unregistered (new ID). Hmm, this would produce a new tile ID when the player steps on (0,3). My rules.py's _encode auto-registers new IDs. The game will show some new ID. My model: the key for the player+target+dark cell = ('D',1,0,1) → new ID. As long as the game assigns the same semantics, it's consistent. But there's a risk: if the game's ID assignment differs (e.g., if it assigns the ID by first-appearance order and I don't know the exact order), my model's encoding will mismatch reality. In L1-L3 the player stepped on a white target: id 7 = player+white... wait, 7 = ('W',0,0,1) plain player+white, and I noted "7 player+white (also player+target+white, observed)" — in L1-L3 the player stood on the target and it displayed 7?? Let me re-read: "the target is hidden under the player (encodes as 7)". Hmm, so player+target+white displays as 7, the same as player+white. And 0 = target+white (visible). So when the player is on the target, the target isn't separately visible — the ID is just "player+white" = 7. My ENCODE has ('W',1,0,1)=7 explicitly, which matches.
+L0372| 
+L0373| For player+target+dark: probably displays as 5 (player+dark) similarly. My ENCODE doesn't have ('D',1,0,1)=5. If the player steps on (0,3), my model would create a new ID 10 for ('D',1,0,1), but reality would show 5. Mismatch! I should add ENCODE[('D',1,0,1)] = 5 (guess, consistent with the white case). Similarly ('C',1,0,1)=6 (player on a checkered target — unlikely to be needed).
+L0374| 
+L0375| Let me add that to rules.py for safety. (It's a guess, but it mirrors the observed white behavior.)
+L0376| 
+L0377|       Back to B1b1: the crate is at (3,7) D, the player is at (3,5) W. Push down: the player needs (2,7) D. The route is as above (long). K(3,7)→(4,7) W, P(2,7)→(3,7) D. The crate is at (4,7) W: →(4,6) D [left, player (4,8) W ✓]. The player's route: (3,7) D→...→(4,8): (3,7)→(3,8) D→(2,8) D→(1,8) D→(0,8) D→(0,7)...(0,4)→? I need (4,8) W — from dark, D→W is blocked except via checkered. (4,8) W is in the right white cluster. The player: dark upper region → ... is there checkered nearby? Only (4,2). (3,8) D→(3,7)→(4,7)? W ✗. Hmm, the player at (2,7) D: the upper dark region. To reach white: only via (4,2) C: (2,7)→(2,6)→(2,5)? No (2,5) W ✗ D→W. The upper dark region: row 0, row 1, (2,0),(2,2),(2,4),(2,6),(2,7),(2,8),(3,0),(3,2),(3,7),(3,8). To reach (4,2) C: (3,2) D→(4,2) C ✓. Route: (2,7)→(2,6)→(2,4)? (2,6)→(2,5) W ✗. (2,6)→(1,6)→(1,5)? W? (1,5) D. (1,5)→(1,4)→(1,3)? W ✗. (1,4)→(1,2)? Not adjacent. (1,4)→(1,3) W ✗, (1,4)→(1,5), (0,4), (2,4) D ✓. So (2,6)→(1,6)→(1,5)→(1,4)→(2,4)→(2,3)? W ✗. (2,4)→(2,5) W ✗, (2,4)→(1,4), (3,4) W ✗, (2,4)→(2,3) W ✗. Hmm (2,4)'s adjacent cells: (1,4) D, (3,4) W, (2,3) W, (2,5) W. So from (2,4), the player can only go to (1,4). Then to (2,2): (1,4)→(1,3)? W ✗. (1,4)→(1,5)... wait, can the player reach (2,2) D? (2,2)'s adjacent cells: (1,2) D, (3,2) D, (2,1) W, (2,3) W. (1,2)'s adjacent cells: (0,2) D, (1,1) D, (1,3) W, (2,2) D. (1,1)'s adjacent cells: (0,1),(1,0),(1,2),(2,1) W. So (1,2),(1,1),(1,0),(0,0),(0,1),(0,2),(2,2),(3,2) form the left part of the upper dark region. Is the left part connected to the right part ((2,6),(2,7),...)? Via row 0: (0,2)→(0,3) [target, dark, walkable]→(0,4)→(0,5)... yes, row 0 is all dark! So the upper dark region is fully connected via row 0. OK.
+L0378|       So the player (2,7) D → row 0 → (0,2) → (1,2) → (2,2) → (3,2) → (4,2) C → (4,3) W → (4,4) W → (4,5)? W ✗ D→W — wait, the player is now white at (4,4): (4,4)→(4,5) is W→D blocked. To reach (4,8): (4,4)→(4,3)→... right white cluster: via row 8! (4,4)→(5,4)→(5,3)→(4,3)→? No: (4,3)→(4,2) C→(4,1) W→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→...→(8,10)→(7,10)→(6,10)→(5,10)→(4,10)→(4,9)→(4,8) ✓. A long route. Then push left: K(4,7)→(4,6) D, P(4,8)→(4,7). The crate is at (4,6) D: →(3,6) W [up, player (5,6) D: the player's route: (4,7) W→...→(5,6) D: (4,7)→(4,6)? The crate. (4,7)→(5,7) D? W→D blocked! (4,7)→(4,8)→...→row 8→...→(8,2)→(8,1)→(7,1)→... no, I need dark: via (4,2) C: (4,7)→(4,8)→(4,9)→(4,10)→(5,10)→(5,9)→(5,8)→(6,8)→(7,8)→(8,8)→...→(8,1)→(7,1)→(6,1)→(5,1)→(4,1)→(4,2) C→(5,2) D→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(6,6)→(5,6) ✓ (long!). Push: K(4,6)→(3,6) W, P(5,6)→(4,6) D. The crate is at (3,6) W: →(3,5) [left, player (3,7) D: D→W ✗], →(3,7) D [right, player (3,5) W: the player's route: (4,6) D→...→(3,5) W: via checkered: (4,6)→(5,6)→(5,5)→(6,5)→(6,4)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) C→(4,3) W→(4,4)→(3,4)→(3,5) ✓. Push: K(3,6)→(3,7) D, P(3,5)→(3,6). The crate is at (3,7) D again — a cycle!!
+L0379| 
+L0380| This is spiraling. The right side is a mess. Let me step back and think.
+L0381| 
+L0382| Fundamental problem: the central white cluster is a "bag" with one neck at (4,3)↔(4,2). The crate enters via the neck. To push the crate within the bag, the player (who also entered via the neck) must maneuver around the crate within the bag. The bag's shape:
+L0383| 
+L0384| ```
+L0385|         (1,3)
+L0386|         (2,3)   (2,5)
+L0387| (3,3) (3,4) (3,5) (3,6)
+L0388| (4,3) (4,4)
+L0389|       (5,3) (5,4)
+L0390|         (6,3)
+L0391| ```
+L0392| 
+L0393| The crate's route (4,3)→(4,4)→(3,4)→? fails, because (3,3) requires the player at (3,5) [sealed], and (2,4) D is a dead end.
+L0394| 
+L0395| What about the crate (4,3)→(4,4)→(5,4)→(5,3)→(6,3)→? (5,4)→(5,3): push left, player at (5,5) D: D→W ✗. So the crate can't go (5,4)→(5,3) either!! The crate at (5,4): only →(5,5) D [right] or →(6,4) D [down] or back to (4,4). And (5,5) D/(6,4) D lead to the lower dark region (a dead end for our purposes, except via the long column-2 exit).
+L0396| 
+L0397| So the crate at (4,4) can only usefully go up to (3,4). And (3,4) is a dead end. So the crate's route (4,2)→(4,3)→(4,4) is a dead end?!
+L0398| 
+L0399| Wait wait. Let me re-verify the push (3,4)→(3,3): "push left, player at (3,5)". The player at (3,5) pushes the crate at (3,4) left to (3,3). The player's floor (3,5) W → the crate's floor (3,4) W: W→W ✓. The crate's destination (3,3) W is free ✓. The only problem: can the player reach (3,5)? (3,5) is in the pocket, connected to the cluster only via (3,4) [the crate]. So the player must be in the pocket before the crate arrives at (3,4), or the player is already inside... the player's route: the player enters the cluster via (4,3) and must reach (3,5) before the crate occupies (3,4). But the crate's route is (4,3)→(4,4)→(3,4): when the crate is at (4,4), (3,4) is free! The player can go (4,3)→(3,3)→(3,4)→(3,5)!!
+L0400| 
+L0401| Let me redo it: the crate is at (4,4) [the player pushed it from (4,3)... no wait. The crate's route: (4,2) C →(4,3) [player (4,1)] →(4,4) [player (4,2) C]. After this push, the player is at (4,3). The crate is at (4,4). Now, before pushing the crate up to (3,4), the player walks: (4,3)→(3,3)→(3,4)→(3,5) [all white, (3,4) is free ✓]. The player is at (3,5). Now push the crate right?? No — the crate is at (4,4), the player is at (3,5): not adjacent. Hmm, the player at (3,5) can push: the crate at (4,5)? Not there. (3,5) is adjacent to (3,4) [free], (3,6), (2,5), (4,5) D. Not adjacent to the crate at (4,4). So the player must push the crate up to (3,4) — that requires the player at (5,4)! The player is at (3,5), not (5,4). The player's route to (5,4): (3,5)→(3,4)→(4,4)?? The crate is at (4,4). (3,4)→(3,3)→(4,3)→(5,3)→(5,4) ✓!! (all free: (3,4) ✓, (3,3) ✓, (4,3) ✓, (5,3) ✓). So: the player (3,5)→(3,4)→(3,3)→(4,3)→(5,3)→(5,4). Now push up: K(4,4)→(3,4), P(5,4)→(4,4). The crate is at (3,4), the player is at (4,4). Now push the crate left (3,4)→(3,3): the player must be at (3,5). The player's route from (4,4): (4,4)→(4,3)→(3,3)?? No wait — the crate is now at (3,4), not (3,3). (3,3) is free. (4,4)→(4,3)→(3,3)→(3,4)? The crate. (4,3)→(3,3)→(2,3)→(1,3)... to reach (3,5): via (3,4) [crate] or (3,6)/(2,5) [via (3,5)] — sealed again!! The crate at (3,4) seals the pocket. ✗✗
+L0402| 
+L0403| Aaargh. Same problem. The moment the crate lands on (3,4), the pocket {(3,5),(3,6),(2,5)} is sealed, and the player can no longer reach (3,5). And the player can't stay at (3,5) and push, because... wait, can the player stay at (3,5) and push the crate at (3,4)?? No — the player at (3,5) is adjacent to the crate at (3,4). If the player moves left (to (3,4)), that's a push: K(3,4)→(2,4)?? No! The player moves left from (3,5) to (3,4): the crate is at (3,4), so the push is in the direction of the player's move = left: the crate goes (3,4)→(3,3). The player goes to (3,4).
+L0404| 
+L0405| Wait. I was confusing myself. Let me redo it: the player at (3,5) pushes the crate at (3,4) by moving left (ACTION3). The crate goes (3,4)→(3,3) ✓ (destination (3,3) is free). The player lands on (3,4). That's exactly the push I want! And the player is at (3,5) — inside the pocket — but that's fine, the player just has to be there when the crate is at (3,4).
+L0406| 
+L0407| The order:
+L0408| 1. The crate is at (4,4), the player is somewhere (say (4,3)).
+L0409| 2. The player walks to (3,5): (4,3)→(3,3)→(3,4)→(3,5). [(3,3), (3,4) are free — the crate is at (4,4) ✓]
+L0410| 3. The player at (3,5) pushes... wait, the crate is at (4,4), not (3,4). The player at (3,5) can't push the crate at (4,4) (not adjacent: (3,5)'s adjacent cells are (3,4),(3,6),(2,5),(4,5)).
+L0411| 
+L0412| The crate must be at (3,4) for the player at (3,5) to push it left. But to get the crate to (3,4), push up from (4,4), and the player must be at (5,4). If the player goes to (5,4) first and pushes, the player lands on (4,4) and the pocket is sealed. If the player waits at (3,5), who pushes the crate from (4,4) to (3,4)? The player must be at (5,4). Only one player. Contradiction.
+L0413| 
+L0414| Unless: the player pushes the crate up to (3,4) from (5,4) [landing on (4,4)], then walks around to (3,5) — but the pocket is sealed. ✗. Confirmed impossible.
+L0415| 
+L0416| So the crate can't go (4,4)→(3,4)→(3,3). The crate at (3,4) is a dead end (only (2,4) D, which is also a dead end).
+L0417| 
+L0418| Conclusion: the crate's route (4,2)→(4,3)→(4,4) leads nowhere!!
+L0419| 
+L0420| Hmm!! So how do we solve this level?? Let me re-verify the tile grid. Maybe I misread the floors.
+L0421| 
+L0422| Row 3: 2 1 2 1 1 1 1 2 2 1 1 → (3,0)=2 D, (3,1)=1 W, (3,2)=2 D, (3,3)=1 W, (3,4)=1 W, (3,5)=1 W, (3,6)=1 W, (3,7)=2 D, (3,8)=2 D, (3,9)=1 W, (3,10)=1 W. Yes.
+L0423| Row 4: 7 3 4 1 1 2 2 1 1 1 1 → (4,0)=7 P+W, (4,1)=3 K+W, (4,2)=4 C, (4,3)=1 W, (4,4)=1 W, (4,5)=2 D, (4,6)=2 D, (4,7)=1 W, (4,8)=1 W, (4,9)=1 W, (4,10)=1 W. Yes.
+L0424| 
+L0425| Hmm, OK, another thought: maybe the crate should be pushed down first: the crate (4,1) can be pushed down to (5,1) W: the player at (3,1) W: W→W ✓. Can the player reach (3,1)? The player is at (4,0). (3,1)'s adjacent cells: (2,1) W, (3,0) D, (3,2) D, (4,1) [crate]. The player's route: (4,0)→(4,1)? The crate. The player at (4,0) can only go right (pushing the crate to (4,2))!! (4,0)'s adjacent cells: (3,0) D [W→D ✗], (5,0) D [✗], (4,1) [crate]. So the first move is forced: push the crate right to (4,2). There's no way to push the crate down from (4,1).
+L0426| 
+L0427| So the crate is at (4,2) C, the player is at (4,1) W. Now the crate's options:
+L0428| - Push right: (4,2)→(4,3), player (4,1) W: W→C ✓. [As before → dead end at (4,4)]
+L0429| - Push left: (4,2)→(4,1), player at (4,3) W: C→W... the player's floor (4,3) W → the crate's floor (4,2) C: W→C ✓. The player's route to (4,3): (4,1)→(4,2)? The crate. (4,1)→(3,1)→(2,1) dead end; (4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)→(8,5)→(8,6)→(8,7)→(8,8)→(8,9)→(8,10)→(7,10)→(6,10)→(5,10)→(4,10)→(4,9)→(4,8)→(4,7)→? To reach (4,3): (4,7)→(4,6) D ✗ W→D. (4,7)→(3,7) D ✗. (5,7) D ✗. Hmm, the right cluster connects to the central cluster only via (4,2) C → (4,3)! (4,7) D adjacent... the player in the right white cluster: to reach (4,3): via (4,2) C: (4,7)→(4,8)→(4,9)→(4,10)→(5,10)→(5,9)→(5,8)→(6,8)→(6,9)→(6,10)→(7,10)→(7,9)→(7,8)→(8,8)→(8,7)→(8,6)→(8,5)→(8,4)→(8,3)→(8,2)→(8,1)→(7,1)→(6,1)→(5,1)→(4,1)→(4,2) C→(4,3) W. A long loop (about 28 moves) but it exists! The player can go around via row 8 and the right cluster to (4,3).
+L0430| 
+L0431| So push the crate left: (4,2)→(4,1), the player is at (4,3). Now the crate is at (4,1) W again, the player is at (4,3). Now the crate at (4,1) can be pushed: down (4,1)→(5,1): player at (3,1) W: the player's route: (4,3)→(4,2) C→(4,1)? The crate. (4,3)→(3,3)→? (3,3)'s adjacent cells: (3,2) D, (3,4), (2,3), (4,3). (3,1)'s adjacent cells: (2,1), (3,0) D, (3,2) D, (4,1) [crate]. (2,1)↔(3,1), (2,0) D, (2,2) D, (1,1) D. So {(3,1),(2,1)} is a pocket connected only via (4,1) [the crate]! Sealed. ✗. Push up (4,1)→(3,1): player at (5,1) W ✓ reachable: (4,3)→(4,2)→(4,1)? The crate. (4,2) C→(5,2) D: C→D ✓!! The player: (4,3)→(4,2) C→(5,2) D→(6,2) D→(7,2) D→(7,1)? D→W ✗. (7,2)→(7,1) ✗. Hmm, I need (5,1) W: from dark, D→W is blocked. (5,1)'s adjacent cells: (5,0) D, (5,2) D, (4,1) [crate], (6,1) W. So (5,1) is reachable from (6,1) W: the player's route: (4,3)→(4,2) C→(4,1)?? The crate. (4,2)→(4,3)→... the white left cluster: (4,2) C→(4,1) W is blocked by the crate. The white left cluster {(4,0),(3,1),(2,1),(5,1),(6,1),(7,1)}: (4,0)↔(4,1) [crate]... (4,0)'s adjacent cells: (3,0) D, (5,0) D, (4,1) [crate]. (5,1)↔(6,1)↔(7,1)↔(8,1). So the left cluster is reachable via (8,1)→(7,1)→(6,1)→(5,1) from row 8. The player: (4,3)→(4,2) C→(4,1)? No. (4,3)→(3,3)→(3,4)→(4,4)→(4,5)? D ✗. (4,4)→(5,4)→(5,3)→(6,3)→(7,3)? D ✗. (6,3)→(7,3) D ✗, (6,3)→(6,4) D ✗. Hmm, the player is at (4,3): routes: (4,3)→(4,2) C→(4,1) [crate ✗], (4,2)→(5,2) D [the player enters dark: then to (6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(7,6)→(7,7)→? (7,7) D's adjacent cells: (7,6), (7,8) W ✗, (6,7) D. (6,7)→(6,6)→(6,5)→(6,4)→(6,3)? W ✗ D→W. (6,4)→(5,4) W ✗. (6,4)→(7,4). So the lower dark region: (5,2),(6,2),(7,2),(7,3),(7,4),(7,5),(7,6),(7,7),(6,4),(6,5),(6,6),(6,7),(5,5),(5,6),(5,7),(4,5),(4,6). To reach the white right cluster from dark: only via (4,2) C — far. Or... (5,7) D→(5,8) W ✗ D→W. (4,6) D→(4,7) W ✗. (6,4) D→(6,3) W ✗. (7,2) D→(7,1) W ✗. (5,2) D→(5,1) W ✗. So the player in the lower dark region must exit via (4,2) C: (5,2)→(4,2) C→(4,1) W?? The crate is at (4,1)!! →(4,3) W ✓. So the player is looping: the left white cluster {(4,0),(2,1),(3,1),(5,1),(6,1),(7,1)} is reachable only via (4,1) [the crate] or via (8,1). (8,1) is via row 8 from the right cluster, and the right cluster is reachable only via (4,2) C → (4,3) [the player's current position... wait, the player is at (4,3)].
+L0432| 
+L0433| OK, the player is at (4,3). To reach (5,1): (4,3)→(4,2) C→(4,1)? The crate. So (4,3)→(3,3)→(2,3)→(1,3)→? (1,3)'s adjacent cells: (0,3) [target D], (1,2) D, (1,4) D, (2,3). (1,3)→(0,3): W→D blocked. Dead end. (4,3)→(3,3)→(3,4)→(3,5)→(3,6)→? (3,6)→(3,7) D ✗. (3,4)→(4,4)→(5,4)→(5,3)→(6,3)→? (6,3)→(6,2) D ✗, (6,3)→(6,4) D ✗, (6,3)→(7,3) D ✗, (6,3)→(5,3). Dead end. (4,4)→(4,5) D ✗. (5,4)→(5,5) D ✗. So from (4,3), the white reachable set = the central cluster {(4,3),(3,3),(3,4),(3,5),(3,6),(2,3),(2,5),(1,3),(4,4),(5,3),(5,4),(6,3)}. To reach the right cluster: (4,3)→(4,2) C→(4,1)?? The crate is there. ✗. So with the crate at (4,1), the player at (4,3) is confined to the central cluster! And to reach (5,1) to push the crate up from (4,1): (5,1) is in the left cluster — unreachable!! ✗
+L0434| 
+L0435| So pushing the crate back to (4,1) is also a dead end?!
+L0436| 
+L0437| Hmm, hmm, hmm. Let me re-verify the first push. The player at (4,0), the crate at (4,1). ACTION4 (right): the crate (4,1)→(4,2) C. Wait — is (4,2) really checkered? Row 4: "7 3 4 1 1 2 2 1 1 1 1". Positions: index 0=7, 1=3, 2=4, 3=1, 4=1, 5=2, 6=2, 7=1, 8=1, 9=1, 10=1. Yes, (4,2)=4=checkered.
+L0438| 
+L0439| And the player can't avoid the first push: the player at (4,0) can only move right (up/down are blocked W→D; left is off-board).
+L0440| 
+L0441| After push 1: P(4,1), K(4,2). The player's options:
+L0442| - ACTION4 (right): push the crate (4,2)→(4,3). [W→C ✓]
+L0443| - ACTION1 (up): (4,1)→(3,1) W. ✓ (walk)
+L0444| - ACTION2 (down): (4,1)→(5,1) W. ✓ (walk)
+L0445| - ACTION3 (left): (4,1)→(4,0) W. ✓ (walk)
+L0446| 
+L0447| The crate at (4,2) C: pushes:
+L0448| - Right (→(4,3)): player (4,1) W: W→C ✓.
+L0449| - Left (→(4,1)): player (4,3) W: W→C ✓. The player's route to (4,3): (4,1)→(3,1)→? (3,1)'s adjacent cells: (2,1), (3,0) D, (3,2) D, (4,1). (2,1)'s adjacent cells: (1,1) D, (2,0) D, (2,2) D, (3,1). Dead end. (4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→...→(8,10)→(7,10)→(6,10)→(5,10)→(4,10)→(4,9)→(4,8)→(4,7)→(4,6)? D ✗. (4,7)→(3,7)? D ✗. (4,7)→(5,7)? D ✗. (5,8)→(4,8)→(4,7) dead end (the right cluster is a cul-de-sac except via (4,2)→(4,3)). So the player can't reach (4,3) without going through (4,2) [the crate]!! (4,3)'s adjacent cells: (4,2) [crate], (4,4), (3,3), (5,3). (4,4)'s adjacent cells: (4,3), (4,5) D, (3,4), (5,4). (3,4)'s adjacent cells: (3,3), (3,5), (2,4) D, (4,4). (3,3)'s adjacent cells: (3,2) D, (3,4), (2,3), (4,3). (2,3)'s adjacent cells: (2,2) D, (2,4) D, (1,3), (3,3). (1,3)'s adjacent cells: (1,2) D, (1,4) D, (0,3) D, (2,3). (5,3)'s adjacent cells: (5,2) D, (5,4), (4,3), (6,3). (5,4)'s adjacent cells: (5,3), (5,5) D, (4,4), (6,4) D. (6,3)'s adjacent cells: (6,2) D, (6,4) D, (5,3), (7,3) D. So the central cluster is only connected to the rest via (4,3)↔(4,2) [the crate]. The crate at (4,2) seals the central cluster from the player. So pushing the crate left to (4,1) is impossible (the player can't reach (4,3)).
+L0450| 
+L0451| So after push 1, the only useful move: push the crate right to (4,3) [or wander uselessly]. P(4,2) C, K(4,3).
+L0452| 
+L0453| Now the crate at (4,3): pushes:
+L0454| - Right (→(4,4)): player (4,2) C: C→W ✓. [The player is there]
+L0455| - Up (→(3,3)): player (5,3) W: the player's route: P is at (4,2): (4,2)→(4,1) W→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)→(8,5)→(8,6)→(8,7)→(8,8)→(8,9)→(8,10)→(7,10)→(6,10)→(5,10)→(4,10)→(4,9)→(4,8)→(4,7)→? To (5,3): (4,7)→(4,6) D ✗. (4,7)→(5,7) D ✗. (4,8)→(5,8)→(5,9)→(5,10)... (5,8)'s adjacent cells: (5,7) D, (5,9), (4,8), (6,8). (6,8)→(6,9)→(6,10)→(7,10)→(7,9)→(7,8)→(8,8)... the right cluster is a bag with only the entrance (4,7)↔(4,6)?? No: the right cluster's white tiles: (4,7),(4,8),(4,9),(4,10),(3,9),(3,10),(2,9),(2,10),(5,8),(5,9),(5,10),(6,8),(6,9),(6,10),(7,8),(7,9),(7,10),(8,2)...(8,10). Wait, row 8: (8,1) W, (8,2) W... (8,10) W — all white. So row 8 connects the left cluster and the right cluster! (8,1)↔(8,2). (8,1) is in the left cluster (via (7,1)), (8,2) is in the right cluster (via (7,2)? (7,2) is D. (8,2)'s adjacent cells: (8,1), (8,3), (7,2) D). (8,3)'s adjacent cells: (8,2), (8,4), (7,3) D. (8,4): (8,3), (8,5), (7,4) D. (8,5): (8,4), (8,6), (7,5) D. (8,6): (8,5), (8,7), (7,6) D. (8,7): (8,6), (8,8), (7,7) D. (8,8): (8,7), (8,9), (7,8) W ✓. So the right cluster connects up via (7,8)→(6,8)→(5,8)→(4,8)→(4,7)... and (4,7) is the top of the right cluster. So the right cluster is a bag whose only entrance is row 8!! (4,7) doesn't connect to the central cluster ((4,6) D is in between).
+L0456| 
+L0457| So the player: (4,2) C→(4,1) W→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→...→(8,10)→(7,10)→(6,10)→(5,10)→(4,10)→(4,9)→(4,8)→(4,7)→ dead end?? (4,7)'s adjacent cells: (4,6) D, (4,8), (3,7) D, (5,7) D. So the player is stuck in the right cluster!! The only exit: back via row 8. And to reach (5,3) (to push the crate at (4,3) up): (5,3) is in the central cluster — reachable only via (4,3) [the crate]!!! ✗✗✗
+L0458| 
+L0459| So the crate at (4,3) can only be pushed right (player at (4,2) C ✓). P(4,3), K(4,4).
+L0460| 
+L0461| Crate at (4,4): pushes:
+L0462| - Up (→(3,4)): player (5,4) W: the player's route: P(4,3): (4,3)→(5,3)→(5,4) ✓!! [(5,3)'s adjacent cells: (4,3) ✓ W→W]
+L0463| - Right (→(4,5) D): player (4,3) W ✓ (the player is there): W→W, crate W→D.
+L0464| - Left (→(4,3)): player (4,5) D: D→W ✗.
+L0465| - Down (→(5,4)): player (3,4) W: the player's route: (4,3)→(3,3)→(3,4) ✓.
+L0466| 
+L0467| Sub-case U: push up: K(4,4)→(3,4), P(5,4)→(4,4). [As analyzed: the crate at (3,4) is a dead end: only →(2,4) D (player (4,4)) which is a dead end, or →(3,5) (player (3,3)) → the (3,6)/(3,7) mess, or →(3,3) (player (3,5)) impossible (sealed pocket).]
+L0468| 
+L0469| Hmm wait, let me actually re-verify the crate at (3,4)→(3,5) [push right, player (3,3)] once more. P(4,4): route to (3,3): (4,4)→(4,3)→(3,3) ✓. Push: K(3,4)→(3,5), P(3,3)→(3,4). The crate at (3,5) W: pushes:
+L0470| - Up (→(2,5)): player (4,5) D: D→W ✗.
+L0471| - Left (→(3,4)): player (3,6) W: the player's route: P(3,4): (3,4)→(3,3)→(2,3)→(1,3) dead end; (3,3)→(4,3)→(4,4)→(3,4) [the player's current position...]. To (3,6): (3,6)'s adjacent cells: (3,5) [crate], (3,7) D, (2,6) D, (4,6) D. Sealed by the crate at (3,5)?? (2,5)'s adjacent cells: (2,4) D, (2,6) D, (1,5) D, (3,5) [crate]. So {(3,6),(2,5)} is only reachable via (3,5) [the crate]. The player at (3,4) can't reach (3,6). ✗.
+L0472| - Right (→(3,6)): player (3,4) W ✓ (the player is there). Push: K(3,5)→(3,6), P(3,4)→(3,5). The crate at (3,6) W: pushes: left (→(3,5)): player (3,7) D: D→W ✗. Up (→(2,6) D): player (4,6) D: D→W ✗. Down (→(4,6) D): player (2,6) D: D→W ✗. Right (→(3,7) D): player (3,5) W ✓ (the player is there). Push: K(3,6)→(3,7), P(3,5)→(3,6). The crate at (3,7) D: pushes: left (→(3,6)): player (3,8) D ✓ D→D, crate D→W. P's route: (3,6)→...→(3,8): (3,6) W→(3,5)→(3,4)→(4,4)→(4,3)→(4,2) C→(3,2) D→(2,2)→(1,2)→(0,2)→(0,3)→(0,4)→(0,5)→(0,6)→(0,7)→(0,8)→(1,8)→(2,8)→(3,8) ✓ (long). Push: K(3,7)→(3,6), P(3,8)→(3,7). The crate at (3,6) W again — a cycle. Or the crate (3,7) D: up (→(2,7)): player (4,7) W: W→D ✗. Down (→(4,7)): player (2,7) D ✓ D→D, crate D→W. P's route: (3,6)→...→(2,7): via row 0: (3,6)→(3,5)→(3,4)→(4,4)→(4,3)→(4,2) C→(3,2)→(2,2)→(1,2)→(0,2)→(0,3)→(0,4)→(0,5)→(0,6)→(0,7)→(1,7)→(2,7) ✓. Push: K(3,7)→(4,7), P(2,7)→(3,7) D. The crate at (4,7) W: pushes: left (→(4,6) D): player (4,8) W ✓ W→W. P's route: (3,7) D→(3,8) D→(2,8) D→(1,8) D→(0,8) D→(0,7)→...→(0,4)→(0,3)→(0,2)→(1,2)→(2,2)→(3,2)→(4,2) C→(4,3) W→(4,4)→(4,5)?? W→D ✗. (4,4)→(3,4)→(3,3)→(2,3)→(1,3) dead end. To reach (4,8) W: the right white cluster: from the central cluster: (4,4)→(5,4)→(5,3)→(6,3)→? (6,3)→(7,3) D ✗. (5,4)→(5,5) D ✗. (4,4)→(4,5) D ✗. (3,4)→(3,5)→(3,6)→(3,7) D ✗. So the right cluster is only reachable via row 8: (4,3)→(4,2) C→(4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)→(8,5)→(8,6)→(8,7)→(8,8)→(8,9)→(8,10)→(7,10)→(6,10)→(5,10)→(4,10)→(4,9)→(4,8) ✓ (about 20 moves). Push: K(4,7)→(4,6) D, P(4,8)→(4,7). The crate at (4,6) D: pushes: up (→(3,6) W): player (5,6) D ✓ D→D. P's route: (4,7) W→(4,8)→(4,9)→(4,10)→(5,10)→(5,9)→(5,8)→(6,8)→(7,8)→(8,8)→(8,7)→(8,6)→(8,5)→(8,4)→(8,3)→(8,2)→(8,1)→(7,1)→(6,1)→(5,1)→(4,1)→(4,2) C→(5,2) D→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(6,6)→(5,6) ✓ (about 28 moves). Push: K(4,6)→(3,6) W, P(5,6)→(4,6) D. The crate at (3,6) W: right (→(3,7) D): player (3,5) W: P's route: (4,6) D→(4,5) D→(3,5)? D→W ✗. (4,5)→(4,4)? W ✗ D→W. (4,5)→(5,5) D→(5,6) D→(5,7) D→(6,7) D→(6,6)→(6,5)→(6,4)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) C→(4,3) W→(4,4)→(3,4)→(3,5) ✓ (about 20 moves). Push: K(3,6)→(3,7) D, P(3,5)→(3,6). The crate at (3,7) D: down (→(4,7)): player (2,7) D: P's route: (3,6)→(3,5)→(3,4)→(4,4)→(4,3)→(4,2) C→(3,2)→(2,2)→(1,2)→(0,2)→(0,3)→(0,4)→(0,5)→(0,6)→(0,7)→(1,7)→(2,7) ✓ (about 17). Push: K(3,7)→(4,7) W, P(2,7)→(3,7) D. The crate at (4,7) W: left (→(4,6) D): player (4,8) W: P's route: (3,7) D→(3,8)→(2,8)→(1,8)→(0,8)→(0,7)→...→(0,2)→(1,2)→(2,2)→(3,2)→(4,2) C→(4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)→(8,5)→(8,6)→(8,7)→(8,8)→(8,9)→(8,10)→(7,10)→(6,10)→(5,10)→(4,10)→(4,9)→(4,8) ✓ (about 30 moves). Push: K(4,7)→(4,6) D, P(4,8)→(4,7). Infinite cycle between (4,6) D and (4,7) W / (3,6) W / (3,7) D. ✗✗ This direction is a waste of time.
+L0473| 
+L0474| Sub-case R: the crate (4,4)→(4,5) D [push right, player (4,3) W ✓]. P(4,3)→(4,4). The crate at (4,5) D: pushes:
+L0475| - Up (→(3,5) W): player (5,5) D: P's route: (4,4)→(4,3)→(4,2) C→(5,2) D→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(5,5) ✓ (about 9 moves). Push: K(4,5)→(3,5) W, P(5,5)→(4,5) D. The crate at (3,5) W, the player at (4,5) D: the player is trapped in the lower dark region! To push the crate at (3,5) W, the player must be on W/C adjacent: (3,4), (3,6), (2,5). The player's route: (4,5) D→(4,6) D→(5,6) D→(5,5) D→(6,5)→(6,4)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) C→(4,3) W→(4,4)→(3,4) ✓ (about 14 moves). Push left: K(3,5)→(3,4), P(3,4)→(3,5). The crate at (3,4) W: pushes: up (→(2,4) D): player (4,4) W: P's route: (3,5)→(3,4)→(4,4) ✓ (2 moves). Push: K(3,4)→(2,4) D, P(4,4)→(3,4). The crate at (2,4) D: pushes: down (→(3,4)): player (1,4) D: P's route: (3,4)→(4,4)→(4,3)→(4,2) C→(3,2) D→(2,2)→(1,2)→(0,2)→(0,3)→(0,4)→(1,4) ✓ (about 11). Push: K(2,4)→(3,4) W, P(1,4)→(2,4) D. The crate at (3,4) W, the player at (2,4) D: the player is trapped in the upper dark region: to push the crate, the player needs W adjacent: (3,3) [left of the crate], (4,4) [below], (3,5) [right]. P's route: (2,4) D→(1,4)→(0,4)→(0,3)→(0,2)→(1,2)→(2,2)→(3,2)→(4,2) C→(4,3) W→(4,4) ✓ (about 11). Push down: K(3,4)→(4,4), P(2,4)→(3,4). The crate at (4,4) W, the player at (3,4): a cycle back to the earlier state. ✗
+L0476|   Or the crate at (3,4): right (→(3,5)): player (3,3) W: P's route: (2,4) D→...→(4,2) C→(4,3)→(3,3) ✓ (about 9). Push: K(3,4)→(3,5), P(3,3)→(3,4). → the (3,5) state again — a cycle.
+L0477| - Right (→(4,6) D): player (4,4) W: W→D ✗.
+L0478| - Down (→(5,5) D): player (3,5) W: W→W ✓, crate D→D. P's route: (4,4)→(3,4)→(3,5) ✓ (2). Push: K(4,5)→(5,5), P(3,5)→(4,5). The crate at (5,5) D: pushes: up (→(4,5)): player (6,5) D ✓. P's route: (4,5) W→(4,4)→(4,3)→(4,2) C→(5,2) D→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5) ✓ (about 11). Push: K(5,5)→(4,5), P(6,5)→(5,5). A cycle. Left (→(5,4) W): player (5,6) D ✓ D→D. P's route: (4,5)→(4,4)→(4,3)→(4,2) C→(5,2)→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(6,6)→(5,6) ✓ (about 14). Push: K(5,5)→(5,4) W, P(5,6)→(5,5) D. The crate at (5,4) W: pushes: up (→(4,4)): player (6,4) D: D→W ✗. Left (→(5,3)): player (5,5) D: D→W ✗. Right (→(5,5)): player (5,3) W: P's route: (5,5) D→(5,6)→(6,6)→(6,5)→(6,4)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) C→(4,3) W→(5,3)?? Wait (4,3)→(5,3) ✓ W→W. So (4,3)→(5,3) ✓. Push: K(5,4)→(5,5) D, P(5,3)→(5,4). A cycle. Down (→(6,4) D): player (4,4) W ✓ W→W. P's route: (5,3)→(4,3)→(4,4) ✓ (2). Push: K(5,4)→(6,4) D, P(4,4)→(5,4). The crate at (6,4) D: pushes: up (→(5,4) W): player (7,4) D ✓ D→D. P's route: (5,4)→(5,3)→(4,3)→(4,2) C→(5,2)→(6,2)→(7,2)→(7,3)→(7,4) ✓ (about 10). Push: K(6,4)→(5,4), P(7,4)→(6,4). A cycle. Left (→(6,3) W): player (6,5) D ✓. P's route: (5,4)→(5,3)→(4,3)→(4,2) C→(5,2)→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5) ✓ (about 12). Push: K(6,4)→(6,3) W, P(6,5)→(6,4) D. The crate at (6,3) W: pushes: up (→(5,3)): player (7,3) D: D→W ✗. Right (→(6,4)): player (6,2) D: D→W ✗. Left (→(6,2) D): player (6,4) D: D→W ✗ (the crate is white). Down (→(7,3) D): player (5,3) W ✓ W→W. P's route: (6,4) D→(6,5)→(6,6)→(5,6)→(5,5)→(5,4)? W ✗ D→W. (5,5)→(5,7)→(6,7)→(7,7)→(7,6)→(7,5)→(7,4)→(7,3)? The crate's destination... P's route to (5,3): via checkered: (6,4)→(6,5)→(6,6)→(5,6)→(5,5)→(6,5)... (5,5) D→(5,4) W ✗. Hmm: the lower dark region: (5,5),(5,6),(5,7),(6,4),(6,5),(6,6),(6,7),(7,3),(7,4),(7,5),(7,6),(7,7),(4,5),(4,6),(5,2),(6,2),(7,2). (5,3) W is adjacent to (5,2) D, (6,3) [crate], (4,3) W, (5,4) W. The player in the lower dark region can't enter white except via (4,2) C: (5,2)→(4,2) C→(4,3) W→(5,3) ✓. P's route: (6,4)→(6,5)→(6,6)→(5,6)→(5,5)→(5,4)?? No: (5,5)→(5,6)→(5,7)→(6,7)→(7,7)→(7,6)→(7,5)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) C→(4,3) W→(5,3) ✓ (about 16 moves). Push: K(6,3)→(7,3) D, P(5,3)→(6,3) W. The crate at (7,3) D: the lower dark region, far from the goal. Pushes: up (→(6,3) W): player (8,3) W: W→D?? The player (8,3) W → the crate's floor (7,3) D: W→D blocked ✗. Left (→(7,2)): player (7,4) D ✓. Right (→(7,4)): player (7,2) D ✓. Down (→(8,3) W): player (6,3) W ✓ W→D? No: the player (6,3) W → the crate's floor (7,3) D: W→D blocked ✗. So the crate (7,3) D ↔ (7,2)/(7,4) D — drifting in the lower dark region. To exit: via (5,2)→(4,2): the crate (7,3)→(7,2)→(6,2)→(5,2): each push: (7,3)→(7,2): player (7,4) D ✓ D→D. (7,2)→(6,2): player (7,3) D ✓. (6,2)→(5,2): player (7,2) D ✓. (5,2)→(4,2): player (6,2) D ✓, crate D→C. Then (4,2)→(4,3): player (4,1) W ✓, crate C→W. Back in the cluster. This is an endless loop with no progress toward (0,3). ✗✗✗
+L0479| 
+L0480| I'm now convinced: the central white cluster is a dead end for the crate — the crate can't reach (1,3) or (0,3) via the white route, because the player can't get around the crate within the cluster (the neck (4,3) is a single tile, and the pocket seals off).
+L0481| 
+L0482| Wait, actually, hmm, let me reconsider. The crate's route: (4,3)→(4,4)→(5,4)→(6,4) D→... lower dark region → back up via column 2 → (4,2)→(4,3)→(4,4)→... that's a loop. What about the crate going down column 4 into the lower dark region, then along the bottom of the lower dark region to (7,2), up column 2, over checkered, and... the player can push the crate in the lower dark region (D→D). The crate's route in the lower dark region: (6,4)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2)→(4,3)→(4,4)→(3,4)→(2,4)→(1,4)→(0,4)→(0,3)?? Let me check: the crate at (2,4) D pushed up to (1,4) D: player at (3,4) W: W→D blocked ✗!! (The crate is dark, the player is white — blocked.) The crate at (2,4) D can only be pushed by a player on dark/checkered adjacent: (1,4) D [push down], (2,3) W [✗], (2,5) W [✗], (3,4) W [✗]. Only (1,4). So the crate can't go (2,4)→(1,4) (the player would have to be at (3,4) W). ✗.
+L0483| 
+L0484| The crate at (1,4) D (if it got there): pushes: down (→(2,4)): player (0,4) D ✓. Left (→(1,3) W): player (1,5) D ✓ D→D, crate D→W!! Right (→(1,5)): player (1,3) W: W→D ✗. Up (→(0,4)): player (2,4) D ✓ D→D.
+L0485| 
+L0486| How does the crate get to (1,4) D? Adjacent cells: (0,4) D, (1,3) W, (1,5) D, (2,4) D. From (1,5) D pushed left: player (1,6) D ✓. From (2,4) D pushed up: player (3,4) W ✗. From (0,4) D pushed down: player (1,4)?? That's the destination... the player is at (1,4)?? No: to push the crate from (0,4) down to (1,4), the player must be at (-1,4) — off-board. ✗. From (1,3) W pushed right: player (1,2) D: D→W ✗.
+L0487| 
+L0488| So the crate → (1,4) only from (1,5) D [player (1,6) D]. The crate → (1,5) D from: (1,4) [loop], (1,6) D [push left, player (1,7) D ✓], (0,5) D [push down, player (2,5) W: W→D ✗], (2,5) W [push up, player (3,5) W: W→W ✓!! crate W→D ✓].
+L0489| 
+L0490| The crate at (2,5) W: from (3,5) W [push up, player (4,5) D: D→W ✗], from (2,4) D [push right, player (2,3) W: W→D ✗], from (2,6) D [push left, player (2,7) D: D→D ✓!! crate D→W ✓], from (1,5) D [push down, player (0,5) D ✓ — a loop from above].
+L0491| 
+L0492| The crate at (2,6) D: from (2,7) D [push left, player (2,5) W: W→D ✗], from (2,5) W [push right, player (2,7) D: D→W ✗ (the crate is white)], from (1,6) D [push down, player (0,6) D ✓ D→D], from (3,6) W [push up, player (4,6) D: D→W ✗ (the crate is white)].
+L0493| 
+L0494| The crate at (1,6) D: from (1,5) D [push right, player (1,7) D ✓], from (1,7) D [push left, player (1,5)?? No: to push the crate at (1,7) left to (1,6), the player is at (1,8) D ✓ D→D], from (0,6) D [push down, player (2,6) D ✓], from (2,6) D [loop].
+L0495| 
+L0496| So a dark route along the top: the crate can travel in the upper dark region (rows 0-2) if the player can shadow it in dark. But how does the crate enter the upper dark region?? The upper dark region's boundary with white: many tiles, but a white→dark crate push requires the player on white pushing a white crate: e.g., crate (3,6) W pushed up to (2,6) D: player (4,6) D: D→W ✗. Crate (3,5) W pushed up to (2,5) W (not dark). Crate (2,5)... the crate enters the upper dark region from white only via a W→D crate push with the player on white/checkered: candidates: crate (3,6) W → (2,6) D [player (4,6) D ✗], crate (3,5) W → (2,5) W no, crate (3,4) W → (2,4) D [player (4,4) W ✓!!!], crate (3,3) W → (2,3) W no, crate (1,3) W → (0,3) [the target!], crate (2,3) W → (1,3) W no, crate (4,4) W → (4,5) D [player (4,3) W ✓], crate (3,9) W → (2,9) W no...
+L0497| 
+L0498| So the crate enters the upper dark region at (2,4) [from (3,4), player (4,4) W] or (4,5) [from (4,4), player (4,3) W] — both from the crate at (4,4) W. And from (2,4) D, the crate can only go back down (player (1,4) D). ✗ Dead end (as established). From (4,5) D: the crate → (3,5) W [player (5,5) D ✓], → (4,6) D [player (4,4) W ✗ W→D], → (4,4) W [player (4,6) D ✓], → (5,5) D [player (3,5) W ✓].
+L0499| 
+L0500| So the upper dark region can't be used: the crate can only enter at (2,4) [dead end] or (4,5) [lower region / (3,5) dead end].
+L0501| 
+L0502| Hmm, so how is this level solvable?! Let me re-verify the transition rules. W→D blocked, D→W blocked — verified multiple times in L2. Checkered C: W→C, C→W, D→C, C→D all OK. C→C untested.
+L0503| 
+L0504| Wait... what if C→C is blocked? No, that would make checkered a dead end, contradicting... actually, we've never observed a player moving C→C (only one checkered tile per level). If C→C is blocked, the checkered tile is enterable but not passable... but that doesn't help here anyway (there's only one C).
+L0505| 
+L0506| Let me re-verify the crate pushes I dismissed: "crate (3,5) W pushed up to (2,5) W: player (4,5) D: D→W blocked." The player's floor (4,5) is dark, the crate's floor (3,5) is white: D→W blocked. Correct.
+L0507| 
+L0508| "crate (2,5) W pushed up to (1,5) D: player (3,5) W: W→W ✓, crate W→D ✓." — wait, I wrote the crate (2,5)→(1,5) requires the player at (3,5) W: W→W (player→crate) ✓, crate W→D ✓. That's legal! I only used this in the (1,5) direction. Let me redo the dark top route with the crate entering via (2,5):
+L0509| 
+L0510| The crate must be at (2,5) W. The crate's route to (2,5): from (3,5) W pushed up: player (4,5) D: D→W ✗. From (2,4) D pushed right: player (2,3) W: W→D ✗. From (2,6) D pushed left: player (2,7) D: D→D ✓, crate D→W. From (1,5) D pushed down: player (0,5) D: D→D ✓, crate D→W.
+L0511| 
+L0512| The crate at (2,6) D: from (1,6) D pushed down: player (0,6) D ✓. From (2,7) D pushed left: player (2,5) W ✗ W→D. From (2,5) W pushed right: player (2,7) D ✗ D→W. From (3,6) W pushed up: player (4,6) D ✗ D→W.
+L0513| 
+L0514| The crate at (1,6) D: from (1,5) D pushed right: player (1,4)?? No: to push the crate at (1,5) D right to (1,6), the player is at (1,4) D: D→D ✓. From (1,7) D pushed left: player (1,8) D ✓. From (0,6) D pushed down: player (2,6) D ✓.
+L0515| 
+L0516| The crate at (1,5) D: from (1,4) D pushed right: player (1,3) W: W→D ✗. From (1,6) D pushed left: player (1,7) D ✓. From (0,5) D pushed down: player (2,5) W: W→D ✗. From (2,5) W pushed up: player (3,5) W: W→W ✓, crate W→D ✓!!!
+L0517| 
+L0518| So the crate's route: (2,5) W →(up, player (3,5) W)→ (1,5) D →(right, player (1,4) D)→ (1,6) D →(right, player (1,5) D)→ (1,7) D →(right, player (1,6) D)→ (1,8) D →(up, player (2,8) D)→ (0,8) D →(left along row 0, player shadows)→ (0,4) D →(down? no...) hmm wait, the target is at (0,3). The crate at (0,4) D pushed left to (0,3): player (0,5) D: D→D ✓. Done!
+L0519| 
+L0520| So the crate's route: ...→(2,5) W→(1,5) D→(1,6) D→(1,7) D→(1,8) D→(0,8) D→(0,7) D→(0,6) D→(0,5) D→(0,4) D→(0,3) T.
+L0521| 
+L0522| Wait, even better: from (1,5) D, the crate can be pushed up to (0,5) D: player (2,5) W: W→D ✗. No. Or (1,5)→(1,4)→(1,3)?? (1,3) is white: the crate (1,4) D pushed left to (1,3) W: player (1,5) D: D→D ✓, crate D→W ✓!! Then the crate at (1,3) W, the player at (1,4) D. Then push the crate up to (0,3): player (2,3) W: the player's route: (1,4) D→(0,4)→(0,3)?? The target — walkable ✓ (dark)→(0,2)→(1,2)→(2,2)→(3,2)→(4,2) C→(4,3) W→(3,3)→(2,3) ✓ (about 12 moves). Push: K(1,3)→(0,3) T, P(2,3)→(1,3). Done — 1 push! Even shorter: the crate (1,5) D→(1,4) D→(1,3) W→(0,3) T.
+L0523| 
+L0524| Now, the key: how does the crate get to (2,5) W? Options: from (3,5) W [push up, player (4,5) D ✗], from (2,6) D [push left, player (2,7) D ✓], from (1,5) D [push down, player (0,5) D ✓].
+L0525| 
+L0526| The crate at (2,6) D: from (1,6) D [push down, player (0,6) D ✓], from (2,7) D [push left, player (2,5) W ✗], from (2,5) W [push right, player (2,7) D ✗], from (3,6) W [push up, player (4,6) D ✗].
+L0527| 
+L0528| The crate at (1,6) D: from (0,6) D [push down, player (2,6) D ✓], from (1,5) D [push right, player (1,4) D ✓], from (1,7) D [push left, player (1,8) D ✓], from (2,6) D [loop].
+L0529| 
+L0530| So the crate must enter the upper dark region at (0,6)/(0,5)/(0,4)... from where? From row 1: the crate (1,5) D pushed up to (0,5) D: player (2,5) W ✗ W→D. The crate (1,6) D pushed up to (0,6): player (2,6) D ✓!! The crate (1,7) D pushed up to (0,7): player (2,7) D ✓. The crate (1,8) D pushed up to (0,8): player (2,8) D ✓. The crate (1,4) D pushed up to (0,4): player (2,4) D ✓!! The crate (1,3) W pushed up to (0,3): player (2,3) W ✓ (that's the final push itself!).
+L0531| 
+L0532| So the crate must be at (1,4) D or (1,5) D or (1,6) D etc. The crate at (1,4) D: from (1,3) W [push right, player (1,2) D: D→W ✗], from (1,5) D [push left, player (1,6) D ✓], from (0,4) D [push down, player (2,4) D ✓], from (2,4) D [push up, player (3,4) W ✗ W→D].
+L0533| 
+L0534| The crate at (2,4) D: from (3,4) W [push up, player (4,4) W ✓!! crate W→D ✓], from (2,3) W [push right, player (2,2) D ✗ D→W], from (2,5) W [push left, player (2,6) D ✗ D→W], from (1,4) D [loop].
+L0535| 
+L0536| So the chain: the crate at (3,4) W →(up, player (4,4) W)→ (2,4) D →(up, player (3,4)?? No: to push the crate at (2,4) up to (1,4), the player is at (3,4) W: W→D blocked ✗✗.
+L0537| 
+L0538| Aaaargh. Again. The crate at (2,4) D can't be pushed up (the player would be at (3,4) W: W→D blocked). The crate at (2,4) D can only be pushed down (the player at (1,4) D). Dead end. Confirmed again.
+L0539| 
+L0540| So the crate can't cross the (3,4)→(2,4) boundary going up (the player can't shadow in dark), and can't cross (2,4)→(1,4) going up either (same). The only way for the crate to enter the upper dark region from white: a W→D crate push with the player on white:
+L0541| - Crate (3,6) W → (2,6) D: player (4,6) D ✗.
+L0542| - Crate (3,5) W → (2,5) W: not dark.
+L0543| - Crate (3,4) W → (2,4) D: player (4,4) W ✓ — but (2,4) is a dead end.
+L0544| - Crate (2,5) W → (1,5) D: player (3,5) W ✓!! — but the crate must first be at (2,5) W, which requires (3,5) W [player (4,5) D ✗] or (2,6) D [player (2,7) D ✓] or (2,4) D [player (2,3) W ✗] or (1,5) D [player (0,5) D ✓].
+L0545| 
+L0546| So: the crate at (2,5) W ← the crate at (2,6) D ← the crate at (1,6) D ← the crate at (1,5) D ← the crate at (2,5) W. A loop!! Or the crate at (2,6) D ← (1,6) D ← (0,6) D ← ... how does the crate get to (0,6) D? From (1,6) D pushed up: player (2,6) D ✓ — the crate at (1,6) again. From (0,5) D pushed right: player (0,4) D ✓ — the crate at (0,5). From (0,7) D pushed left: player (0,8) D ✓. So the crate can move within row 0 once it's there. But how does the crate get to row 0 in the first place? From (1,x) D pushed up: the player at (2,x) D: legal if the crate is dark and the player is dark. The crate at (1,x) D from (1,x±1) D (a D→D push, the player shadows) or from (2,x) W pushed up (the player at (3,x) W: W→W, crate W→D ✓!!).
+L0547| 
+L0548| The crate at (2,x) W for x∈{1,3,5,9,10}: (2,1) W: from (3,1) W [push up, player (4,1) W ✓!!] — wait, the crate at (3,1) W: how? (3,1) is in the left pocket {(3,1),(2,1)} — connected only via (4,1) [the crate's starting position]!! The crate starts at (4,1)!! Push up: the player at (5,1) W: the player's route... the player starts at (4,0). To reach (5,1): (4,0)→(4,1)? The crate. (4,0)'s adjacent cells: (3,0) D ✗, (5,0) D ✗, (4,1) [crate]. The player can't reach (5,1) without moving the crate. ✗. So the crate can't be pushed up from (4,1) to (3,1) (the player can't get below it). ✗
+L0549| 
+L0550| (2,3) W: from (3,3) W [push up, player (4,3) W ✓] — the crate at (3,3) W: from (4,3) W [push up, player (5,3) W: the player's route with the crate at (4,3): sealed ✗], from (3,4) W [push left, player (3,5) W: the pocket is sealed when the crate is at (3,4) ✗], from (2,3)... a loop, from (3,2) D [push right, player (3,1) W: W→D ✗].
+L0551| (2,5) W: as above — a loop.
+L0552| (2,9) W: from (3,9) W [push up, player (4,9) W ✓] — the crate at (3,9) W: from (4,9) W [push up, player (5,9) W ✓!!] — the crate at (4,9) W: from (4,8) W [push right, player (4,7) W ✓] — the crate at (4,8): from (4,7) W [push right, player (4,6) D: D→W ✗], from (5,8) W [push up, player (6,8) W ✓] — the crate at (5,8): from (5,9) W [push left, player (5,10) W ✓], from (5,7) D [push right, player (5,6) D ✓ crate D→W ✓!!], from (4,8) [loop], from (6,8) W [push down, player (4,8) W ✓].
+L0553|   The crate at (5,7) D: from (5,6) D [push right, player (5,5) D ✓], from (4,7) W [push down, player (3,7) D: D→W ✗ (the crate is white)], from (6,7) D [push up, player (7,7) D ✓], from (5,8) W [loop].
+L0554|   The crate at (5,6) D: from (5,5) D [push right, player (5,4) W: W→D ✗!!], from (4,6) D [push down, player (3,6) W: W→D ✗], from (6,6) D [push up, player (7,6) D ✓], from (5,7) D [loop].
+L0555|   The crate at (5,5) D: from (4,5) D [push down, player (3,5) W: W→D ✗], from (5,4) W [push right, player (5,3) W ✓!! crate W→D ✓], from (6,5) D [push up, player (7,5) D ✓], from (5,6) D [loop].
+L0556|   The crate at (5,4) W: from (4,4) W [push down, player (3,4) W ✓], from (5,3) W [push right, player (5,2) D: D→W ✗], from (6,4) D [push up, player (7,4) D ✓ crate D→W], from (5,5) D [loop].
+L0557|   The crate at (4,4) W: from (4,3) W [push right, player (4,2) C ✓!!].
+L0558|   The crate at (4,3) W: from (4,2) C [push right, player (4,1) W ✓] — the starting sequence!
+L0559| 
+L0560| So the crate's route via the right side: (4,1)→(4,2)→(4,3)→(4,4)→(5,4)→(5,5) D→(5,6) D→(5,7) D→(5,8) W→(4,8) W→(4,9) W→(3,9) W→(2,9) W→(1,9)?? (1,9) D: the crate (2,9) W pushed up: player (3,9) W: W→W ✓ crate W→D ✓!! →(0,9) D: the player (2,9)?? No: to push the crate at (1,9) D up to (0,9), the player is at (2,9) W: W→D blocked ✗. Hmm. The crate at (1,9) D: push left (→(1,8) D): player (1,10) D: the player's route: from (3,9) W: via checkered to the upper dark region: (3,9)→(3,10)→(2,10)→? (2,10)'s adjacent cells: (2,9), (1,10) D, (3,10). The player at (2,10) W → (1,10) D: W→D blocked!! The player in the white right cluster can't enter dark except via checkered (4,2). The player's route: (3,9)→(4,9)→(4,8)→(4,7)→? (4,7)→(4,6) D ✗. (4,7)→(5,7) D ✗. (4,7)→(3,7) D ✗. So the player must go: (3,9)→(4,9)→(4,8)→(5,8)→(6,8)→(7,8)→(8,8)→(8,7)→(8,6)→(8,5)→(8,4)→(8,3)→(8,2)→(8,1)→(7,1)→(6,1)→(5,1)→(4,1)→(4,2) C→(3,2) D→(2,2)→(1,2)→(0,2)→(0,3)→(0,4)→(0,5)→(0,6)→(0,7)→(0,8)→(0,9)→(0,10)→(1,10) ✓ (about 30 moves). Push: K(1,9)→(1,8) D, P(1,10)→(1,9) D.
+L0561|   The crate at (1,8) D: push left (→(1,7)): player (1,9) D ✓ (the player is there). K→(1,7), P→(1,8).
+L0562|   The crate at (1,7) D: push left (→(1,6)): player (1,8) D ✓. K→(1,6), P→(1,7).
+L0563|   The crate at (1,6) D: push left (→(1,5)): player (1,7) D ✓. K→(1,5), P→(1,6).
+L0564|   The crate at (1,5) D: push left (→(1,4)): player (1,6) D ✓. K→(1,4), P→(1,5).
+L0565|   The crate at (1,4) D: push left (→(1,3) W): player (1,5) D ✓ D→D, crate D→W. K→(1,3), P→(1,4) D.
+L0566|   The crate at (1,3) W: push up (→(0,3) T): player (2,3) W: the player's route: (1,4) D→(0,4)→(0,3)?? The target (walkable)→(0,2)→(1,2)→(2,2)→(3,2)→(4,2) C→(4,3) W→(3,3)→(2,3) ✓ (about 11 moves). Push: K(1,3)→(0,3) T. Done!!!
+L0567| 
+L0568| Wait, I should double-check the earlier part of the route: the crate (4,4)→(5,4): push down, the player at (3,4) W. The player's route: the crate is at (4,4), the player is at (4,3) [after pushing the crate (4,3)→(4,4): the player lands on (4,3)]. (4,3)→(3,3)→(3,4) ✓ (2 moves). Push: K(4,4)→(5,4), P(3,4)→(4,4). ✓
+L0569| The crate at (5,4) W: push right (→(5,5) D): the player at (5,3) W: the player's route: (4,4)→(4,3)→(5,3) ✓ (2). Push: K(5,4)→(5,5) D, P(5,3)→(5,4). ✓ (W→W, crate W→D)
+L0570| The crate at (5,5) D: push right (→(5,6) D): the player at (5,4) W: W→D blocked ✗✗✗. Damn!!!
+L0571| 
+L0572| Right — the player at (5,4) W can't push the dark crate at (5,5). The player must be at (5,4)?? To push the crate at (5,5) right, the player must be at (5,4) (left of the crate). (5,4) is white. The crate is dark. W→D blocked. ✗.
+L0573| 
+L0574| So the crate (5,4) W →(5,5) D is the last push possible by the player on white; after that, the player (on (5,4) W) can't push the dark crate at (5,5) any further. The player must go around to the dark side: (5,4)→(5,3)→(4,3)→(4,2) C→(5,2) D→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(5,5)?? The crate is at (5,5)! (6,5)→(6,6)→(5,6)? The crate's destination... to push the crate at (5,5) right, the player must be at (5,4) — white. Blocked. To push the crate at (5,5) down, the player at (4,5) D ✓: the player's route: (5,4)→(5,3)→(4,3)→(4,2) C→(5,2) D→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(6,6)→(5,6)→(4,6)→(4,5) ✓ (about 14 moves). Push: K(5,5)→(6,5) D, P(4,5)→(5,5) D. The crate at (6,5) D: push right (→(6,6)): player (6,4) D ✓. P's route: (5,5)→(5,6)→(6,6)→(6,5)?? The crate. (5,6)→(4,6)→(4,5)→(4,4) W ✗ D→W. (4,5)→(5,5)→(5,4) W ✗. (4,5)→(4,6)→(5,6)→(6,6)→(6,5) [crate]. Hmm: (6,4) D: adjacent cells (6,3) W ✗, (6,5) [crate], (5,4) W ✗, (7,4) D. P's route: (5,5)→(5,6)→(5,7)→(6,7)→(7,7)→(7,6)→(7,5)→(7,4)→(6,4) ✓ (about 8). Push: K(6,5)→(6,6), P(7,4)→(6,5). The crate at (6,6) D: push right (→(6,7)): player (6,5) D ✓ (the player is there). K→(6,7), P→(6,6). The crate at (6,7) D: push right (→(6,8) W): player (6,6) D ✓ D→D, crate D→W ✓. K→(6,8), P→(6,7) D. The crate at (6,8) W: push up (→(5,8) W): player (7,8) W: the player's route: (6,7) D→(6,6)→(6,5)→(6,4)→(7,4)→(7,5)→(7,6)→(7,7)→? (7,7)→(7,8)? D→W ✗. Via checkered: (6,7)→(6,6)→(6,5)→(6,4)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) C→(4,1) W→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)→(8,5)→(8,6)→(8,7)→(8,8)→(7,8) ✓ (about 22 moves). Push: K(6,8)→(5,8), P(7,8)→(6,8). The crate at (5,8) W: push up (→(4,8)): player (6,8) W ✓ (the player is there). K→(4,8), P→(5,8). The crate at (4,8) W: push up (→(3,8) D): player (5,8) W: W→W ✓, crate W→D ✓!! K→(3,8), P→(4,8). The crate at (3,8) D: push up (→(2,8) D): player (4,8) W: W→D blocked ✗. Push left (→(3,7) D): player (3,9) W: W→D ✗. Push down (→(4,8)): player (2,8) D: the player's route: (4,8)→(4,9)→(4,10)→(5,10)→(5,9)→(5,8)→(6,8)→(7,8)→(8,8)→(8,7)→(8,6)→(8,5)→(8,4)→(8,3)→(8,2)→(8,1)→(7,1)→(6,1)→(5,1)→(4,1)→(4,2) C→(3,2) D→(2,2)→(1,2)→(0,2)→(0,3)→(0,4)→(0,5)→(0,6)→(0,7)→(0,8)→(1,8)→(2,8) ✓ (about 30 moves). Push: K(3,8)→(4,8) W, P(2,8)→(3,8) D. A cycle (the crate returns to (4,8)). Or the crate at (3,8) D: right (→(3,9) W): player (3,7) D ✓ D→D crate D→W. P's route: (4,8)→(4,9)→(5,9)→(5,8)→(6,8)→(7,8)→(8,8)→(8,7)→(8,6)→(8,5)→(8,4)→(8,3)→(8,2)→(8,1)→(7,1)→(6,1)→(5,1)→(4,1)→(4,2) C→(3,2) D→(2,2)→(1,2)→(0,2)→(0,3)→(0,4)→(0,5)→(0,6)→(0,7)→(2,7)? No: I need (3,7): (0,7)→(1,7)→(2,7)→(3,7) ✓ (about 32). Push: K(3,8)→(3,9) W, P(3,7)→(3,8) D. The crate at (3,9) W: push up (→(2,9)): player (4,9) W: P's route: (3,8) D→(3,7)→(2,7)→(1,7)→(0,7)→(0,6)→(0,5)→(0,4)→(0,3)→(0,2)→(1,2)→(2,2)→(3,2)→(4,2) C→(4,3) W→(4,4)→(5,4)→(5,3)→(4,3)→? I need (4,9): via row 8: (4,3)→(4,2) C→(4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)→(8,5)→(8,6)→(8,7)→(8,8)→(8,9)→(8,10)→(7,10)→(6,10)→(5,10)→(4,10)→(4,9) ✓ (about 35). Push: K(3,9)→(2,9), P(4,9)→(3,9). The crate at (2,9) W: push up (→(1,9) D): player (3,9) W ✓ (the player is there). K→(1,9) D, P→(2,9) W. The crate at (1,9) D: push left (→(1,8)): player (1,10) D: P's route: (2,9)→(2,10)→(1,10)?? W→D blocked!! (2,10) W→(1,10) D: blocked. Via checkered: (2,9)→(3,9)→(4,9)→(4,10)→(5,10)→(5,9)→(5,8)→(6,8)→(7,8)→(8,8)→(8,7)→(8,6)→(8,5)→(8,4)→(8,3)→(8,2)→(8,1)→(7,1)→(6,1)→(5,1)→(4,1)→(4,2) C→(3,2) D→(2,2)→(1,2)→(0,2)→(0,3)→(0,4)→(0,5)→(0,6)→(0,7)→(0,8)→(0,9)→(0,10)→(1,10) ✓ (about 34). Push: K(1,9)→(1,8), P(1,10)→(1,9). Then: K(1,8)→(1,7) [player (1,9) ✓], K(1,7)→(1,6) [player (1,8) ✓], K(1,6)→(1,5) [player (1,7) ✓], K(1,5)→(1,4) [player (1,6) ✓], K(1,4)→(1,3) W [player (1,5) ✓ D→D, crate D→W], then the player (1,4) D→(0,4)→(0,3)→(0,2)→(1,2)→(2,2)→(3,2)→(4,2) C→(4,3)→(3,3)→(2,3) [about 11], K(1,3)→(0,3) T [player (2,3) ✓ W→W, crate W→D]. Done.
+L0575| 
+L0576| So the complete route exists but is very long (about 200+ moves). The budget is 672. Doable, but let me look for something shorter.
+L0577| 
+L0578| Hmm, wait. Actually, let me reconsider. I've been assuming the crate must traverse the board via these corridors. Let me reconsider whether there's a shorter route.
+L0579| 
+L0580| The key bottleneck: the player can only enter dark via (4,2) C. Every time the player needs to be on the "other side" of the crate in dark, a long walk is needed.
+L0581| 
+L0582| Let me count a shorter alternative: the crate's route via the right side:
+L0583| (4,1)→(4,2)→(4,3)→(4,4)→(5,4)→(5,5)D→(6,5)D→(6,6)D→(6,7)D→(6,8)W→(5,8)W→(4,8)W→(3,8)D→(3,9)W→(2,9)W→(1,9)D→(1,8)→(1,7)→(1,6)→(1,5)→(1,4)D→(1,3)W→(0,3)T.
+L0584| 
+L0585| Hmm, or at (3,8) D: instead of (3,9), can the crate go (3,8)→(2,8)→(1,8)→(1,7)...? The crate at (3,8) D pushed up to (2,8) D: the player at (4,8) W: W→D blocked ✗. So no, (3,8)→(2,8) requires the player at (4,8) — white — pushing a dark crate: blocked. So the crate at (3,8) D can only be pushed: left (player (3,9) W: W→D ✗), right (player (3,7) D ✓), down (player (2,8) D ✓), up ✗. So (3,8)→(3,9) [right] or back to (4,8) [down]. So the route via (3,9)→(2,9)→(1,9)→row 1 leftward is forced. OK.
+L0586| 
+L0587| Alternatively, the crate's route via (4,5) D and the lower dark region to (5,2)→(4,2)→(4,3)→... and loop — no good.
+L0588| 
+L0589| Or: the crate (4,4)→(4,5) D→(3,5) W→(3,6) W→(3,7) D→(4,7) W→(4,8)→(3,8)... let me check: the crate at (4,5) D pushed up to (3,5) W: player (5,5) D ✓. The player's route: after the push K(4,4)→(4,5) [the player is at (4,3)→(4,4)... no wait: the push right: the player at (4,3) pushes the crate (4,4)→(4,5), the player →(4,4)]. Then the player to (5,5): (4,4)→(4,3)→(4,2) C→(5,2) D→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(5,5) ✓ (about 9). Push: K(4,5)→(3,5) W, P(5,5)→(4,5) D. The crate at (3,5) W: the player at (4,5) D: to push the white crate, the player must be on W/C: (3,4) [left], (3,6) [right], (2,5) [above]. P's route: (4,5) D→(4,6) D→(5,6) D→(5,5) D→(6,5)→(6,4)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) C→(4,3) W→(4,4)→(3,4) ✓ (about 14). Push right: K(3,5)→(3,6), P(3,4)→(3,5). The crate at (3,6) W: push right (→(3,7) D): player (3,5) W ✓ (the player is there). K→(3,7), P→(3,6). The crate at (3,7) D: push down (→(4,7) W): player (2,7) D: P's route: (3,6)→(3,5)→(3,4)→(4,4)→(4,3)→(4,2) C→(3,2) D→(2,2)→(1,2)→(0,2)→(0,3)→(0,4)→(0,5)→(0,6)→(0,7)→(1,7)→(2,7) ✓ (about 17). Push: K(3,7)→(4,7) W, P(2,7)→(3,7) D. The crate at (4,7) W: push right (→(4,8)): player (4,6) D: D→W ✗!! Push up (→(3,7)): player (5,7) D: D→W ✗. Push left (→(4,6) D): player (4,8) W ✓ W→W. P's route: (3,7) D→(3,8) D→(2,8)→(1,8)→(0,8)→(0,7)→(0,6)→(0,5)→(0,4)→(0,3)→(0,2)→(1,2)→(2,2)→(3,2)→(4,2) C→(4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)→(8,5)→(8,6)→(8,7)→(8,8)→(8,9)→(8,10)→(7,10)→(6,10)→(5,10)→(4,10)→(4,9)→(4,8) ✓ (about 35). Push: K(4,7)→(4,6) D, P(4,8)→(4,7). The crate at (4,6) D: push up (→(3,6) W): player (5,6) D: P's route: (4,7)→(4,8)→(4,9)→(4,10)→(5,10)→(5,9)→(5,8)→(6,8)→(7,8)→(8,8)→(8,7)→(8,6)→(8,5)→(8,4)→(8,3)→(8,2)→(8,1)→(7,1)→(6,1)→(5,1)→(4,1)→(4,2) C→(5,2) D→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(6,6)→(5,6) ✓ (about 30). Push: K(4,6)→(3,6) W, P(5,6)→(4,6) D. The crate at (3,6) W: push right (→(3,7)): player (3,5) W: P's route: (4,6) D→(4,5) D→(3,5)?? D→W ✗. (4,5)→(4,4)? ✗. (4,5)→(5,5)→(5,6)→(5,7)→(6,7)→(7,7)→(7,6)→(7,5)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) C→(4,3) W→(4,4)→(3,4)→(3,5) ✓ (about 20). Push: K(3,6)→(3,7) D, P(3,5)→(3,6). The crate at (3,7) D: down (→(4,7)): player (2,7) D: P's route: (3,6)→(3,5)→(3,4)→(4,4)→(4,3)→(4,2) C→(3,2)→(2,2)→(1,2)→(0,2)→(0,3)→(0,4)→(0,5)→(0,6)→(0,7)→(1,7)→(2,7) ✓ (about 17). Push: K(3,7)→(4,7) W, P(2,7)→(3,7) D. → the (4,7) state — an infinite cycle between (4,6)D/(3,6)W/(3,7)D/(4,7)W. ✗✗✗
+L0590| 
+L0591| So the (3,5)-(3,7) region is a trap. The right-side route via (6,8)→(5,8)→(4,8)→(3,8)→(3,9)→(2,9)→(1,9)→row 1 is the way. It's long but it works.
+L0592| 
+L0593| Hmm, wait, actually, let me reconsider (4,8) W→(3,8) D once more: push up, the player at (5,8) W: W→W ✓. But is there a shorter alternative: the crate (5,8) W→(4,8) W→(4,9)?? No, that moves away from the goal. The crate (5,8)→(4,8)→(3,8) D→(3,9)→(2,9)→(1,9)→(1,8)... the row 1 leftward march: (1,9)→(1,8)→(1,7)→(1,6)→(1,5)→(1,4)→(1,3)→(0,3). 7 pushes along row 1 + the final one. The player shadows on the right side of the crate (D→D). The player needs to reach (1,10) first — a long walk from the white right cluster via checkered + row 0 (about 34 moves). Then the player shadows the crate along row 1 — no extra walking needed (the player is always 1 tile right of the crate). Then the final: the crate (1,4) D→(1,3) W [player (1,5) D: D→D ✓ crate D→W], the player →(1,4) D. The player needs (2,3) W: route (1,4)→(0,4)→(0,3)→(0,2)→(1,2)→(2,2)→(3,2)→(4,2) C→(4,3)→(3,3)→(2,3) ✓ (11 moves). Final push: K(1,3)→(0,3) T.
+L0594| 
+L0595| Now let me count the total for the right-side plan:
+L0596| 1. K(4,1)→(4,2): 1 push [P(4,0)→(4,1)]
+L0597| 2. K(4,2)→(4,3): 1 push [P(4,1)→(4,2)]
+L0598| 3. K(4,3)→(4,4): 1 push [P(4,2)→(4,3)]
+L0599| 4. Walk P(4,3)→(3,3)→(3,4): 2
+L0600| 5. K(4,4)→(5,4): push [P(3,4)→(4,4)]: 1
+L0601| 6. Walk P(4,4)→(4,3)→(5,3): 2
+L0602| 7. K(5,4)→(5,5) D: push [P(5,3)→(5,4)]: 1
+L0603| 8. Walk P(5,4)→(5,3)→(4,3)→(4,2) C→(5,2) D→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(6,6)→(5,6)→(4,6)→(4,5) D: 14
+L0604| 9. K(5,5)→(6,5): push [P(4,5)→(5,5)]: 1
+L0605| 10. Walk P(5,5)→(5,6)→(5,7)→(6,7)→(7,7)→(7,6)→(7,5)→(7,4)→(6,4): 8
+L0606| 11. K(6,5)→(6,6): push [P(6,4)→(6,5)]: 1
+L0607| 12. K(6,6)→(6,7): push [P(6,5)→(6,6)]: 1
+L0608| 13. K(6,7)→(6,8) W: push [P(6,6)→(6,7)]: 1
+L0609| 14. Walk P(6,7)→(6,6)→(6,5)→(6,4)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) C→(4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)→(8,5)→(8,6)→(8,7)→(8,8)→(7,8): 22
+L0610| 15. K(6,8)→(5,8): push [P(7,8)→(6,8)]: 1
+L0611| 16. K(5,8)→(4,8): push [P(6,8)→(5,8)]: 1
+L0612| 17. K(4,8)→(3,8) D: push [P(5,8)→(4,8)]: 1
+L0613| 18. Walk P(4,8)→(4,9)→(4,10)→(5,10)→(5,9)→(5,8)→(6,8)→(7,8)→(8,8)→(8,7)→(8,6)→(8,5)→(8,4)→(8,3)→(8,2)→(8,1)→(7,1)→(6,1)→(5,1)→(4,1)→(4,2) C→(3,2) D→(2,2)→(1,2)→(0,2)→(0,3)→(0,4)→(0,5)→(0,6)→(0,7)→(0,8)→(1,8)→(2,8)→(3,8)?? No wait — I need (3,7) D to push the crate at (3,8) D right to (3,9). P's route to (3,7): (2,8)→(3,8)? The crate is at (3,8). (2,8)→(2,7)→(3,7) ✓. So: ...→(1,8)→(2,8)→(2,7)→(3,7): let me recount: (4,8)→(4,9) [1] →(4,10) [2] →(5,10) [3] →(5,9) [4] →(5,8) [5] →(6,8) [6] →(7,8) [7] →(8,8) [8] →(8,7) [9] →(8,6) [10] →(8,5) [11] →(8,4) [12] →(8,3) [13] →(8,2) [14] →(8,1) [15] →(7,1) [16] →(6,1) [17] →(5,1) [18] →(4,1) [19] →(4,2) [20] →(3,2) [21] →(2,2) [22] →(1,2) [23] →(0,2) [24] →(0,3) [25] →(0,4) [26] →(0,5) [27] →(0,6) [28] →(0,7) [29] →(1,7) [30] →(2,7) [31] →(3,7) [32]: 32
+L0614| 19. K(3,8)→(3,9) W: push [P(3,7)→(3,8)]: 1
+L0615| 20. Walk P(3,8) D→(2,8)→(1,8)→(0,8)→(0,7)→(0,6)→(0,5)→(0,4)→(0,3)→(0,2)→(1,2)→(2,2)→(3,2)→(4,2) C→(4,3) W→(4,4)→(5,4)→(5,3)→(4,3)→(4,2) C→(4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)→(8,5)→(8,6)→(8,7)→(8,8)→(8,9)→(8,10)→(7,10)→(6,10)→(5,10)→(4,10)→(4,9): let me count: (3,8)→(2,8) [1] →(1,8) [2] →(0,8) [3] →(0,7) [4] →(0,6) [5] →(0,5) [6] →(0,4) [7] →(0,3) [8] →(0,2) [9] →(1,2) [10] →(2,2) [11] →(3,2) [12] →(4,2) [13] →(4,3) [14] →(4,4) [15] →(5,4) [16] →(5,3) [17] →(4,3) [18] →(4,2) [19] →(4,1) [20] →(5,1) [21] →(6,1) [22] →(7,1) [23] →(8,1) [24] →(8,2) [25] →(8,3) [26] →(8,4) [27] →(8,5) [28] →(8,6) [29] →(8,7) [30] →(8,8) [31] →(8,9) [32] →(8,10) [33] →(7,10) [34] →(6,10) [35] →(5,10) [36] →(4,10) [37] →(4,9) [38]: 38
+L0616| 21. K(3,9)→(2,9): push [P(4,9)→(3,9)]: 1
+L0617| 22. K(2,9)→(1,9) D: push [P(3,9)→(2,9)]: 1
+L0618| 23. Walk P(2,9)→(3,9)→(4,9)→(4,10)→(5,10)→(5,9)→(5,8)→(6,8)→(7,8)→(8,8)→(8,7)→(8,6)→(8,5)→(8,4)→(8,3)→(8,2)→(8,1)→(7,1)→(6,1)→(5,1)→(4,1)→(4,2) C→(3,2) D→(2,2)→(1,2)→(0,2)→(0,3)→(0,4)→(0,5)→(0,6)→(0,7)→(0,8)→(0,9)→(0,10)→(1,10): count: (2,9)→(3,9) [1] →(4,9) [2] →(4,10) [3] →(5,10) [4] →(5,9) [5] →(5,8) [6] →(6,8) [7] →(7,8) [8] →(8,8) [9] →(8,7) [10] →(8,6) [11] →(8,5) [12] →(8,4) [13] →(8,3) [14] →(8,2) [15] →(8,1) [16] →(7,1) [17] →(6,1) [18] →(5,1) [19] →(4,1) [20] →(4,2) [21] →(3,2) [22] →(2,2) [23] →(1,2) [24] →(0,2) [25] →(0,3) [26] →(0,4) [27] →(0,5) [28] →(0,6) [29] →(0,7) [30] →(0,8) [31] →(0,9) [32] →(0,10) [33] →(1,10) [34]: 34
+L0619| 24. K(1,9)→(1,8): push [P(1,10)→(1,9)]: 1
+L0620| 25. K(1,8)→(1,7): push: 1
+L0621| 26. K(1,7)→(1,6): push: 1
+L0622| 27. K(1,6)→(1,5): push: 1
+L0623| 28. K(1,5)→(1,4): push: 1
+L0624| 29. K(1,4)→(1,3) W: push: 1
+L0625| 30. Walk P(1,4)→(0,4)→(0,3)→(0,2)→(1,2)→(2,2)→(3,2)→(4,2) C→(4,3)→(3,3)→(2,3): 11
+L0626| 31. K(1,3)→(0,3) T: push: 1
+L0627| 
+L0628| Total: 3 + 2 + 1 + 2 + 1 + 14 + 1 + 8 + 3 + 22 + 3 + 32 + 1 + 38 + 2 + 34 + 6 + 11 + 1 = let me add it up:
+L0629| 3 (pushes 1-3) + 2 (walk 4) + 1 (push 5) + 2 (walk 6) + 1 (push 7) + 14 (walk 8) + 1 (push 9) + 8 (walk 10) + 1+1+1 (pushes 11-13) + 22 (walk 14) + 1+1+1 (pushes 15-17) + 32 (walk 18) + 1 (push 19) + 38 (walk 20) + 1+1 (pushes 21-22) + 34 (walk 23) + 6 (pushes 24-29) + 11 (walk 30) + 1 (push 31)
+L0630| = 3+2+1+2+1+14+1+8+3+22+3+32+1+38+2+34+6+11+1 = 185 moves.
+L0631| 
+L0632| Within the 672 budget, OK. But it's long. Let me see if I can trim it. The walks are the cost. Can I shorten the crate's route?
+L0633| 
+L0634| Alternative: after the crate reaches (6,8) W (step 13), instead of (6,8)→(5,8)→(4,8)→(3,8)→(3,9)→(2,9)→(1,9)→row 1, what about (6,8)→(6,9)→(6,10)→(5,10)→(4,10)→(4,9)→(3,9)→(2,9)→(1,9)→row 1?
+L0635| - K(6,8)→(6,9): push right, player (6,7) D: D→W ✗ (the crate is white). ✗.
+L0636| So no.
+L0637| 
+L0638| Alternative: the crate (5,8) W→(5,9) W→(5,10) W→(4,10) W→(4,9) W→(3,9) W→(2,9)→(1,9)→row 1:
+L0639| - K(5,8)→(5,9): push right, player (5,7) D: D→W ✗. ✗.
+L0640| 
+L0641| Alternative: the crate (4,8) W→(4,9)→(4,10)→(3,10)→(2,10)→(1,10) D→(0,10)→row 0 leftward→(0,3):
+L0642| - K(4,8)→(4,9): push right, player (4,7) W ✓ W→W. The player's route: P(5,8) [after pushing K(5,8)→(4,8)]: (5,8)→(5,7)? D→W? No, the player is at (5,8) W: (5,8)→(4,8)?? The crate is there... wait, after the push K(5,8)→(4,8), the player is at (5,8). The crate is at (4,8). To push the crate right to (4,9), the player must be at (4,7) W. The player's route: (5,8)→(5,9)→(5,10)→(4,10)→(4,9)→(4,8)?? The crate. (4,9)→(3,9)→(3,10)→(2,10)→(1,10) D?? W→D ✗. (2,10)→(2,9)→(3,9)... (4,9)→(3,9)→(3,8) D?? W→D ✗. So to reach (4,7): (4,7) is in the right cluster: (4,7)↔(4,8) [the crate], (5,7) D, (3,7) D. Sealed by the crate at (4,8)!! ✗. So K(4,8)→(4,9) is impossible (the player can't reach (4,7)).
+L0643| So the crate (4,8)→(3,8) D is forced (player (5,8) ✓).
+L0644| 
+L0645| Alternative at (3,8) D: K(3,8)→(3,7) D [push left, player (3,9) W: W→D ✗]. No. So (3,8)→(3,9) [player (3,7) D] or (3,8)→(4,8) [player (2,8) D]. (3,9) is the only forward option. ✓ As planned.
+L0646| 
+L0647| At (3,9) W: K(3,9)→(3,10) W [push right, player (3,8) D: D→W ✗]. K(3,9)→(2,9) [player (4,9) W ✓]. K(3,9)→(4,9) [player (2,9) W ✓]. So (2,9) is correct (or the (4,9)→(5,9)... loop). ✓
+L0648| At (2,9) W: K(2,9)→(1,9) D [player (3,9) W ✓ W→W crate W→D]. K(2,9)→(2,10) W [player (2,8) D: D→W ✗]. K(2,9)→(3,9) [loop]. So (1,9) ✓.
+L0649| At (1,9) D: K→(1,8) [player (1,10) D ✓], K→(0,9) D [player (2,9) W: W→D ✗], K→(2,9) [loop]. So (1,8) ✓.
+L0650| Row 1 leftward: all D→D ✓.
+L0651| At (1,4) D: K→(1,3) W [player (1,5) D ✓ D→D crate D→W], K→(0,4) D [player (2,4) D ✓!! D→D, crate D→D]. Oh: (1,4)→(0,4): then the crate at (0,4) D: K→(0,3) [player (0,5) D ✓!!]. That saves the detour via (1,3)!!
+L0652|   The player at (2,4) D: the player's route: after the push K(1,5)→(1,4) [the player is at (1,5) D]: (1,5)→(1,4)?? The crate. (1,5)→(0,5)→(0,4)?? The crate's destination... the player needs (2,4) D: (1,5)→(0,5)→(0,4)→? (0,4)→(0,3)→(0,2)→(1,2)→(2,2)→(2,3)?? W? The player is dark: (2,2)→(2,3) W ✗ D→W. (2,2)→(3,2)→(4,2) C→(4,3) W... I need (2,4) D: (2,4)'s adjacent cells: (1,4) [the crate], (3,4) W, (2,3) W, (2,5) W. The player in the upper dark region: to reach (2,4): from (1,4) [the crate] — blocked!! The player can't reach (2,4) D while the crate is at (1,4)!! ✗✗ Damn. (2,4) D is only reachable from (1,4) [the crate] and white tiles. So K(1,4)→(0,4) is impossible. Back to (1,4)→(1,3) W→(0,3). ✓ As planned.
+L0653| 
+L0654| OK, another thought — can the crate go via (1,2)?? K(1,3) W→... no, (1,3) is the last stop.
+L0655| 
+L0656| Can the crate enter the upper dark region earlier, via (2,5)?? K(2,5) W→(1,5) D [player (3,5) W ✓]. How does the crate get to (2,5) W? From (3,5) W [player (4,5) D ✗], from (2,6) D [player (2,7) D ✓], from (2,4) D [player (2,3) W ✗], from (1,5) D [player (0,5) D ✓ — a loop]. The crate at (2,6) D: from (1,6) D [player (0,6) D ✓], from (2,7) D [player (2,5) W ✗], from (2,5) W [player (2,7) D ✗], from (3,6) W [player (4,6) D ✗]. The crate at (1,6) D: from (0,6) D [player (2,6) D ✓], from (1,5) D [player (1,4) D ✓], from (1,7) D [player (1,8) D ✓], from (2,6) D [player (0,6)?? No: to push the crate at (2,6) up to (1,6), the player is at (3,6) W: W→D ✗]. So the crate → (1,6) D only from row 0 or row 1 neighbors. The crate → (0,6) D from (1,6) D [player (2,6) D ✓] or (0,5)/(0,7) D. So the upper dark region (row 0/row 1 left of column 5) is unreachable from below — the crate can't cross the row 2/row 3 white boundary going up, except at (1,9) [from (2,9), player (3,9) W ✓] or (0,3) [the target] or (1,3)?? K(1,3) W→... the crate at (1,3) W pushed up to (0,3) is the win; pushed left to (1,2) D: player (1,4) D: D→W ✗ (the crate is white). Pushed right to (1,4) D: player (1,2) D: D→W ✗. So the crate at (1,3) W can only be pushed up (to the target) or down (to (2,3), player (0,3) D: D→W ✗). Ha.
+L0657| 
+L0658| So the only entry point to the upper dark region for the crate: (1,9) [from (2,9) W, player (3,9) W] — and (0,3) is the goal itself. And (2,9) only from (3,9) [player (4,9) W]. And (3,9) W only from (4,9) W [player (5,9) W ✓] or (3,8) D [player (3,7) D ✓]. And (4,9) from (4,8) [player (4,7) W: sealed when the crate is at (4,8) ✗] or (5,9) [player (4,10) W ✓] or (3,9) [loop]. And (5,9) from (5,8) [player (5,10) W ✓] or (4,9) [loop] or (6,9) [player (4,9)?? No: to push the crate at (6,9) up to (5,9), the player is at (7,9) W ✓!!] or (5,10) [player (5,8)?? To push the crate at (5,10) left to (5,9), the player is at (5,11) — off-board ✗].
+L0659| So the entry options to the right white cluster: (5,9) from (5,8) W [the crate at (5,8) from (6,8) W or (5,7) D or (5,10) W...], or (5,9) from (6,9) W [the player (7,9) W], or (4,9) from (5,9)...
+L0660| 
+L0661| And (5,8) W: from (6,8) W [player (7,8) W ✓], from (5,7) D [player (5,6) D ✓], from (4,8) W [loop], from (6,8)...
+L0662| (6,8) W: from (6,7) D [player (6,6) D ✓], from (5,8) [loop], from (7,8) W [player (5,8) W ✓!!], from (6,9) W [player (6,7) D: D→W ✗].
+L0663| (7,8) W: from (7,9) W [player (7,7) D: D→W ✗], from (8,8) W [player (6,8) W ✓!!], from (6,8) [loop], from (7,7) D [player (7,9) W ✓ crate D→W ✓].
+L0664| (8,8) W: from (8,7) W [player (8,9) W ✓], from (8,9) W [player (8,7) W ✓], from (7,8) [loop], from (9,8) off-board.
+L0665| Row 8: the crate can travel along row 8 (all white): (8,1)...(8,10).
+L0666| (8,2) W: from (8,1) [player (8,3) ✓], from (8,3) [player (8,1) ✓], from (7,2) D [player (9,2) off-board ✗ / player (7,2)?? To push the crate at (7,2) D down to (8,2), the player is at (6,2) D ✓!! D→D, crate D→W ✓].
+L0667| 
+L0668| Oh, interesting: the lower dark region connects to row 8 via (7,2)→(8,2)!! The crate at (7,2) D pushed down to (8,2) W: the player at (6,2) D: D→D ✓. And the crate in the lower dark region can be pushed freely by the player in dark.
+L0669| 
+L0670| So a possibly shorter route: crate (4,1)→(4,2)→(4,3)→(4,4)→(4,5) D [player (4,3)]→(5,5) D [player (3,5) W ✓!!] wait: K(4,5) D→(5,5) D: push down, the player at (3,5) W: W→W ✓, crate D→D ✓. The player's route: P(4,4) [after pushing K(4,4)→(4,5)]: (4,4)→(3,4)→(3,5) ✓ (2 moves). Push: K(4,5)→(5,5), P(3,5)→(4,5).
+L0671| The crate at (5,5) D: push down (→(6,5)): player (4,5) W: W→D ✗. Push left (→(5,4) W): player (5,6) D: D→D ✓ crate D→W. P's route: (4,5)→(4,6)→(5,6) ✓ (2)! Push: K(5,5)→(5,4) W, P(5,6)→(5,5). The crate at (5,4) W: push left (→(5,3)): player (5,5) D: D→W ✗. Push up (→(4,4)): player (6,4) D: D→W ✗. Push down (→(6,4) D): player (4,4) W ✓ W→W crate W→D. P's route: (5,5)→(5,6)→(4,6)→(4,5)→(4,4) ✓ (4). Push: K(5,4)→(6,4) D, P(4,4)→(5,4). The crate at (6,4) D: push left (→(6,3) W): player (6,5) D ✓ D→D crate D→W. P's route: (5,4)→(5,5)→(5,6)→(6,6)→(6,5) ✓ (4). Push: K(6,4)→(6,3) W, P(6,5)→(6,4). The crate at (6,3) W: push left (→(6,2) D): player (6,4) D: D→W ✗. Push up (→(5,3)): player (7,3) D: D→W ✗. Push down (→(7,3) D): player (5,3) W ✓ W→W crate W→D. P's route: (6,4)→(6,5)→(6,6)→(5,6)→(5,5)→(5,4)→(5,3) ✓ (6). Push: K(6,3)→(7,3) D, P(5,3)→(6,3) W. The crate at (7,3) D: push left (→(7,2)): player (7,4) D ✓. P's route: (6,3)→(6,4)→(7,4) ✓ (2). Push: K(7,3)→(7,2), P(7,4)→(7,3). The crate at (7,2) D: push down (→(8,2) W): player (6,2) D ✓ D→D crate D→W. P's route: (7,3)→(7,4)→(7,5)→(6,5)→(6,4)→(6,3)?? W? The player is dark: (6,3) W ✗ D→W. (6,4)→(7,4)→(7,5)→(7,6)→(7,7)→(6,7)→(6,6)→(6,5)→(6,4)→(6,3)?? No. (6,2) D: adjacent cells (6,1) W, (6,3) W, (5,2) D, (7,2) [the crate]. P's route: (7,3)→(7,4)→(7,5)→(6,5)→(6,6)→(5,6)→(5,5)→(5,4)?? W ✗. (5,5)→(5,7)→(6,7)→(7,7)→(7,6)→(7,5)→(7,4)→(7,3)→(7,2)?? The crate. Hmm: (6,2) is reachable from (5,2) D: (5,2)'s adjacent cells: (5,1) W, (5,3) W, (4,2) C, (6,2) D. P's route: (7,3)→(7,4)→(7,5)→(6,5)→(6,6)→(5,6)→(5,5)→(5,4) W ✗... (5,5)→(4,5)→(4,6)→(5,6)... let me do it this way: (7,3)→(7,4) [1] →(7,5) [2] →(7,6) [3] →(7,7) [4] →(6,7) [5] →(6,6) [6] →(6,5) [7] →(6,4) [8] →(7,4)?? Let me do it this way: (7,3)→(7,4) [1] →(7,5) [2] →(7,6) [3] →(7,7) [4] →(6,7) [5] →(6,6) [6] →(6,5) [7] →(6,4) [8] →(7,4)?? I need (6,2): (6,4)→(7,4)→(7,3)→(7,2)?? The crate is at (7,2). (6,4)→(6,5)→(6,6)→(5,6)→(5,5)→(4,5)→(4,6)→(5,6) loop. (5,5)→(5,4) W ✗. (5,6)→(5,7)→(6,7)... the lower dark region: { (4,5),(4,6),(5,2),(5,5),(5,6),(5,7),(6,2),(6,4),(6,5),(6,6),(6,7),(7,2) [crate],(7,3),(7,4),(7,5),(7,6),(7,7) }. From (7,3) to (6,2): (7,3)→(7,4)→(7,5)→(7,6)→(7,7)→(6,7)→(6,6)→(6,5)→(6,4)→? (6,4)'s adjacent cells: (6,3) W, (6,5), (5,4) W, (7,4). Dead end except (6,5). (6,5)→(5,5)→(4,5)→(4,6)→(5,6)→(5,7)→(6,7) loop. Hmm, (5,2): adjacent cells (5,1) W, (5,3) W, (4,2) C, (6,2). (6,2) is adjacent to (5,2), (6,1) W, (6,3) W, (7,2) [crate]. So {(5,2),(6,2)} is connected to the rest of the lower dark region only via (7,2) [the crate]!! And (4,2) C. So the player can reach (6,2) via (4,2) C: (7,3)→(7,4)→(7,5)→(7,6)→(7,7)→(6,7)→(6,6)→(6,5)→(6,4)→(7,4)→(7,3)→(7,2)?? The crate. Via checkered: (7,3)→(7,2)?? The crate. Hmm: the player at (7,3): (7,3)'s adjacent cells: (7,2) [crate], (7,4), (6,3) W, (8,3) W. The player is dark at (7,3). To reach (4,2) C: (7,3)→(7,4)→(7,5)→(6,5)→(6,4)→? (6,4)→(7,4)→(7,3) loop... (6,4)→(5,4) W ✗, (6,4)→(6,3) W ✗. So from (6,4): only (6,5). The path to (5,2)/(6,2): via (7,2) [the crate] ✗ or (4,2) C: how does the player reach (4,2) C? (4,2)'s adjacent cells: (4,1) W, (4,3) W, (3,2) D, (5,2) D. From the lower dark region: (5,2) ← (6,2) ← (7,2) [the crate] — blocked; or (3,2) D ← the upper dark region ← via row 0 ← via (4,2) C itself... the player can't reach (3,2) D from the lower dark region (the upper and lower dark regions are separate!). So the player (dark, lower region) can't reach (6,2) while the crate is at (7,2)!!! ✗✗ Damn.
+L0672| 
+L0673| So K(7,2)→(8,2) is impossible (the player can't reach (6,2)). The crate is stuck at (7,2): pushes: up (→(6,2)): player (8,2) W: W→D ✗ (the crate is dark). Left (→(7,1) W): player (7,3) D ✓ D→D crate D→W. Right (→(7,3)): player (7,1) W: W→D ✗. Down (→(8,2)): ✗ (shown). So the crate (7,2)→(7,1) W [player (7,3)], the player →(7,2) D. The crate at (7,1) W: pushes: up (→(6,1) W): player (8,1) W ✓ W→W. P's route: (7,2)→(7,3)→(8,3)→(8,2)→(8,1) ✓ (4). Push: K(7,1)→(6,1), P(8,1)→(7,1). The crate at (6,1) W: up (→(5,1)): player (7,1) ✓ (the player is there). K→(5,1), P→(6,1). The crate at (5,1) W: up (→(4,1)): player (6,1) ✓ (the player is there). K→(4,1), P→(5,1). The crate at (4,1) W: up (→(3,1)): player (5,1) ✓ (the player is there)!! K→(3,1), P→(4,1). The crate at (3,1) W: up (→(2,1)): player (4,1) ✓ (the player is there). K→(2,1), P→(3,1). The crate at (2,1) W: up (→(1,1) D): player (3,1) ✓ W→W crate W→D. K→(1,1), P→(2,1) W. The crate at (1,1) D: right (→(1,2) D): player (1,0) D: P's route: (2,1)→(3,1)→(4,1)→(4,2) C→(3,2) D→(2,2)→(1,2)?? The crate's destination... (1,0) D: (1,2)→(1,1)?? The crate. (1,2)→(0,2)→(0,1)→(0,0)→(1,0) ✓: (2,1)→(3,1) [1] →(4,1) [2] →(4,2) [3] →(3,2) [4] →(2,2) [5] →(1,2) [6] →(0,2) [7] →(0,1) [8] →(0,0) [9] →(1,0) [10]: 10. Push: K(1,1)→(1,2), P(1,0)→(1,1). The crate at (1,2) D: right (→(1,3) W): player (1,1) D ✓ (the player is there) D→D crate D→W. K→(1,3), P→(1,2) D. The crate at (1,3) W: up (→(0,3) T): player (2,3) W: P's route: (1,2)→(0,2)→(0,3)→(0,4)→? I need (2,3): (0,3)→(0,2)→(1,2)→(2,2)→(3,2)→(4,2) C→(4,3) W→(3,3)→(2,3) ✓: (1,2)→(0,2) [1] →(0,3) [2] →(0,2)?? Let me do it this way: (1,2)→(2,2) [1] →(3,2) [2] →(4,2) [3] →(4,3) [4] →(3,3) [5] →(2,3) [6]: 6. Push: K(1,3)→(0,3) T. Done!!!
+L0674| 
+L0675| Whoa, this left-side route is much shorter! Let me count:
+L0676| 1. K(4,1)→(4,2): 1 [P(4,0)→(4,1)]
+L0677| 2. K(4,2)→(4,3): 1 [P(4,1)→(4,2)]
+L0678| 3. K(4,3)→(4,4): 1 [P(4,2)→(4,3)]
+L0679| 4. Walk P(4,3)→(4,4)?? No wait — for push 4 I need the player at (3,5) to push K(4,4)→(5,4)... no wait, in this new route: K(4,4)→(4,5) D [push right, player (4,3) ✓ the player is there].
+L0680| 4. K(4,4)→(4,5): 1 [P(4,3)→(4,4)]
+L0681| 5. Walk P(4,4)→(3,4)→(3,5): 2
+L0682| 6. K(4,5)→(5,5): 1 [P(3,5)→(4,5)]
+L0683| 7. Walk P(4,5)→(4,6)→(5,6): 2
+L0684| 8. K(5,5)→(5,4) W: 1 [P(5,6)→(5,5)]
+L0685| 9. Walk P(5,5)→(5,4)?? No — to push K(5,4)→(6,4) down, the player is at (4,4) W. P(5,5)→(5,4)?? The crate is at (5,4). P(5,5)→(5,6)→(4,6)→(4,5)→(4,4): 4
+L0686| 10. K(5,4)→(6,4) D: 1 [P(4,4)→(5,4)]
+L0687| 11. Walk P(5,4)→(5,5)→(5,6)→(6,6)→(6,5): 4
+L0688| 12. K(6,4)→(6,3) W: 1 [P(6,5)→(6,4)]
+L0689| 13. Walk P(6,4)→(6,5)→(6,6)→(5,6)→(5,5)→(5,4)→(5,3): 6
+L0690| 14. K(6,3)→(7,3) D: 1 [P(5,3)→(6,3)]
+L0691| 15. Walk P(6,3)→(6,4)→(7,4): 2
+L0692| 16. K(7,3)→(7,2): 1 [P(7,4)→(7,3)]
+L0693| 17. Walk P(7,3)→(7,4)→(7,5)→(7,6)→(7,7)→(6,7)→(6,6)→(6,5)→(6,4)→(7,4)→(7,3)→? I need (7,1)?? No wait: K(7,2)→(7,1): push left, the player at (7,3) D. The player is already... P is at (7,3) after push 16. Wait, push 16: the player pushes the crate (7,3)→(7,2), the player moves (7,4)→(7,3). So the player is at (7,3), the crate at (7,2). Push left (7,2)→(7,1): the player must be at (7,3) — the player is already there!!
+L0694| 17. K(7,2)→(7,1) W: 1 [P(7,3)→(7,2)] (0 walk)
+L0695| 18. Walk P(7,2)→(7,3)→(8,3)→(8,2)→(8,1): 4
+L0696| 19. K(7,1)→(6,1): 1 [P(8,1)→(7,1)]
+L0697| 20. K(6,1)→(5,1): 1 [P(7,1)→(6,1)] (the player is already positioned: after push 19, the player is at (7,1), the crate at (6,1); to push the crate up, the player is at (7,1) ✓)
+L0698| 21. K(5,1)→(4,1): 1 [P(6,1)→(5,1)]
+L0699| 22. K(4,1)→(3,1): 1 [P(5,1)→(4,1)]
+L0700| 23. K(3,1)→(2,1): 1 [P(4,1)→(3,1)]
+L0701| 24. K(2,1)→(1,1) D: 1 [P(3,1)→(2,1)]
+L0702| 25. Walk P(2,1)→(3,1)→(4,1)→(4,2) C→(3,2) D→(2,2)→(1,2)→(0,2)→(0,1)→(0,0)→(1,0): 10
+L0703| 26. K(1,1)→(1,2): 1 [P(1,0)→(1,1)]
+L0704| 27. K(1,2)→(1,3) W: 1 [P(1,1)→(1,2)]
+L0705| 28. Walk P(1,2)→(2,2)→(3,2)→(4,2) C→(4,3)→(3,3)→(2,3): 6
+L0706| 29. K(1,3)→(0,3) T: 1 [P(2,3)→(1,3)]
+L0707| 
+L0708| Total: 3 + 1 + 2 + 1 + 2 + 1 + 4 + 1 + 4 + 1 + 2 + 1 + 1 + 1 + 1 + 4 + 1+1+1+1+1 + 10 + 1 + 1 + 6 + 1 = let me add it up:
+L0709| Pushes: steps 1,2,3,4,6,8,10,12,14,16,17,19,20,21,22,23,24,26,27,29 = 20 pushes.
+L0710| Walks: 2 (step 5) + 2 (step 7) + 4 (step 9) + 4 (step 11) + 6 (step 13) + 2 (step 15) + 4 (step 18) + 10 (step 25) + 6 (step 28) = 40 walks.
+L0711| Total = 60 moves!!
+L0712| 
+L0713| Wait, let me double-check the legality of each push:
+L0714| 1. P(4,0) W pushes K(4,1) W right: W→W ✓, K→(4,2) C ✓ (the crate can go anywhere). P→(4,1).
+L0715| 2. P(4,1) W pushes K(4,2) C right: W→C ✓, K→(4,3) W ✓. P→(4,2).
+L0716| 3. P(4,2) C pushes K(4,3) W right: C→W ✓, K→(4,4) W ✓. P→(4,3).
+L0717| 4. P(4,3) W pushes K(4,4) W right: W→W ✓, K→(4,5) D ✓. P→(4,4).
+L0718| 5. Walk: P(4,4)→(3,4) W ✓ W→W; P(3,4)→(3,5) W ✓.
+L0719| 6. P(3,5) W pushes K(4,5) D up: W→D blocked ✗✗✗.
+L0720| 
+L0721| Damn!!! Step 6 is illegal: the player at (3,5) W pushes the dark crate at (4,5): the player's floor W → the crate's floor D: blocked!
+L0722| 
+L0723| Right. So K(4,5) D can't be pushed up by the player on white (3,5). K(4,5) D's pushes: up (→(3,5) W): player (5,5) D: D→D ✓ crate D→W. Down (→(5,5) D): player (3,5) W: W→D ✗. Left (→(4,4) W): player (4,6) D: D→D ✓ crate D→W. Right (→(4,6) D): player (4,4) W: W→D ✗.
+L0724| 
+L0725| So the crate at (4,5) D: →(3,5) W [player (5,5) D] or →(4,4) W [player (4,6) D].
+L0726| 
+L0727| Redo: after step 4 [K(4,5) D, P(4,4) W]:
+L0728| 5'. P's route to (5,5) D: (4,4)→(4,3)→(4,2) C→(5,2) D→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(6,5)→(5,5): 9 moves.
+L0729| 6'. K(4,5)→(3,5) W: push up, P(5,5)→(4,5) D. (D→D ✓, crate D→W ✓)
+L0730| 7'. The crate at (3,5) W, the player at (4,5) D. The crate's pushes: left (→(3,4)): player (3,6) W: sealed (the pocket via (3,4)... wait, the crate is at (3,5), the pocket {(3,6),(2,5)} connects via (3,5) [the crate] and (3,4) is free: (3,6)'s adjacent cells: (3,5) [crate], (3,7) D, (2,6) D, (4,6) D. (2,5)'s adjacent cells: (2,4) D, (2,6) D, (1,5) D, (3,5) [crate]. So the pocket is sealed by the crate at (3,5). The player at (4,5) D can't reach (3,6) (dark → white is blocked, the pocket is white). ✗. Up (→(2,5) W): player (4,5) D: D→W ✗. Down (→(4,5) D): player (2,5) W: the pocket is sealed ✗. Right (→(3,6) W): player (3,4) W ✓: the player's route: (4,5) D→(4,6) D→(5,6)→(5,5)→(5,4) W ✗ D→W. (5,5)→(5,7)→(6,7)→(7,7)→(7,6)→(7,5)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) C→(4,3) W→(4,4)→(3,4) ✓ (about 17). Push: K(3,5)→(3,6), P(3,4)→(3,5). → the (3,6)/(3,7) trap cycle (as analyzed). ✗
+L0731| 
+L0732| So K(4,5) D→(3,5) W is the trap. The other option: K(4,5) D→(4,4) W [player (4,6) D]: a loop back to the previous state. So the crate's route (4,4)→(4,5) is a dead end. Confirmed (again).
+L0733| 
+L0734| OK, so the crate's route (4,1)→(4,2)→(4,3)→(4,4)→(5,4) [down, player (3,4)]→(5,5) D [right, player (5,3)]→... and the crate at (5,5) D: pushes: up (→(4,5)): player (6,5) D ✓. Left (→(5,4)): player (5,6) D ✓. Right (→(5,6)): player (5,4) W: W→D ✗. Down (→(6,5)): player (4,5) D ✓.
+L0735| 
+L0736| From (5,5) D, to go to the left column for the left-side route: (5,5)→(5,4) W [player (5,6) D]→(5,3) W?? K(5,4)→(5,3): push left, player (5,5) D: D→W ✗. K(5,4)→(4,4) [up, player (6,4) D: D→W ✗]. K(5,4)→(6,4) D [down, player (4,4) W ✓ W→W crate W→D]. →(6,4) D: K→(6,3) W [left, player (6,5) D ✓]→K(6,3)→(7,3) D [down, player (5,3) W ✓]→K(7,3)→(7,2) [left, player (7,4) D ✓]→K(7,2)→(7,1) W [left, player (7,3) D ✓]→then up column 1: (7,1)→(6,1)→(5,1)→(4,1)→(3,1)→(2,1) [each push up, the player shadows below: (8,1),(7,1),(6,1),(5,1),(4,1) all W ✓ W→W]→K(2,1)→(1,1) D [up, player (3,1) W ✓ W→W crate W→D]→K(1,1)→(1,2) D [right, player (1,0) D ✓]→K(1,2)→(1,3) W [right, player (1,1) D ✓ D→D crate D→W]→K(1,3)→(0,3) T [up, player (2,3) W ✓ W→W crate W→D].
+L0737| 
+L0738| Let me verify the player's walking for this left-column route:
+L0739| State after K(7,3)→(7,2) [P(7,4)→(7,3)]:
+L0740| - K(7,2)→(7,1): P(7,3) pushes left: P→(7,2) D. (D→D ✓, crate D→W ✓)
+L0741| - K(7,1)→(6,1): push up: the player must be at (8,1) W. P(7,2) D's route: (7,2)→(7,3) W? D→W blocked! (7,2)→(7,3) is W: the player is dark at (7,2), (7,3) is now white (the crate moved to (7,1)): D→W blocked. (7,2)'s adjacent cells: (7,1) [crate], (7,3) W, (6,2) D, (8,2) W. So P(7,2) D→(6,2) D ✓: (6,2)→(5,2) D→(4,2) C→(4,1) W→(5,1) W→(6,1)?? The crate's destination... I need (8,1): (4,1)→(5,1)→(6,1)→(7,1) [crate]. Hmm. (8,1): adjacent cells (8,2) W, (7,1) [crate]. (8,2): adjacent cells (8,1), (8,3), (7,2) [P]. So P: (7,2)→(6,2) [1] →(5,2) [2] →(4,2) [3] →(4,1) [4] →(5,1) [5] →(6,1) [6] →(7,1)?? The crate. ✗. P must reach (8,1): via (8,2): (4,2)→(4,3)?? No wait, I need to go to row 8: (4,1)→(5,1)→(6,1)→(7,1) [crate ✗]. (5,2)→(5,1)→(6,1)... the only route to (8,1): (8,2)←(8,3)←(8,4)←...←(8,10)←(7,10)←... the right cluster; or (8,2)←(7,2) [P's current position... (7,2)→(8,2) D→W blocked]. ✗✗ So P can't reach (8,1) while the crate is at (7,1)!!! The pocket {(8,1),(8,2)}... (8,2)'s adjacent cells: (8,1), (8,3), (7,2). (8,3)'s adjacent cells: (8,2), (8,4), (7,3). (7,3) is now white (the crate moved). P in the lower dark region: (7,3) W is unreachable from dark (D→W ✗). So {(8,1),(8,2),(8,3),...row 8..., the right cluster, the left cluster {(5,1),(6,1),(7,1)}} is all sealed from P in the lower dark region, except via (4,2) C: (5,2) D→(4,2) C→(4,1) W ✓!! (4,1) is white: C→W ✓. So P: (7,2)→(6,2)→(5,2)→(4,2) C→(4,1) W→(5,1)→(6,1)→(7,1)?? The crate is at (7,1)!! ✗✗✗. To reach (8,1): (7,1) is the crate. (8,1) is only adjacent to (7,1) [the crate] and (8,2). (8,2) is only adjacent to (7,2) [P, dark → (8,2) white: D→W ✗], (8,3), (8,1). So P (dark, lower region) can't reach (8,1) while the crate is at (7,1). ✗
+L0742| 
+L0743| So K(7,1)→(6,1) (the push up requiring the player at (8,1)) is impossible. Ugh!
+L0744| 
+L0745| Alternative: push the crate at (7,1) right? K(7,1)→(7,2): player (7,0) D: (7,0) is in the left dark strip {(5,0),(6,0),(7,0),(8,0)} — isolated, unreachable from P (the player can only enter dark via (4,2); the left strip is not adjacent to (4,2)... (5,0)'s adjacent cells: (4,0) W, (5,1) W, (6,0). (6,0): (6,1) W, (5,0), (7,0). (7,0):

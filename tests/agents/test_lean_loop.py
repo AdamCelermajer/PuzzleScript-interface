@@ -34,6 +34,12 @@ def private_root(tmp_path, monkeypatch):
         monkeypatch.delenv(f"LEAN_LOOP_{name.upper()}", raising=False)
 
 
+@pytest.fixture
+def summary_without_tools(monkeypatch):
+    """The summary as one call with tool_choice none (summary_tools off): these tests find it by that."""
+    monkeypatch.setattr(LeanLoopSession, "summary_tools", False)
+
+
 # ---------------------------------------------------------------- the fake model
 def chunk(delta: dict | None = None, finish: str | None = None, usage: dict | None = None) -> dict:
     data = {"id": "gen-1", "object": "chat.completion.chunk", "model": "qwen/qwen3.8-27b", "provider": "DeepInfra",
@@ -366,6 +372,7 @@ def test_a_failing_hook_still_answers_every_tool_call(tmp_path, monkeypatch):
     session.close()
 
 
+@pytest.mark.usefixtures("summary_without_tools")
 def test_context_summary_twice_in_one_session(tmp_path, monkeypatch):
     model = FakeModel(monkeypatch,
                       tool_reply(("bash", {"command": "echo a"}), ("bash", {"command": "echo b"}), prompt=2000),
@@ -398,6 +405,36 @@ def test_context_summary_twice_in_one_session(tmp_path, monkeypatch):
     session.close()
 
 
+def test_a_summary_may_use_tools_first_and_do_is_refused(tmp_path, monkeypatch):
+    model = FakeModel(monkeypatch,
+                      tool_reply(("bash", {"command": "echo a"}), prompt=50),
+                      tool_reply(("write", {"filePath": "rules.py", "content": "NEW RULES"}), ("do", {"action": "ACTION1"})),
+                      text_reply("LEVEL SUMMARY", prompt=60),
+                      text_reply("on the next level", prompt=40))
+    played = []
+    session = started(tmp_path, game_tools=[{"name": "do", "description": "Act.", "argument": "action",
+                                             "command": ["python", "-c", "print('played')"]}])
+    monkeypatch.setattr(session, "_game_tool", lambda tool, arguments, deadline: played.append(arguments) or "played")
+
+    def hook(name, arguments, output):
+        if name == "bash":
+            session.request_summary("SUMMARIZE THE LEVEL", lambda: "Current: board 2")
+        return None
+
+    session.after_tool = hook
+    result = session.turn("Play.")
+    assert [body["tool_choice"] for body in model.bodies] == ["auto", "auto", "auto", "auto"]
+    assert (Path(session.workspace) / "rules.py").read_text(encoding="utf-8") == "NEW RULES"
+    assert played == []  # do is refused during the summary: the board stays as then() saw it
+    assert model.bodies[1]["messages"][-1] == {"role": "user", "content": "SUMMARIZE THE LEVEL"}
+    assert [m["content"] for m in model.bodies[2]["messages"] if m["role"] == "tool"][-1] == lean_loop.SUMMARY_REFUSED
+    assert model.bodies[3]["messages"] == [{"role": "system", "content": "SYSTEM PROMPT"}, {
+        "role": "user", "content": "Summary of the session so far:\nLEVEL SUMMARY\n\nCurrent: board 2\n\nContinue."}]
+    assert result.text == "on the next level" and session.summaries == 1
+    session.close()
+
+
+@pytest.mark.usefixtures("summary_without_tools")
 def test_a_requested_summary_comes_before_the_next_call_whatever_the_size(tmp_path, monkeypatch):
     model = FakeModel(monkeypatch,
                       tool_reply(("bash", {"command": "echo a"}), ("bash", {"command": "echo b"}), prompt=50),
@@ -732,6 +769,7 @@ def test_restore_conversation_goes_on_from_a_recorded_request(tmp_path, monkeypa
     session.close()
 
 
+@pytest.mark.usefixtures("summary_without_tools")
 def test_an_over_limit_restored_history_is_summarized_before_the_first_call(tmp_path, monkeypatch):
     calls = tmp_path / "parent_calls"
     calls.mkdir()
@@ -747,6 +785,7 @@ def test_an_over_limit_restored_history_is_summarized_before_the_first_call(tmp_
     session.close()
 
 
+@pytest.mark.usefixtures("summary_without_tools")
 def test_a_failed_summary_never_ends_the_turn_and_is_dropped_after_two(tmp_path, monkeypatch):
     model = FakeModel(monkeypatch, tool_reply(("bash", {"command": "echo a"})),
                       text_reply(""),                                  # summary 1: no text
@@ -820,6 +859,7 @@ def test_an_over_context_request_without_a_context_limit_fails(tmp_path, monkeyp
     session.close()
 
 
+@pytest.mark.usefixtures("summary_without_tools")
 def test_a_summary_that_never_fits_ends_after_a_few_halvings(tmp_path, monkeypatch):
     replies = [tool_reply(*[("bash", {"command": f"echo {n}"}) for n in range(3)]), text_reply("first done")]
     model = FakeModel(monkeypatch, *replies, *[lambda body: context_error() for _ in range(20)])
@@ -833,6 +873,7 @@ def test_a_summary_that_never_fits_ends_after_a_few_halvings(tmp_path, monkeypat
     session.close()
 
 
+@pytest.mark.usefixtures("summary_without_tools")
 def test_a_dropped_context_limit_summary_waits_for_the_prompt_to_grow(tmp_path, monkeypatch):
     steps = [tool_reply(("bash", {"command": "echo a"}), prompt=2000) for _ in range(6)]
     script = []
@@ -848,6 +889,7 @@ def test_a_dropped_context_limit_summary_waits_for_the_prompt_to_grow(tmp_path, 
     session.close()
 
 
+@pytest.mark.usefixtures("summary_without_tools")
 def test_a_summary_over_the_thinking_limit_ends_the_turn(tmp_path, monkeypatch):
     model = FakeModel(monkeypatch, tool_reply(("bash", {"command": "echo a"})), long_thinking(), text_reply("never"))
     session = started(tmp_path, thinking_fail_limit=10)
@@ -858,6 +900,7 @@ def test_a_summary_over_the_thinking_limit_ends_the_turn(tmp_path, monkeypatch):
     session.close()
 
 
+@pytest.mark.usefixtures("summary_without_tools")
 def test_over_the_context_the_summary_is_retried_not_the_step(tmp_path, monkeypatch):
     model = FakeModel(monkeypatch, tool_reply(("bash", {"command": "echo a"})), text_reply("first done"),
                       context_error(),            # the step: over the context

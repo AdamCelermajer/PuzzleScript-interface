@@ -1,0 +1,284 @@
+# planner_loop r2 call 193 | move 148 | level 4 | 19640 thinking tokens | 283 lines
+L0001| Wait a moment — the robot moved from (4,4) to (5,4)... but in the grid the robot is displayed at (5,5)=5! Row 5: `2 1 2 1 1 5 2 2 1 1 1` → (5,5)=5. Hmm! I was expecting the robot to be at (5,4).
+L0002| 
+L0003| Wait, let me check once more. Before this move: the robot was at (4,4) (row 4: `1 1 4 1 3 5 2 1 1 1 1` → (4,4)=3 box, (4,5)=5 robot). No wait! In the previous observation, row 4 was `1 1 4 1 3 5 2 1 1 1 1`: (4,3)=3 box, (4,4)=1, (4,5)=5 robot. The robot is at (4,5)?? But I thought the push moved the robot to (4,4)...
+L0004| 
+L0005| Let me re-check: in the previous move (ACTION3, the push), the pre-move state: box (4,4)=3, robot (4,5)=5. Pushing left: box (4,4)→(4,3), robot (4,5)→(4,4). Post-move observation row 4: `1 1 4 1 3 5 2 ...` hmm, this has (4,4)=3, (4,5)=5. That contradicts the push...
+L0006| 
+L0007| Wait, no, let me re-read that observation. After the ACTION3 push (147 actions):
+L0008| ```
+L0009| 1 1 4 1 3 5 2 1 1 1 1
+L0010| ```
+L0011| Hmm, (4,3)=1, (4,4)=3, (4,5)=5. So the box is at (4,4) and the robot is at (4,5)?? Then the push didn't happen — the board is the same as before the push!
+L0012| 
+L0013| Wait, the pre-push board (after action 146, robot at (4,5)):
+L0014| ```
+L0015| 1 1 4 1 3 5 2 1 1 1 1
+L0016| ```
+L0017| Row 4 is identical. So ACTION3 (left) was blocked?! The robot tried to push the box at (4,4) leftward to (4,3)... and failed?!
+L0018| 
+L0019| But wait — the move after that (ACTION2, 148 actions) moved the robot from (4,5) to (5,5) — that's a downward move, which is consistent with the robot being at (4,5).
+L0020| 
+L0021| So the D→W push step (robot on dark (4,5) pushing box on white (4,4) leftward, landing on (4,3) white) was blocked. This contradicts the model B2 that "all 121 moves are correctly predicted"!!
+L0022| 
+L0023| Hmm wait, hold on. Let me double-check. Under model B2, the push step D→W is allowed. So my step() predicted that the push would succeed. The actual result: it was blocked. So B2 is wrong, or... hmm.
+L0024| 
+L0025| Wait, wait. Let me re-verify: maybe I misread which cell is which. Let me carefully re-read the observation after 147 actions:
+L0026| 
+L0027| ```
+L0028| grid:
+L0029| 2 2 2 9 2 2 2 2 2 2 2
+L0030| 2 2 2 1 2 2 2 2 2 2 2
+L0031| 2 1 2 1 2 1 2 2 2 1 1
+L0032| 2 1 2 1 1 1 1 2 2 1 1
+L0033| 1 1 4 1 3 5 2 1 1 1 1
+L0034| 2 1 2 1 1 2 2 2 1 1 1
+L0035| 2 1 2 1 2 2 2 2 1 1 1
+L0036| 2 1 2 2 2 2 2 2 1 1 1
+L0037| 2 1 1 1 1 1 1 1 1 1 1
+L0038| ```
+L0039| 
+L0040| Row 4 (5th row): `1 1 4 1 3 5 2 1 1 1 1`. Columns: c0=1, c1=1, c2=4, c3=1, c4=3, c5=5, c6=2, c7=1, c8=1, c9=1, c10=1.
+L0041| 
+L0042| So the box (3) is at (4,4), the robot (5) is at (4,5). Identical to the pre-push state. The push was indeed blocked.
+L0043| 
+L0044| But in my B2 model: the robot's base is (4,5) → tile 5 → base 2 (dark) → zone D. Box tile 3 → zone W. Push step D→W: allowed under B2. Box landing (4,3) = 1, walkable ✓. So my model said it would succeed. It actually was blocked. B2 is wrong — at least for this case.
+L0045| 
+L0046| Hmm!! But then how was it that in the old levels (moves 45, 77, etc.), the robot on dark pushing the box D→W succeeded? Let me re-decode move 45:
+L0047| 
+L0048| Move 45 ACTION3 (left): predicted vs actual: (1,0) 1->3, (1,1) 8->5, (1,2) 5->2.
+L0049| My prediction (under the E model at the time): (1,0)=1, (1,1)=8, (1,2)=5 → pre-board: robot 5 (dark) at (1,2), box 8 (dark) at (1,1), (1,0)=1 white.
+L0050| Actual result: (1,0)=3 (box on white), (1,1)=5 (robot on dark), (1,2)=2 (dark floor).
+L0051| 
+L0052| So the push: robot (1,2) D → (1,1) D [same zone D], box (1,1) D → (1,0) W. Push step: D→D (same zone!) — allowed under any model. Box landing: D→W. So move 45 is explained by the push step D→D (no crossing!), with the box landing in the W zone.
+L0053| 
+L0054| I had misinterpreted move 45 as a "D→W push step" — but it was actually a same-zone push step with a cross-zone box landing! Same for move 77: pre-board: robot 5 at (4,2) D, box 8 at (4,3) D. Pushing right: robot (4,2)D→(4,3)D same zone; box (4,3)D→(4,4)W cross-zone landing. Actual result: (4,2)=2, (4,3)=5, (4,4)=3 ✓. Yes! Same zone push step, cross-zone landing.
+L0055| 
+L0056| So the actual rule might be: push step is strictly zone-checked (same zone or via gate), and the box's landing zone is unconstrained! Let me call this model F:
+L0057| - Walking: zones, G is a bridge.
+L0058| - Push step: strict _zone_ok(robot base, box cell) (W→D blocked, D→W blocked).
+L0059| - Box landing: any walkable tile.
+L0060| 
+L0061| But wait — model F = strict push step = Case A of my BFS = "no solution" in Level 4!! And indeed, the 20-move plan I was just executing required the D→W push step at move 14 — which was blocked (I just saw it!). So under F, Level 4 is... unsolvable?? But the level should be solvable!
+L0062| 
+L0063| Hmm, wait, wait. Let me re-verify: is my current position really a dead end under F? Current board (after 148 actions):
+L0064| ```
+L0065| row0: 2 2 2 9 2 2 2 2 2 2 2
+L0066| row1: 2 2 2 1 2 2 2 2 2 2 2
+L0067| row2: 2 1 2 1 2 1 2 2 2 1 1
+L0068| row3: 2 1 2 1 1 1 1 2 2 1 1
+L0069| row4: 1 1 4 1 3 2 2 1 1 1 1
+L0070| row5: 2 1 2 1 1 5 2 2 1 1 1
+L0071| row6: 2 1 2 1 2 2 2 2 1 1 1
+L0072| row7: 2 1 2 2 2 2 2 2 1 1 1
+L0073| row8: 2 1 1 1 1 1 1 1 1 1 1
+L0074| ```
+L0075| Box is at (4,4)=3 W. Robot is at (5,5)=5 D.
+L0076| 
+L0077| Box's options under F:
+L0078| - Push left → (4,3): robot needs to be at (4,5) D: push step D→W (box cell (4,4) is W) ✗ blocked (just observed).
+L0079| - Push right → (4,5): robot needs to be at (4,3) W: push step W→W ✓; box lands on (4,6)=2 D ✓ no problem. Box (4,5) D: then push right → (4,6): robot (4,4) W → (4,5) D ✗. Push down → (5,5): robot (3,5) W → (4,5) D ✗. Push up → (3,5) W: robot (5,5) D → (4,5) D ✓!! Robot is already at (5,5)!! Push: box (4,5)→(3,5) W (cross-zone landing D→W), robot (5,5)→(4,5) D ✓. Box (3,5) W, robot (4,5) D.
+L0080|   - Box (3,5) W: push left → (3,4): robot (3,6) W → (3,5) W ✓. Is (3,6) reachable? The robot is at (4,5) D: (4,5)→(4,4) W→(4,3) W→(4,2) G→(4,1)→(5,1)... and (3,6): via (3,5)?? Box. Via (2,6) D: the robot on dark: (4,5)D→(5,5)D→(5,6)D→(5,7)D→(4,7)?? W ✗... (5,7)→(6,7)D→(6,6)→(6,5)→(6,4)→(7,4)... to (2,6): dark A: from the gate (4,2)→(3,2)D→(2,2)D→(2,4)?? W ✗ (2,3) W... dark A path: (3,2)→(2,2)→(1,2)→(1,4)?? (1,3) W... (1,2)→(1,1)→(1,0)→(0,0)...(0,6)→(1,6)→(2,6) ✓!! So the robot can reach (2,6) D. But to push the box (3,5) left, the robot needs to be at (3,6) W — a white tile! A dark robot can't enter (3,6) W (walking D→W ✗). And from (3,5)?? Box. So (3,6) W is unreachable for the robot (a white cell enclosed by D: neighbors are (2,6)D, (3,7)D, (4,6)D, (3,5) box). The robot can only enter white... wait, the robot can enter white from any white-adjacent, or from a gate. (3,6)'s neighbors are all D + box. So unreachable ✗.
+L0081|   - Box (3,5) W: push up → (2,5) W: robot (4,5) D → (3,5) W ✗ blocked. Push right → (3,6) W: robot (3,4) W → (3,5) W ✓. Is (3,4) reachable? The robot is at (4,5) D → (4,4) W → (3,4) W ✓. Push: box (3,6) W, robot (3,5) W. Box (3,6): up → (2,6) D: robot (4,6) D → (3,6) W ✗. Left → (3,5): robot (3,7) D → (3,6) W ✗. Right → (3,7) D: robot (3,5) W → (3,6) W ✓. Box (3,7) D, robot (3,6) W. Box (3,7) D: up → (2,7) D: robot (4,7) W → (3,7) D ✗. Right → (3,8) D: robot (3,6) W → (3,7) D ✗. Down → (4,7) W: robot (2,7) D → (3,7) D ✓ (goes back to (3,6)?? no wait: box (3,7)→(4,7): the box lands on (4,7) W. Robot (2,7)→(3,7) D.) Box (4,7) W: right → (4,8): robot (4,6) D → (4,7) W ✗. Up → (3,7) D: robot (5,7) D → (4,7) W ✗. Left → (4,6) D: robot (4,8) W → (4,7) W ✓. Box (4,6) D, robot (4,7) W. Box (4,6) D: up → (3,6) W: robot (5,6) D → (4,6) D ✓!! Box (3,6) W... loop (dead-end cell again). Down → (5,6) D: robot (3,6) W → (4,6) D ✗. Left → (4,5) D: robot (4,7) W → (4,6) D ✗. Right → (4,7) W: robot (4,5) D → (4,6) D ✓ go back. Dead end.
+L0082| - Push box (4,4) down → (5,4): robot (3,4) W → (4,4) W ✓. Box (5,4) W: down → (6,4) D: robot (4,4) W → (5,4) W ✓. Box (6,4) D: left → (6,3) W: robot (6,5) D → (6,4) D ✓!! Box (6,3) W, robot (6,4) D. Box (6,3) W: up → (5,3) W: robot (7,3) D → (6,3) W ✗. Down → (7,3) D: robot (5,3) W → (6,3) W ✓. Is (5,3) reachable? The pocket: via the gate (4,2)→(4,3)→(5,3) ✓ (box isn't in the way). Push: box (7,3) D, robot (6,3) W. Box (7,3) D: right → (7,4) D: robot (7,2) D → (7,3) D ✓!! Box (7,4) D, robot (7,3) D. Right → (7,5) D ✓ (robot (7,4)). → (7,6) D ✓. → (7,7) D ✓ (robot (7,6)). Box (7,7) D: right → (7,8) W: robot (7,6) D → (7,7) D ✓!! Box (7,8) W, robot (7,7) D. Box (7,8) W: up → (6,8) W: robot (8,8) W → (7,8) W ✓!! Box (6,8) W, robot (7,8) W. Up → (5,8) W ✓ (robot (6,8)). Up → (4,8) W ✓ (robot (5,8)). Box (4,8) W: left → (4,7) W: robot (4,9) W → (4,8) W ✓ (robot path (5,8)→(5,9)→(4,9)). Box (4,7) W, robot (4,8) W. Box (4,7) W: left → (4,6) D: robot (4,8) W → (4,7) W ✓. Box (4,6) D: ... already shown to be a dead end (up → (3,6) W dead end; right → (4,7) W go back; left → (4,5) D: robot (4,7) W → (4,6) D ✗; down → (5,6) D: robot (3,6) W → (4,6) D ✗). Dead end ✗.
+L0083|   - Box (4,7) W: up → (3,7) D: robot (5,7) D → (4,7) W ✗. Right → (4,8) go back. Down → (5,7) D: robot (4,6) D → (4,7) W ✗.
+L0084| - Push box (4,4) up → (3,4): robot (5,4) W → (4,4) W ✓. Box (3,4) W, robot (4,4) W. Box (3,4) W: left → (3,3): robot (3,5) W → (3,4) W: is (3,5) reachable? The pocket {(3,5), (2,5), (3,6)}: entrance (3,4) = box ✗. Unreachable ✗. Up → (2,4) D: robot (4,4) W → (3,4) W ✓!! Box (2,4) D, robot (3,4) W. Box (2,4) D: left → (2,3) W: robot (2,5) W → (2,4) D ✗!! Right → (2,5) W: robot (2,3) D → (2,4) D ✓!! Is (2,3) reachable?? (2,3) W — white tile: neighbors are (1,3) W, (3,3) W, (2,2) D, (2,4) box. The robot on white can enter ✓: from the gate: (4,2)G→(4,3)W→(3,3)W→(2,3)W ✓!! Push: box (2,5) W, robot (2,4) D. Box (2,5) W: up → (1,5) D: robot (3,5) W → (2,5) W: (3,5) reachable? The pocket is currently empty (the box is at (2,5)): (3,5): neighbors are (2,5) box, (3,4) W ✓!! The robot on dark (2,4) can't enter (3,4) W ✗. The robot has to go around: (2,4)D→(2,3)?? W ✗... from (2,4) D: (1,4) D →(1,5)?? W ✗ (1,4)→(0,4)→(0,5)→(0,6)→(1,6)→(2,6)→(2,5)?? W... hmm, the robot needs (3,5) W: reachable from white-adjacent: (3,4) W: reachable via the gate ✓ (the robot on white can walk there). But the robot is currently at (2,4) D — it has to leave dark: via the gate (3,2): (2,4)→(2,3)?? W ✗. (2,4)→(1,4)D→(1,2)?? (1,3) W... (1,4)→(1,5) W ✗. Dark A to the gate: (2,4)→(2,2)?? W ✗ (2,3) W is in between. (2,4)→(1,4)→(1,3)?? W. Hmm: dark A cells: (2,4) is adjacent to (1,4) D and (2,4)... to (1,4)→(0,4)→row 0→(0,2)→(1,2)→(2,2)→(3,2)→gate ✓. So the robot: (2,4)→(1,4)→(0,4)→(0,3)?? Target (walkable D) →(0,2)→(0,1)→(0,0)→(1,0)→(1,1)→(1,2)→(2,2)→(3,2)→(4,2)G→(4,3)W→(3,3)W→(3,4)W→(3,5)W ✓. Push box (2,5)→(1,5) D: box lands on D ✓ no problem (landing is unrestricted). Box (1,5) D, robot (2,5) W. Box (1,5) D: left → (1,4) D: robot (1,6) D → (1,5) D ✓!! Robot path: (2,5)W→(3,5)W→(3,4)W→(4,4)W→(4,3)W→(4,2)G→(3,2)D→(2,2)D→(2,3)?? W ✗... (3,2)→(3,0)?? (3,1) W... (3,2)→(2,2)→(1,2)→(1,1)→(1,0)→(0,0)→(0,1)→(0,2)→(0,3)→(0,4)→(0,5)→(0,6)→(1,6)D ✓. Push: box (1,4) D, robot (1,5) D. Box (1,4) D: up → (0,4) D: robot (2,4) D → (1,4) D ✓!! Robot path: (1,5)D→(0,5)D→(0,4)?? Box... (1,5)→(1,6)→(0,6)→(0,5)→(0,4)?? Box ✗. (0,5)→(0,4) box. Hmm: to (2,4) D: from (1,4) box ✗, (2,3) W ✗, (2,5) W ✗, (3,4) W ✗. (2,4) is enclosed by W + box!! The robot can't get below the box at (1,4). ✗✗ Box (1,4) D: left → (1,3) W: robot (1,5) D → (1,4) D ✓!! Push: box (1,3) W (crossing landing), robot (1,4) D. Box (1,3) W: up → (0,3) TARGET: robot (2,3) W → (1,3) W ✓!! Robot path: (1,4)D→(0,4)D→(0,3)?? Target D walkable ✓→(0,2)→(0,1)→(0,0)→(1,0)→(1,1)→(1,2)→(2,2)→(3,2)→(4,2)G→(4,3)W→(3,3)W→(2,3)W ✓. Push: box absorbed at (0,3). Win!!!
+L0085| 
+L0086| Yes!!! Under model F (strict push step, unrestricted box landing), Level 4 is solvable — via a longer route: box (4,4)→(3,4)→(2,4)→(2,5)→(1,5)→(1,4)→(1,3)→(0,3). My earlier BFS "no solution" under strict... why did it say no solution?! My strict BFS (Case A) had the box's landing... let me check: in the first BFS script, `step_R(b,a,strict)` — when strict, `if strict and not zok(cb,t): return b` — that's the push step check. Box landing: `if bey not in WALK: return b` — unrestricted ✓. So Case A = model F... and it said "no solution"?! But I just found a solution by hand under F!
+L0087| 
+L0088| Let me re-check my hand trace for the F violation... the key push: box (1,5) D ← pushed left by the robot at (1,6) D: push step D→D ✓. Box (1,4) D ← pushed up by the robot at (2,4) D: wait — "Box (1,4) D: up → (0,4) D: robot (2,4) D" — I showed the robot can't reach (2,4) (enclosed). Then I switched to: Box (1,4) D: left → (1,3) W: robot (1,5) D → (1,4) D ✓ (push step D→D ✓, box lands on W ✓). Then Box (1,3) W: up → (0,3) target: robot (2,3) W → (1,3) W ✓ (W→W). Box absorbed ✓.
+L0089| 
+L0090| Let me re-check the reachability of the robot's path under F (walking is zone-restricted, G is a bridge):
+L0091| - Robot (2,5) W → (3,5) W: (3,5)'s neighbors are (2,5) ✓... walking W→W ✓. Wait, the robot is at (2,5)?? After pushing the box (2,5)→(1,5): the robot moves from (3,5) to (2,5). ✓ The robot is at (2,5) W. Next (2,5)→(3,5) W ✓ walking back down. Then (3,5)→(3,4) W ✓. (3,4)→(4,4) W ✓. (4,4)→(4,3) W ✓. (4,3)→(4,2) G ✓. (4,2)→(3,2) D ✓. (3,2)→(2,2) D ✓. (2,2)→(1,2) D ✓. (1,2)→(1,1) D ✓. (1,1)→(1,0) D ✓. (1,0)→(0,0) D ✓. (0,0)→(0,1) D ✓. (0,1)→(0,2) D ✓. (0,2)→(0,3) D (target) ✓. (0,3)→(0,4) D ✓. (0,4)→(0,5) D ✓. (0,5)→(0,6) D ✓. (0,6)→(1,6) D ✓. The robot is at (1,6) D.
+L0092| - Push box (1,5) D left → (1,4): robot (1,6) D → (1,5) D ✓. Box lands on (1,4) D ✓.
+L0093| - Robot (1,5) D → path to (2,4)?? I showed (2,4) is unreachable (after the box arrives at (1,4)?? wait, no: to push the box (1,4) up, the robot needs to be at (2,4). (2,4)'s neighbors: (1,4) box, (2,3) W, (2,5) W, (3,4) W. For the robot (currently (1,5) D) to reach (2,4): via dark: (1,5)→(1,4) box ✗; via (1,6)→(1,7)→(2,7)→(2,6)→(2,5)?? W ✗; (2,6)→(3,6) W ✗. Via white: the robot has to exit dark at the gate (3,2): (1,5)→(0,5)→(0,4)→(0,3)→(0,2)→(0,1)→(0,0)→(1,0)→(1,1)→(1,2)→(2,2)→(3,2)→(4,2)G→(4,3)W→(3,3)W→(3,4)W→(2,4)?? D ✗!!! Walking from (3,4) W to (2,4) D: blocked. So the robot can't be at (2,4) while the box is at (1,4). Exactly as I found. So the push up (1,4)→(0,4) is impossible. Instead: push box (1,4) D left → (1,3) W: the robot needs to be at (1,5) D ✓ (the robot is already at (1,5) D after the previous push!). Push step: (1,5) D → (1,4) D ✓ same zone. Box lands on (1,3) W ✓ unrestricted. Robot ends at (1,4) D.
+L0094| - Box (1,3) W: push up → (0,3) target: the robot needs to be at (2,3) W: the robot (1,4) D → path: (1,4)→(0,4) D ✓ →(0,3) D (target, walkable) ✓ →(0,2)→(0,1)→(0,0)→(1,0)→(1,1)→(1,2)→(2,2)→(3,2)→(4,2)G→(4,3)W→(3,3)W→(2,3)W ✓. Push: box (1,3)→(0,3) absorbed ✓✓✓. Win.
+L0095| 
+L0096| So under model F, a solution exists (longer, about 40+ moves). Then why did my strict BFS say no solution?? Let me re-check the BFS code...
+L0097| 
+L0098| ```python
+L0099| def step_R(b,a,strict):
+L0100|     pr,pc=find_robot(b); br_,bc_=find_box(b)
+L0101|     ...
+L0102|     t=b[nr][nc]
+L0103|     targets=...
+L0104|     cb = {5:2,6:4,7:(0 if targets==0 else 1)}[b[pr][pc]]
+L0105|     if t in BOXBASE:
+L0106|         if strict and not zok(cb,t): return b
+L0107| ```
+L0108| 
+L0109| zok(cb, t): cb is the robot's base tile (2/4/1/0), t is the box tile. zone(cb): base 2 → D; base 1/0 → W; base 4 → G. zone(t): box 3 → W, 8 → D, 10 → G. For the push box (1,4)← robot (1,5): cb = robot at (1,5) = tile 5 → base 2 → D. t = box at (1,4) = 8 → D. zok(D,D) ✓ allowed. No problem...
+L0110| 
+L0111| Hmm, so why no solution? Let me re-run the strict BFS from the current state (after 148 actions, box (4,4), robot (5,5)) and see if my hand route is found. Maybe the earlier BFS had a bug (e.g., the `find_box` collision, or a wall check bug, or... `nb=dict();` is harmless; `DELTA` is fine; `zok` is fine). Actually wait — in the first BFS script, I defined `step_R(b, a, strict)` and called `bfs(strict)`... `dq.append((nb,path+(a,)))` and the won check `all(t not in BOXBASE ...)`. Hmm, the box is absorbed: `b2[x][y]=bey if bey in (0,9) else bcode(bey)` — if bey is a target, the target remains (9) ✓ the box is gone ✓.
+L0112| 
+L0113| Ah, wait. I see a potential bug in the first BFS: `fr` (find_robot) returns the first robot tile found — no problem, there's only one robot. `find_box` — only one box. Hmm.
+L0114| 
+L0115| Let me look at zone(): `if t in (2,9,8): return 'D'` — box 8 → D ✓. `if t in (1,0,3): return 'W'` — box 3 → W ✓. `if t in (4,10): return 'G'` ✓.
+L0116| 
+L0117| Hmm, what about the robot's code when the robot lands on the box's cell: `b2[nr][nc]=rcode(BOXBASE[t])` — rcode(base): base 1 → 7 ✓, base 2 → 5 ✓, base 4 → 6 ✓.
+L0118| 
+L0119| And `b2[pr][pc]=cb` — the robot's old cell becomes the base floor ✓.
+L0120| 
+L0121| Wall check: `if not(0<=nr<H and 0<=nc<W): return b` ✓.
+L0122| 
+L0123| Push landing: `if bey not in WALK: return b` — WALK=(0,1,2,4,9) ✓.
+L0124| 
+L0125| I don't see a bug. So let me re-run the strict BFS from the current position to verify. If it finds my hand route, then the earlier "no solution" was from the old position (box on the gate (4,2)) — and indeed, from the gate position, the box has to go right to (4,3), (4,4) — wait, I just observed that from (4,4) the push left is blocked (the D→W push step is blocked), so the box stays at (4,4)... and from the current state my hand route works. So from the old state (box on gate), the solution is: box (4,2)→(4,3)→(4,4) [robot W pushes, no problem], then the current route. Why did the BFS say no solution from the old state?
+L0126| 
+L0127| Hmm wait — from the old state, is there a difference in the box's options compared to now? Old state: box (4,2) G, robot (5,1) W. Push right → box (4,3), robot (4,2) G. Push right → box (4,4), robot (4,3) W. Then the box is at (4,4) with the robot at (4,3). My hand route from the current state had the robot starting from (5,5) D. From (4,3) W, the robot has to get to (5,4) W (to push the box up to (3,4)): (4,3)→(5,3)→(5,4) ✓ pocket (empty now: box is at (4,4)) ✓. Push: box (3,4), robot (4,4) W. Then continue the hand route (from "Push box (4,4) up → (3,4)" onward). So a solution exists from the old state under F! But my BFS (Case A = strict push step, unrestricted landing = F) said "no solution"!!
+L0128| 
+L0129| So my BFS had a bug. Or the model F I'm currently assuming differs from the BFS's Case A. Case A: `if strict and not zok(cb,t): return b` — strict zone check on the push step: zok(W,D)=False, zok(D,W)=False, same zone True, G bridge True. Model F: exactly that. Landing unrestricted: same. Walking: `if t in WALK and zok(cb,t)` — same.
+L0130| 
+L0131| So Case A ≡ F. And yet I found a hand solution under F. Therefore the BFS has a bug. Let me find it...
+L0132| 
+L0133| Ah, wait. I see it!!! In the first BFS script:
+L0134| 
+L0135| ```python
+L0136| def step_R(b,a,strict):
+L0137|     pr,pc=find_robot(b); br_,bc_=find_box(b)
+L0138|     dr,dc=DELTA[a]
+L0139|     nr,nc=pr+dr,pc+dc
+L0140| ```
+L0141| 
+L0142| No problem...
+L0143| 
+L0144| ```python
+L0145|     t=b[nr][nc]
+L0146|     targets=sum(1 for row in b for t in row if t in (0,9))
+L0147|     cb = {5:2,6:4,7:(0 if targets==0 else 1)}[b[pr][pc]]
+L0148| ```
+L0149| 
+L0150| The variable shadowing of `t` in the sum comprehension — no problem (it's a comprehension-local in py3).
+L0151| 
+L0152| ```python
+L0153|     if t in BOXBASE:
+L0154|         if strict and not zok(cb,t): return b
+L0155|         x,y=nr+dr,nc+dc
+L0156|         if not(0<=x<H and 0<=y<W): return b
+L0157|         bey=b[x][y]
+L0158|         if bey not in WALK: return b
+L0159|         b2=[row[:] for row in b]
+L0160|         b2[x][y]=bey if bey in (0,9) else bcode(bey)
+L0161|         b2[nr][nc]=rcode(BOXBASE[t])
+L0162|         b2[pr][pc]=cb
+L0163|         return b2
+L0164|     if t in WALK:
+L0165|         if zok(cb,t):
+L0166|             ...
+L0167|     return b
+L0168| ```
+L0169| 
+L0170| Hmm, `bcode(base)`: `{2:8,9:8,4:10}.get(base,3)` ✓. `rcode`: `{2:5,9:5,4:6}.get(base,7)` ✓.
+L0171| 
+L0172| bfs():
+L0173| ```python
+L0174| def bfs(strict, cap=300000):
+L0175|     from collections import deque
+L0176|     start=tuple(map(tuple,board0))
+L0177|     seen={start}
+L0178|     dq=deque([(board0,())])
+L0179|     while dq:
+L0180|         b,path=dq.popleft()
+L0181|         if won(b): return path
+L0182|         for a in DELTA:
+L0183|             nb=step_R(b,a,strict)
+L0184|             if nb is None: continue
+L0185|             k=tuple(map(tuple,nb))
+L0186|             if k in seen: continue
+L0187|             seen.add(k)
+L0188|             if len(seen)>cap: return None
+L0189|             dq.append((nb,path+(a,)))
+L0190|     return None
+L0191| ```
+L0192| 
+L0193| It reported "no solution (or cap)" — the cap is 300000; the strict run output "no solution (or cap)" — it's possible the cap was hit!! The search space: robot 99 cells × box 99 cells ≈ 9800 states... but board equality also encodes... hmm, the board includes the target 9 (static), the floors (static except where the robot/box are), the robot, the box. So the number of distinct boards ≤ about 99×99 ≈ 9800 + wall states. That's much smaller than 300k. So the cap wasn't hit... unless the board encodes something else. Hmm, wait, actually, when the robot/box swap cells, different (robot, box) pairs give different boards ✓ about 9800. So the cap wasn't hit; the BFS truly explored the whole reachable space under F and found no win... but I have a hand solution under F!
+L0194| 
+L0195| Something is inconsistent. Let me re-verify the hand solution step by step against model F once more, very carefully, especially the push steps:
+L0196| 
+L0197| Current state S0: box 3 at (4,4), robot 5 at (5,5).
+L0198| 
+L0199| Step A: push the box (4,4) up → (3,4): the robot at (5,4) pushes up. The robot has to reach (5,4): from (5,5) D: (5,5)→(5,4)?? W — walking D→W ✗ blocked!! The robot is on dark (5,5); (5,4) is white. To reach (5,4) W: via the gate: (5,5)D→(5,6)D→(5,7)D→(6,7)D→(7,7)D→(7,6)→(7,5)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2)G→(4,3)W→(5,3)W→(5,4)W ✓. (All walking is zone-legal ✓.) So the robot reaches (5,4) W.
+L0200| Push: box (4,4) W → (3,4) W: push step: robot (5,4) W → (4,4) W: W→W ✓. Box lands on W ✓. The box is at (3,4) W, the robot is at (4,4) W. ✓.
+L0201| 
+L0202| Step B: push the box (3,4) up → (2,4): the robot (4,4) W is already below ✓. Push step W→W ✓. Box lands on (2,4) D ✓ unrestricted. Box (2,4) D, robot (3,4) W. ✓.
+L0203| 
+L0204| Step C: push the box (2,4) right → (2,5): the robot at (2,3) pushes right. The robot (3,4) W → (2,3) W: path: (3,4)→(4,4)→(4,3)→(4,2)G→(3,2)D?? No wait, (2,3) is white: (4,3)W→(3,3)W→(2,3)W ✓ (the box is at (2,4), not (3,3)/(2,3)) ✓. Push: step: robot (2,3) W → (2,4) D: W→D ✗✗✗ blocked under F!!!
+L0205| 
+L0206| Ah, there it is. To push the box (2,4) D rightward, the robot has to be at (2,3) W and enter (2,4) D: W→D push step: blocked under F. In my hand trace, I wrote "Right → (2,5) W: robot (2,3) D → (2,4) D" — the robot is at (2,3) D?? But (2,3) is white (1)! I wrote "Is (2,3) reachable? (2,3) W — white tile... the robot on white can enter ✓: from the gate: (4,2)G→(4,3)W→(3,3)W→(2,3)W ✓" and then "Push: box (2,5) W, robot (2,4) D" — the robot moves from (2,3) W to (2,4) D: I didn't check the zone of the push step! Under F (strict push step), W→D is blocked. So that push is illegal. The hand trace has a bug — consistent with the BFS's "no solution under F."
+L0207| 
+L0208| So the BFS is correct: model F (strict push step) → Level 4 unsolvable. Model B2 (D→W push OK, W→D NG) → the 20-move solution, but the D→W push at move 14 was observed to be blocked. Contradiction!!
+L0209| 
+L0210| So the actual rule is neither F nor B2. What is it?
+L0211| 
+L0212| Let me gather all the push-step data:
+L0213| 1. Level 4, action 147: robot 5 (dark, (4,5)) pushes box 3 (white, (4,4)) leftward, landing on (4,3) W: blocked. → D→W push step blocked (at least in this case).
+L0214| 2. Old level move 33: robot 7 (white, (0,2)) pushes box 8 (dark, (1,2)) downward, landing on (2,2) W: blocked. → W→D push step blocked.
+L0215| 3. Old level move 45: robot 5 (dark, (1,2)) pushes box 8 (dark, (1,1)) leftward, landing on (1,0) W: OK. Push step D→D. Box landing W.
+L0216| 4. Old level move 77: robot 5 (dark, (4,2)) pushes box 8 (dark, (4,3)) rightward, landing on (4,4) W: OK. Push step D→D. Landing W.
+L0217| 5. Old level move 89: ACTION3 leftward: predicted vs actual: (3,3) 2->8, (3,4) 3->7, (3,5) 7->1. My E model's prediction: (3,3)=2, (3,4)=3, (3,5)=7 → pre-board: (3,3)=2 D floor, (3,4)=3 box W, (3,5)=7 robot W. Push left: robot (3,5) W → (3,4) W: W→W ✓ (allowed under any model). Box (3,4) W → (3,3) D: landing D. Actual result: (3,3)=8 (box D), (3,4)=7 (robot W), (3,5)=1. So the push was OK: push step W→W, box landing D. ✓ consistent.
+L0218| 6. Moves 100, 117: I don't have the details at hand, but probably similar (same-zone push step, cross-zone landing).
+L0219| 7. Level 4, actions 134-136: robot W pushes box G (10) → W landing: push step W→G ✓ OK. Then robot G (base 4) pushes box W (3): push step G→W ✓ OK (gate bridge).
+L0220| 8. Level 4, action 131 (first push this level): robot 7 (white, (4,0)) pushes box 3 (white, (4,1)) rightward, landing on (4,2) gate (4): OK. Push step W→W, box lands on G.
+L0221| 
+L0222| So all observed OK pushes: same-zone or gate-bridge push step, cross-zone landing OK. All observed blocked pushes: W→D (move 33) and D→W (action 147) push steps. So the push step is symmetrically strict: zok(robot base, box cell) — same zone or via gate. That's model F!!! But F makes Level 4 unsolvable (BFS, twice). Contradiction with "the level is solvable by design"...
+L0223| 
+L0224| ...unless the box's landing restriction is not "any walkable tile" and the actual rule allows more: e.g., the box can also land in a different zone (confirmed), and moreover the robot can enter a different zone under some special condition... let me think about what would make Level 4 solvable given the symmetric strict push step.
+L0225| 
+L0226| The box's path must end at (0,3) (target). Final push options: from (1,3) upward [push step: robot (2,3) W → (1,3) W: W→W ✓ — the box can be at (1,3) W... the box is currently W at (4,4); landing on W tiles is no problem ✓✓]. So the box's route: (4,4)→(3,4)→(2,4)?? (2,4) is D — a box W lands on D: is that allowed? Move 89 showed that a W box can land on D ✓. But then pushing the box (2,4) D: push step: to push up: robot (3,4) W → (2,4) D: W→D ✗. To push left/right: robot (2,5) W → (2,4) D ✗ / robot (2,3) W → (2,4) D ✗. To push down: robot (1,4) D → (2,4) D ✓ (goes back to (3,4)). So a D box at (2,4) is a dead end. So the box shouldn't go to (2,4).
+L0227| 
+L0228| Box (3,4) W: push left → (3,3) W: push step: robot (3,5) W → (3,4) W ✓ (W→W). The robot needs to be at (3,5) W: reachable? The pocket {(3,5), (2,5), (3,6)} entrance (3,4) — the box is at (3,4) ✗. While the box is at (3,4), (3,5) is unreachable. ✗. Push up → (2,4) D: dead end as shown. Push right → (3,5) W: push step: robot (3,3)?? No wait, pushing right: the robot is to the left of the box: (3,3) W → (3,4) W ✓. Box (3,5) W, robot (3,4) W. Box (3,5): up → (2,5) W: push step: robot (4,5) D → (3,5) W: D→W ✗ blocked. Left → (3,4): robot (3,6) W → (3,5) W: (3,6) reachable? Neighbors of (3,6): (2,6) D, (3,7) D, (4,6) D, (3,5) box: ✗. Right → (3,6) W: robot (3,4) W → (3,5) W ✓. Box (3,6) W, robot (3,5) W. Box (3,6): up → (2,6) D: robot (4,6) D → (3,6) W ✗. Left → (3,5): robot (3,7) D → (3,6) W ✗. Right → (3,7) D: robot (3,5) W → (3,6) W ✓. Box (3,7) D, robot (3,6) W. Box (3,7) D: up → (2,7) D: robot (4,7) W → (3,7) D ✗. Right → (3,8) D: robot (3,6) W → (3,7) D ✗. Down → (4,7) W: robot (2,7) D → (3,7) D ✓ (box goes back to (4,7) W). Box (4,7) W: left → (4,6) D: robot (4,8) W → (4,7) W ✓. Box (4,6) D, robot (4,7) W. Box (4,6) D: up → (3,6) W: robot (5,6) D → (4,6) D ✓!! Box (3,6) W... a dead-end cell (shown above). Down → (5,6) D: robot (3,6) W → (4,6) D ✗. Left → (4,5) D: robot (4,7) W → (4,6) D ✗. Right → (4,7) W: robot (4,5) D → (4,6) D ✓ go back. Dead end ✗.
+L0229| 
+L0230| So the box (4,4) → (3,4) branch: dead end (under the symmetric strict push step).
+L0231| 
+L0232| Box (4,4) → (5,4) W (push down, robot (3,4) W → (4,4) W ✓; (3,4) reachable: (4,3)W→(3,3)W→(3,4)W ✓): box (5,4) W, robot (4,4) W.
+L0233| - Push down → (6,4) D: robot (4,4) W → (5,4) W ✓. Box (6,4) D, robot (5,4) W. Box (6,4) D: left → (6,3) W: robot (6,5) D → (6,4) D ✓!! Box (6,3) W, robot (6,4) D. Box (6,3) W: up → (5,3) W: robot (7,3) D → (6,3) W ✗. Down → (7,3) D: robot (5,3) W → (6,3) W ✓. (5,3) reachable: gate→(4,3)→(5,3) ✓ (the box is at (6,3), the path is clear) ✓. Box (7,3) D, robot (6,3) W. Box (7,3) D: right → (7,4) D: robot (7,2) D → (7,3) D ✓!! Box (7,4) D, robot (7,3) D. Right → (7,5) D ✓ (robot (7,4)). → (7,6) D ✓. → (7,7) D ✓ (robot (7,6)). Box (7,7) D: right → (7,8) W: robot (7,6) D → (7,7) D ✓!! Box (7,8) W, robot (7,7) D. Box (7,8) W: up → (6,8) W: robot (8,8) W → (7,8) W ✓!! Box (6,8) W, robot (7,8) W. Up → (5,8) W ✓ (robot (6,8)). Up → (4,8) W ✓ (robot (5,8)). Box (4,8) W: left → (4,7) W: robot (4,9) W → (4,8) W ✓ (robot path (5,8)→(5,9)→(4,9)). Box (4,7) W, robot (4,8) W. Box (4,7) W: left → (4,6) D: robot (4,8) W → (4,7) W ✓. Box (4,6) D: ... already shown to be a dead end (up → (3,6) W dead end; right → (4,7) W go back; left → (4,5) D: robot (4,7) W → (4,6) D ✗; down → (5,6) D: robot (3,6) W → (4,6) D ✗). Dead end ✗.
+L0234|   - Box (4,7) W: up → (3,7) D: robot (5,7) D → (4,7) W ✗. Right → (4,8) go back. Down → (5,7) D: robot (4,6) D → (4,7) W ✗.
+L0235| - Box (5,4) W: right → (5,5) D: robot (5,3) W → (5,4) W ✓. Box (5,5) D, robot (5,4) W. Box (5,5) D: up → (4,5) D: robot (6,5) D → (5,5) D ✓!! Box (4,5) D, robot (5,5) D. Box (4,5) D: left → (4,4) W: robot (4,6) D → (4,5) D ✓!! Box (4,4) W, robot (4,5) D. Box (4,4) W: up → (3,4) W: robot (5,4) W → (4,4) W: (5,4) reachable? The robot (4,5) D → (4,4)?? Box... (4,5)D→(5,5)D→(5,4)W?? D→W ✗. (5,5)→(6,5)→(6,4)→(7,4)...→(7,2)→(6,2)→(5,2)→(4,2)G→(4,3)W→(5,3)W→(5,4)W ✓!! Push: box (3,4), robot (4,4) W. → Then (3,4) up → (2,4) D dead end; (3,4) left ✗ (3,5 unreachable); (3,4) right → (3,5) W: robot (3,3) W → (3,4) W ✓: (3,3) reachable: (4,3)→(3,3) ✓. Box (3,5) W... a dead-end chain (shown above, ends at the (3,7)/(4,6) dead end). ✗.
+L0236|   - Box (4,5) D: right → (4,6) D: robot (4,4) W → (4,5) D ✗. Down → (5,5) D: robot (3,5) W → (4,5) D ✗. Up → (3,5) W: robot (5,5) D → (4,5) D ✓!! Box (3,5) W, robot (4,5) D. (3,5) W: left → (3,4): robot (3,6) ✗ unreachable. Up → (2,5) W: robot (4,5) D → (3,5) W ✗. Right → (3,6) W: robot (3,4) W → (3,5) W: (3,4) reachable: (4,4)?? The robot (4,5) D: (4,5)→(4,4)W ✓ →(3,4)W ✓. Push: box (3,6)... dead-end chain ✗.
+L0237| - Box (5,4) W: left → (5,3) W: robot (5,5) D → (5,4) W ✗ blocked.
+L0238| So the (5,4) branch: dead end.
+L0239| 
+L0240| Box (4,4) → (4,5) D (push right: robot (4,3) W → (4,4) W ✓; box lands on D ✓): box (4,5) D, robot (4,4) W.
+L0241| - Box (4,5) D: up → (3,5) W: robot (5,5) D → (4,5) D ✓ (as above → dead-end chain). Down → (5,5) D: robot (3,5) W → (4,5) D ✗. Left → (4,4) W: robot (4,6) D → (4,5) D ✓. Box (4,4) W, robot (4,5) D. Then box (4,4) W: up → (3,4): robot (5,4) W (reachable via the long route ✓) → box (3,4) → dead-end branch ✗. Down → (5,4): robot (3,4) W → (4,4) W ✓ → box (5,4) → dead-end branch ✗. Right → (4,5) D: robot (4,3) W → (4,4) W ✓ go back.
+L0242| So all branches of box (4,4) under model F are dead ends. The BFS was correct: **Level 4 is unsolvable under model F.**
+L0243| 
+L0244| And the observed blocked pushes: move 33 (W→D) and action 147 (D→W). So both cross-zone push steps were blocked, yet the level requires some cross-zone push step (otherwise unsolvable)...
+L0245| 
+L0246| Wait. Unless the level is solvable with a box route that never requires a cross-zone push step! Let me think... the box is currently at (4,4) W. Under F, the box can be pushed: only when the push step is zone-legal (same zone or gate): the robot's base zone == the box's zone (W) or G. So a W box can only be pushed by a robot on W or G. The box can land anywhere.
+L0247| 
+L0248| For the box (W) to reach (1,3) W (final: (1,3)→(0,3) target): the box has to traverse W cells only? No — the box can land on D cells, but then it becomes a D box (code 8), and to push it further requires the robot on D/G. A D box can be pushed by a D/G robot and can land on W (becoming a W box again)! So the box can "switch zones" via a landing, and only the push step has to be zone-legal.
+L0249| 
+L0250| So: W box at (4,4) → push up (W robot (5,4)) → (3,4) W → push up (W robot (4,4)) → (2,4) D (becomes a D box!) → now a D robot pushes: push up: robot (3,4) W ✗ (the push step needs D/G). Hmm (2,4) D box: push steps: up: (3,4) W ✗; left: (2,5) W ✗; right: (2,3) W ✗; down: (1,4) D ✓ (goes back). Dead end (as before).
+L0251| 
+L0252| A D box at (2,6): push up → (1,6) D: robot (3,6)?? W ✗. A D box at (1,5): push left → (1,4) D: robot (1,6) D ✓!! How to get the box to (1,5) D: from (2,5) W pushed up: push step: robot (3,5) W → (2,5) W ✓!! Box lands on (1,5) D ✓. How to get the box to (2,5) W: from (2,4) D pushed right: push step: robot (2,3) W → (2,4) D ✗!!! Or from (2,6) D pushed left: robot (2,4) W → (2,6)?? No: pushing left: the robot is to the right of the box: (2,4) W → box cell (2,6)?? No: box (2,6), robot (2,7)?? Let me redo: box at (2,6), push left: the robot is at (2,7) D → (2,6) D ✓!! Box lands on (2,5) W ✓!! How to get the box to (2,6) D: from (3,6) W pushed up: push step: robot (4,6) D → (3,6) W: D→W ✗ blocked. From (2,5) W pushed right: robot (2,4) W → (2,5) W ✓: box lands on (2,6) D ✓!! But box (2,5) W — circular (needs (2,4) first). From (1,6) D pushed down: robot (0,6) D → (1,6) D ✓: box lands on (2,6) D ✓!! How to get the box to (1,6) D: from (1,5) D pushed right: robot (1,4) D → (1,5) D ✓: box lands on (1,6) D ✓. Circular ((1,5) needs (2,5)). From (0,6) D pushed down: robot (-1,6) ✗ wall. From (1,7) D pushed left: robot (1,8) D → (1,7) D ✓: box (1,6) D ✓!! How to get the box to (1,7) D: from (1,8) D pushed left: robot (1,9) D → (1,8) D ✓. Box (1,7) D ✓. How to get the box to (1,8) D: from (1,9) D pushed left: robot (1,10) D → (1,9) D ✓. Box (1,8) ✓. How to get the box to (1,9) D: from (1,10) D pushed left: robot (1,11) ✗ wall!! Or from (0,9) D pushed down: robot (-1,9) ✗. Or from (2,9) W pushed up: push step: robot (3,9) W → (2,9) W ✓: box lands on (1,9) D ✓!! How to get the box to (2,9) W: from (2,10) W pushed left: robot (2,11) ✗. From (3,9) W pushed up: robot (4,9) W → (3,9) W ✓: box lands on (2,9) W ✓. From (2,8) D pushed left: robot (2,7) D → (2,8) D ✓: box lands on (2,9) W ✓. How to get the box to (2,8) D: from (3,8) D pushed up: robot (4,8)?? W → (3,8) D ✗. From (2,7) D pushed right: robot (2,6) D → (2,7) D ✓: box lands on (2,8) D ✓. How to get the box to (2,7) D: from (3,7) D pushed up: robot (4,7) W → (3,7) D ✗. From (2,6) D pushed right: robot (2,5) W → (2,6) D ✗. From (1,7) D pushed down: robot (0,7) D → (1,7) D ✓: box lands on (2,7) D ✓. How to get the box to (1,7) D: (see above: from (1,8) left... circular) or from (0,7) D pushed down: robot (-1,7) ✗. Or from (1,6) D pushed right: robot (1,5) D → (1,6) D ✓: box (1,7) D ✓ (needs (1,6)). Or from (1,8) D pushed left (needs (1,8)). How to get the box to (1,8) D: from (1,9) left (needs (1,9)); from (0,8) down (robot (-1,8) ✗); from (2,8) D pushed up: robot (3,8) D → (2,8) D ✓!! Box (1,8) D ✓!! How to get the box to (2,8) D: from (2,7) right (needs (2,7)); from (3,8) D pushed up: robot (4,8) W → (3,8) D ✗; from (1,8) down (circular); from (2,9) W pushed left: robot (2,8)?? That's the box cell... pushing left: the robot is to the right: (2,8) D → box (2,9)?? No: box at (2,9) W, robot at (2,8) D → push left: robot enters (2,9) W: D→W ✗ blocked.
+L0253|   - So (2,8) D: from (2,7) D. (2,7) D: from (1,7) D pushed down (robot (0,7) D). (1,7) D: from (1,8) D pushed left (robot (1,9) D) or from (1,6) pushed right. (1,8) D: from (2,8) D pushed up (robot (3,8) D). So: (2,8) ← (2,7) ← (1,7) ← (1,8) ← (2,8): circular. Or (1,7) ← (1,6) ← (1,5) ← (2,5) ← (2,4) ✗. Or (1,9) D ← (2,9) W pushed up [robot (3,9) W ✓]: and (1,9) → (1,8) ← (1,9): box (1,9) D pushed left: robot (1,10) D → (1,9) D ✓. (1,10) D reachable by the robot? Dark A: (1,10) ✓ (the robot on dark can walk there via the gate route). So: the box has to get to (2,9) W (from (3,9) W pushed up ✓ or (2,8) D pushed left [robot (2,7) D → (2,8) D ✓ — needs (2,8)]). (3,9) W: from (4,9) W pushed up ✓ (robot (4,9) W — the right-side region, reachable via row 8 ✓). How to get the box to (4,9) W: the box is currently at (4,4) W: (4,4)→(4,5) D: becomes a D box... to get to (4,8)/(4,9) W: from (4,7) W pushed right: robot (4,6) D → (4,7) W ✗; from (4,8) pushed right: robot (4,7) W → (4,8) W ✓ (needs (4,8)); from (5,9) D?? (5,9) is W... (4,9) from (5,9) W pushed up: robot (6,9) W → (5,9) W ✓ (needs (5,9)); (5,9) from (5,8) W pushed right: robot (5,7)?? (5,7) D → (5,8) W ✗; from (5,10) W pushed left: robot (5,11) ✗; from (6,9) W pushed up: robot (7,9) W → (6,9) W ✓ (needs (6,9)); (6,9) from (6,8) W right: robot (6,7) D → (6,8) W ✗; from (6,10) W left: robot (6,11) ✗; from (7,9) W up: robot (8,9) W → (7,9) W ✓ (needs (7,9)); (7,9) from (7,8) W right: robot (7,7) D → (7,8) W ✗!!!; from (7,10) W left: robot (7,11) ✗; from (8,9) W up: robot (9,9) ✗ wall. Dead end: (7,9) unreachable as a box cell... (7,8) W: from (7,7) D?? Pushing right: robot (7,7)?? That's the box... (7,8) from (8,8) W pushed up: robot (9,8) ✗ wall!! (8,8): from (8,7) W pushed right: robot (8,6) W → (8,7) W ✓!! Box (8,8) W ✓ (row 8 is all white ✓). (8,8) pushed up → (7,8): robot (9,8) ✗ wall. Damn, row 8 is the bottommost row: nothing below to push from. So the box can't be pushed up from row 8. (7,8) W: only from (7,7) D pushed right: robot (7,6) D → (7,7) D ✓!! Box (7,8) W ✓ (box D→W landing). How to get the box to (7,7) D: from (7,6) D pushed right: robot (7,5) D → (7,6) D ✓. (7,6) from (7,5) D ✓ (robot (7,4) D). (7,5) from (7,4) D ✓ (robot (7,3) D). (7,4) from (7,3) D ✓ (robot (7,2) D). (7,3) D: from (6,3) W pushed down: robot (5,3) W → (6,3) W ✓!! Box lands on (7,3) D ✓. How to get the box to (6,3) W: from (6,4) D pushed left: robot (6,5) D → (6,4) D ✓. How to get the box to (6,4) D: from (5,4) W pushed down: robot (4,4) W → (5,4) W ✓!! Box lands on (6,4) D ✓. How to get the box to (5,4) W: from (4,4) W pushed down: robot (3,4) W → (4,4) W ✓!! (The box is currently at (4,4)!!!)
+L0254| 
+L0255| So the full route under model F (symmetric strict push step):
+L0256| Box: (4,4) → (5,4) → (6,4) → (6,3)?? Wait, no: (5,4) W → (6,4) D (push down, robot (4,4) W→(5,4) W ✓, box lands on D). Box (6,4) D → push left → (6,3) W: robot (6,5) D → (6,4) D ✓. Box (6,3) W → push down → (7,3) D: robot (5,3) W → (6,3) W ✓. Box (7,3) D → push right → (7,4) D: robot (7,2) D → (7,3) D ✓. → (7,5) D ✓ (robot (7,3) D). → (7,6) D ✓ (robot (7,4)). → (7,7) D ✓ (robot (7,5)). → push right → (7,8) W: robot (7,6) D → (7,7) D ✓. Box (7,8) W → push up → (7,9)?? No: pushing up: the box (7,8)→(6,8): robot (8,8) W → (7,8) W ✓!! Box (6,8) W, robot (7,8) W. → up → (5,8) W: robot (6,8) W → (5,8) W ✓. → up → (4,8) W: robot (5,8) W → (4,8) W ✓. Box (4,8) W → push left → (4,7) W: robot (4,9) W → (4,8) W ✓ (robot path (5,8)→(5,9)→(4,9)). Box (4,7) W → push left → (4,6) D: robot (4,8) W → (4,7) W ✓. Box (4,6) D → push up → (3,6) W: robot (5,6) D → (4,6) D ✓. Box (3,6) W → push left → (3,5) W: robot (3,7)?? D → (3,6) W ✗!!! Push step D→W blocked. Hmm. Box (3,6) W: push left: the robot is at (3,7) D: ✗. Push up → (2,6) D: robot (4,6) D → (3,6) W ✗. Push right → (3,7) D: robot (3,5) W → (3,6) W ✓ (the box goes back to the dead-end side). ✗.
+L0257| 
+L0258| Damn, box (3,6) W is a dead end (as before — its left/up pushes need the robot at (3,7) D / (4,6) D: (3,7) D → (3,6) W: D→W blocked; (4,6) D → (3,6) W: blocked).
+L0259| 
+L0260| Hmm. So under F, the box can't use (3,6) W. The right-side route fails at (3,6).
+L0261| 
+L0262| Alternative: box (4,8) W → push up → (3,8)?? (3,8) D: push step: robot (5,8) W → (4,8) W ✓. Box (3,8) D → push up → (2,8) D: robot (4,8) W → (3,8) D ✗ blocked. → push left → (3,7) D: robot (3,9) W → (3,8) D ✗. → push right → (3,9) W: robot (3,7) D → (3,8) D ✓!! Box (3,9) W, robot (3,8) D. Box (3,9) W → push up → (2,9) W: robot (4,9) W → (3,9) W ✓!! (The robot (3,8) D → (4,9)?? The robot has to reach (4,9) W: from (3,8) D: (3,8)→(4,8) W?? D→W ✗ walking. (3,8)→(3,7)?? Box... (3,8)→(2,8) D→(1,8) D→(1,9) D→(1,10) D→(0,10) D→...→(0,0)→(1,0)→(1,1)→(1,2)→(2,2)→(3,2)→(4,2)G→(4,3)W→(4,4)W→(4,5)?? D ✗... (4,4)→(4,3)→(5,3)→(5,4)→(5,5)?? D... the right-side region: via row 8: (4,2)G→(4,1)W→(5,1)W→(6,1)→(7,1)→(8,1)→(8,2)...→(8,10)→(7,10)W→(6,10)W→(5,10)W→(4,10)W→(4,9)W ✓!!!). Push: box (2,9) W, robot (3,9) W. Box (2,9) W → push up → (1,9) D: robot (3,9) W → (2,9) W ✓!! Box (1,9) D, robot (2,9) W. Box (1,9) D → push left → (1,8) D: robot (1,10) D → (1,9) D ✓!! (The robot (2,9) W → (1,10) D: the robot has to leave white: gate: (2,9)W→(3,9)W→(4,9)W→(4,10)W→(5,10)→(6,10)→(7,10)→(8,10)→(8,9)...→(8,1)→(7,1)→(6,1)→(5,1)→(4,1)→(4,2)G→(3,2)D→(2,2)D→(1,2)D→(1,1)→(1,0)→(0,0)→(0,1)→(0,2)→(0,3)→(0,4)→(0,5)→(0,6)→(0,7)→(0,8)→(0,9)→(0,10)→(1,10)D ✓). Box (1,8) D, robot (1,9) D. → push left → (1,7) D: robot (1,9) D → (1,8) D ✓. Box (1,7) D, robot (1,8) D. → push left → (1,6) D: robot (1,8)→(1,7) ✓. Box (1,6) D. → push left → (1,5) D: robot (1,7)→(1,6) ✓. Box (1,5) D, robot (1,6) D. → push left → (1,4) D: robot (1,6)→(1,5) ✓. Box (1,4) D, robot (1,5) D. → push left → (1,3) W: robot (1,5) D → (1,4) D ✓!! Box (1,3) W, robot (1,4) D. → push up → (0,3) TARGET: robot (2,3) W → (1,3) W ✓!! (The robot (1,4) D → (2,3) W: exit dark: (1,4)→(0,4)D→(0,3) target D→(0,2)→(0,1)→(0,0)→(1,0)→(1,1)→(1,2)→(2,2)→(3,2)→(4,2)G→(4,3)W→(3,3)W→(2,3)W ✓). Push: box absorbed at (0,3). Win!!!!
+L0263| 
+L0264| So under model F, Level 4 is solvable via a long route around the bottom/right! Then why did my BFS (Case A = F) say no solution?!?! My BFS must have a bug. Let me find it. Actually — wait. Let me re-verify the claim "Box (2,9) W ← (3,9) W pushed up, robot (4,9) W." And "Box (1,9) D ← (2,9) W pushed up, robot (3,9) W → (2,9) W ✓" — push step W→W ✓, box lands on (1,9) D ✓. Then box (1,9) D pushed left: robot (1,10) D. (1,10) is dark ✓. Etc. All push steps: same zone ✓. All landings: walkable ✓. Walking: zone-legal ✓ (the robot's path is verified). So F is solvable. The BFS is buggy.
+L0265| 
+L0266| Let me find the bug... in the first BFS script, the zone() for the box's tile: box 8 (D box) → zone 'D' ✓; box 3 → 'W' ✓; box 10 → 'G' ✓. Push check: `if strict and not zok(cb,t): return b`. cb = the robot's base. Hmm, cb comes from `{5:2,6:4,7:(0 if targets==0 else 1)}[b[pr][pc]]`. The robot's tile 7 → base 0 or 1 — zone W either way ✓. The robot's tile 5 → 2 (D) ✓. 6 → 4 (G) ✓.
+L0267| 
+L0268| zok(a,b): za==zb or 'G' in (za,zb) ✓.
+L0269| 
+L0270| Hmm... walking: `if t in WALK: if zok(cb,t): ...` ✓.
+L0271| 
+L0272| Oh wait. I think I see the bug: `if t in WALK: if zok(cb,t):` — what if t is a box tile and the push is blocked... no. Hmm, `return b` in various places — the dedup handles that.
+L0273| 
+L0274| Actually, let me look at the bfs() loop: `while dq: b,path=dq.popleft(); if won(b): return path; for a in DELTA: nb=step_R(b,a,strict); ...`. won(b) = no box tiles. The box is absorbed when it lands on the target: `b2[x][y]=bey if bey in (0,9) else bcode(bey)` — if bey=9, b2[x][y]=9 ✓ the box disappears ✓.
+L0275| 
+L0276| Hmm, everything looks correct... let me actually re-run the strict BFS from the current board (box (4,4), robot (5,5)) and see if it finds a solution. If it does, the old run (from the gate state) hit the cap, or there was a board transcription difference (in the old run I used a board0 with the box at (4,2)... the old board0 = the same as the current one? The first BFS's board0: row4 = [1,1,10,1,1,2,2,1,1,1,1], row5 = [2,7,2,...] — the box is on the gate, the robot at (5,1)).
+L0277| 
+L0278| Oh, wait. I think I see it. The old run: `start=tuple(map(tuple,board0)); seen={start}; dq=deque([(board0,())])`. `step_R(b,a,strict)` — b is a board... the first pop: b=board0 (a list of lists). No problem. Hmm.
+L0279| 
+L0280| Actually, let me look at the old output once more: "strict push-zone check = True -> no solution (or cap)". The cap check: `if len(seen)>cap: return None`, cap=300000. The number of distinct boards: robot 99 × box 99 = 9801 ≤ 300k. So if the search exhausted the space, it output "no solution." The search exhausts when dq is empty. Hmm.
+L0281| 
+L0282| Anyway, let me re-run it now and print the number of seen boards and whether my long route is valid step by step under the step function. Actually, the easiest thing is: re-run the strict BFS from the current state and print the result.
+L0283| 

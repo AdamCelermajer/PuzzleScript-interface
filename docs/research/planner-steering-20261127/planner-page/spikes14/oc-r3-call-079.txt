@@ -1,0 +1,181 @@
+# planner_loop oc-r3 call 79 | move 57 | level 2 | 4939 thinking tokens | 180 lines
+L0001| rules.py already encodes everything I need. Let me verify whether it can correctly handle level 2:
+L0002| 
+L0003| 1. Crate is at (1,2) with value 8: FLOOR[8]='D', RING[8]='O'. Good.
+L0004| 2. Pushing down from (0,2): player on W at (0,2) [7], moves to (1,2) which has crate O. `has_crate` = True so floor rule is skipped. Beyond = (2,2), floor W, ring None → push allowed. Crate moves to (2,2): floor W, ring O → MM[('W','O')] = 3. Player at (1,2), floor D → PM['D'] = 5.
+L0005| 3. Player (1,2)D → (1,3)D: same floor group, empty → OK, becomes 5.
+L0006| 4. Player (1,3)D → (2,3)D: OK.
+L0007| 5. Push left: player (2,3)D moves to (2,2) which has crate (3, W, O). Beyond = (2,1): floor W, ring None → OK. Crate → (2,1): MM[('W','O')]=3. Player at (2,2) W → 7.
+L0008| 6. Push left: player (2,2)W moves to (2,1) which has crate. Beyond = (2,0): floor W, ring B → not None! Wait: `ring[pr][pc] is not None` → (2,0) has a blue ring, so ring = 'B' which is not None → push is blocked!
+L0009| 
+L0010| Uh oh. Let me re-read lines 121–124:
+L0011| 
+L0012| ```python
+L0013| if has_crate:
+L0014|     pr, pc = nr + dr, nc + dc
+L0015|     if not (0 <= pr < R and 0 <= pc < C) or ring[pr][pc] is not None or floor[pr][pc] == 'T':
+L0016|         return same
+L0017| ```
+L0018| 
+L0019| `ring[pr][pc] is not None` blocks a push if the tile beyond has any ring, blue ring included. But in level 1, the winning push was onto a blue ring! Let me check… at level 1's a57: crate (1,0) was pushed up onto the blue ring at (0,0). So a push onto a blue ring must be allowed.
+L0020| 
+L0021| Wait, let me look more carefully. Hmm, the checker says "rules.py predicts all 54 recorded moves" — level 1 has 57 moves (a57 is the winning move). Hmm, 54 recorded moves… probably the checker only validates moves up to some point, or move 57 is a winning move that's "expected and unfixable" (per the note on lines 33–36: "the flag at move 57 is expected and unfixable from observation data").
+L0022| 
+L0023| Hmm wait, but if the push at a57 was blocked by this rule, then the simulation would have predicted a57 as a no-op (board unchanged) rather than the level transition. The note says the win-state flag at move 57 is expected. So probably the checker's validation of move 57 is: the rule predicts the board is unchanged (blocked push), but the observation showed a level transition — that's the "flag at move 57."
+L0024| 
+L0025| Hmm, wait. Let me re-read: "Because the win state is never observed (the observation after a winning move already shows the next level), the checker's 'won() fits' test can only pass on my simulated -1 board (which plan() uses); the flag at move 57 is expected and unfixable from observation data."
+L0026| 
+L0027| So according to the note, the flag at move 57 is expected. That means at move 57, rules.py's step() is probably predicting a blocked push (board unchanged), but the actual observation was a level transition. And won() was never "fit" against the real observation. Because the observation after a57 shows level 2's board, not the -1 board.
+L0028| 
+L0029| Hmm, but that's weird — if the push onto a blue ring is blocked by step(), then plan() can never find a winning route! plan searches for a board where won() is True, and won() requires a -1 tile, and a -1 tile is only produced by `on_target` on line 125 — but line 123 blocks that because the blue ring has ring = 'B' ≠ None!
+L0030| 
+L0031| Wait, let me double-check. If the crate moves to (pr, pc) and there's a blue ring there:
+L0032| - `ring[pr][pc]` = 'B' (not None) → condition on line 123 is True → `return same` → push blocked.
+L0033| 
+L0034| So the push onto a blue ring is blocked in the current rules.py! Which means plan() can never reach a -1 board. That's a bug.
+L0035| 
+L0036| But wait — "rules.py predicts all 54 recorded moves." If level 1's a57 was a winning push, and rules.py was predicting it as blocked… that would be a misprediction, not "predicting all moves." Unless the checker handles the winning move specially (treats any transition to a new level as "unpredictable" and doesn't count it as an error).
+L0037| 
+L0038| Hmm, or maybe I'm misreading. Let me re-read lines 121–134 very carefully:
+L0039| 
+L0040| ```python
+L0041|     if has_crate:
+L0042|         pr, pc = nr + dr, nc + dc
+L0043|         if not (0 <= pr < R and 0 <= pc < C) or ring[pr][pc] is not None or floor[pr][pc] == 'T':
+L0044|             return same
+L0045|         on_target = ring[pr][pc] == 'B'
+L0046| ```
+L0047| 
+L0048| Hmm wait, so `ring[pr][pc] is not None` blocks when the destination has any ring (blue or orange). And then `on_target = ring[pr][pc] == 'B'` is unreachable… unless ring[pr][pc] is 'B'… no wait, if ring[pr][pc] == 'B' then it's not None, so we've already returned same. So `on_target` is always False and -1 is never produced!
+L0049| 
+L0050| So there's definitely a bug in the current rules.py: pushes onto a blue ring are blocked, and -1 is never generated. That means plan() can't find any winning route.
+L0051| 
+L0052| Hmm wait, but then how did "rules.py predicts all 54 recorded moves" hold? Level 1: 57 actions used. Perhaps the checker only verified 54 of the moves (e.g., moves that were within the same level, or maybe the last 3 are special). Or the checker counts "blocked push = no change" — at a57 the observation was a level transition (new grid), which is definitely "not" no-change…
+L0053| 
+L0054| Hmm, actually wait. Let me reconsider: at a57 the observation showed "LEVEL COMPLETED (1/4)" along with level 2's grid. The checker comparing rules.py's prediction to the observation: rules.py predicts board unchanged (push blocked); observation shows a completely different board (level 2). That's a mismatch. Unless the checker special-cases level transitions.
+L0055| 
+L0056| The note on lines 33–36 says: "the checker's 'won() fits' test can only pass on my simulated -1 board (which plan() uses); the flag at move 57 is expected and unfixable from observation data." So yes — the checker flags move 57 (mismatch: rules says no-op, game says level transition), and I judged that flag to be "expected and unfixable." That's consistent with the bug: rules.py treats pushes onto a blue ring as blocked.
+L0057| 
+L0058| Hmm, but wait — is that actually correct game behavior? At a57, the push of the crate onto the blue ring completed the level. So in the real game, pushes onto a blue ring are "allowed" (and trigger a win). So rules.py has a bug: line 123 should not block on a blue ring. It should only block when the destination has an orange crate ring (3/8 → 'O').
+L0059| 
+L0060| Actually, the comment on line 22 says "blocked if beyond is off-board or holds a ring" — that was my earlier interpretation, and it was probably wrong. The correct rule (per level 1's a57 win): blocked if off-board or holds a "crate" (orange ring). Blue ring is a legal destination for a crate (that's the goal!).
+L0061| 
+L0062| So the fix: change line 123's condition from `ring[pr][pc] is not None` to `ring[pr][pc] == 'O'` (only orange crates block). Blue ring: allowed, crate lands on top → -1 → win.
+L0063| 
+L0064| Let me also check the HIDDEN handling: when the player moves onto a blue ring, the ring is hidden (player sprite 5/6/7 covers it). Lines 135–138: if player was on a hidden blue ring, delete it; if player moved onto a blue ring, hide it. And _decode restores ring from HIDDEN. That looks right.
+L0065| 
+L0066| Another subtlety: line 128: `if ring[r][c] == 'B' and (r, c) in HIDDEN: del HIDDEN[(r, c)]` — this is inside the push branch, before pos changes. The player's current cell (r,c) has its HIDDEN deleted… wait, why would the player's current cell have a hidden blue ring? If the player is standing on a blue ring, the HIDDEN map has (r,c)→'B' and _decode shows ring[r][c]='B'. When the player pushes and leaves (r,c), the ring should become visible again (the blue ring stays). In the push branch, after `pos = (nr, nc)`, encoding (r,c) with ring 'B', floor 'W' → MM[('W','B')] = 0. Good, ring reappears. And we delete HIDDEN[(r,c)] so _decode doesn't double-restore it (it would actually be harmless, but cleaner). OK.
+L0067| 
+L0068| Same on lines 135–136 for the normal-move branch.
+L0069| 
+L0070| What about HIDDEN when the crate is pushed off the player's cell…? N/A — the crate is at (nr,nc), the player was at (r,c). No issue.
+L0071| 
+L0072| Edge case: player pushes a crate that lands on… N/A.
+L0073| 
+L0074| Now, one more consideration: the `floor[pr][pc] == 'T'` check — 'T' only appears for -1 (sim-only win marker). No issue.
+L0075| 
+L0076| Another subtlety: pushing a crate onto a checkered floor. MM[('C','O')] = 8 (my guess). Not needed for this level's plan.
+L0077| 
+L0078| Also, what about pushing a crate onto a tile with a "hidden" blue ring (a blue ring under the player)? Can't happen — the player never stands on a crate's destination… actually wait, could the destination (pr,pc) be where the player is? No: the player is at (r,c), and the destination is two tiles away from the player in the direction of travel. The player can't be there. No issue.
+L0079| 
+L0080| OK so let me fix the bug on line 123, then call plan.
+L0081| 
+L0082| Actually, let me double-check the floor-rule line 119 again: `if floor[r][c] != floor[nr][nc] and 'C' not in (floor[r][c], floor[nr][nc])` — blocks if different floors and neither is checkered. Correct per level 1's validation.
+L0083| 
+L0084| And line 114: `if not (0 <= nr < R and 0 <= nc < C) or floor[nr][nc] == 'T': return same` — bounds + T check. No issue.
+L0085| 
+L0086| OK the fix:
+L0087| 
+L0088| ```python
+L0089|         if not (0 <= pr < R and 0 <= pc < C) or ring[pr][pc] == 'O' or floor[pr][pc] == 'T':
+L0090|             return same
+L0091| ```
+L0092| 
+L0093| This makes blue-ring destinations legal, and `on_target = ring[pr][pc] == 'B'` becomes reachable → produces -1.
+L0094| 
+L0095| After the fix, the checker will re-validate all past moves:
+L0096| - Level 1's a57: crate pushed onto blue ring → now predicts a -1 board, not the unchanged board. The observation was a level transition (level 2's board). The checker will probably still flag a57 (prediction is the -1 board on level 1, observation is level 2's board) — that's the expected flag per my note. Actually, the note says the flag at move 57 is "expected and unfixable" — with this fix the prediction changes from "no change" to "-1 board," but either way it mismatches the observed level 2 grid. So the flag remains, still expected.
+L0097| - Other pushes: a45's push (1,0)→(2,0) — what was at (2,0) at level 1? Let me think… level 1 was 5x3. Per the note, a45 was "push (1,0)→(2,0)". What was at (2,0)? If it was a blue ring, then previously (under the buggy rule) a45 would have been predicted as blocked! But the note says a45 was a verified push ("push a45 (1,0)→(2,0)"). Hmm, that contradicts the bug…
+L0098| 
+L0099| Wait, let me re-read the summary: "pushing a crate: player moves to a crate tile and pushes the crate one tile further in the direction of travel; blocked if the tile beyond is off-board or holds a ring; player never stands on a crate — verified (a45's push (1,0)→(2,0); a10, a50 blocked at edge)."
+L0100| 
+L0101| Hmm, so a45 pushed the crate to (2,0). If (2,0) had a blue ring, the buggy rule would have blocked it. So (2,0) at a45 probably didn't have a ring — it was just a floor tile. And the "blocked if holds a ring" was inferred from… hmm, actually I don't have direct evidence that a push was blocked by a ring. The only push that was blocked was at the edge (a10, a50). So the "blocked if holds a ring" was probably an inference/assumption, and the "ring" in my head was… hmm.
+L0102| 
+L0103| Actually, the key evidence is: at a57, the crate was pushed "onto" a blue ring and the level was won. So pushes onto a blue ring are definitely allowed. Under the buggy rule, a57 would have been predicted as a no-op. The checker flagged it as "expected and unfixable." So the bug was known and tolerated because it "only" affected the winning move… but it "breaks" plan()'s ability to find a winning route!
+L0104| 
+L0105| Wait, does it actually? plan() searches for an action sequence from the current board to a board where won() is True. won() requires a -1. -1 is never produced (due to the bug, pushes onto blue rings are blocked). So plan() finds no plan. I hadn't called plan yet for level 2 (per the summary, I was still analyzing level 2). If I had called plan, it would have failed.
+L0106| 
+L0107| Hmm wait, actually let me re-verify: is it really unreachable? Lines 123–125:
+L0108| 
+L0109| ```python
+L0110|         if not (0 <= pr < R and 0 <= pc < C) or ring[pr][pc] is not None or floor[pr][pc] == 'T':
+L0111|             return same
+L0112|         on_target = ring[pr][pc] == 'B'
+L0113| ```
+L0114| 
+L0115| If `ring[pr][pc]` is 'B', then `ring[pr][pc] is not None` is True → returns same. So `on_target = (ring[pr][pc] == 'B')` can only be evaluated when ring[pr][pc] is None (the only other allowed value is… 'B' and 'O' are the only values in RING; ring values are None, 'B', 'O'). So on_target is always False. Confirmed: -1 is never produced. plan() can't find a win.
+L0116| 
+L0117| So the fix is mandatory before calling plan. Good catch.
+L0118| 
+L0119| Let me also update the comment on line 22: "blocked if beyond is off-board or holds a ring" → "blocked if off-board or holds a crate (orange ring); a blue ring is a legal destination (win)."
+L0120| 
+L0121| And the "OPEN GUESSES" section — the push exemption and re-encoding guesses stay.
+L0122| 
+L0123| Also, one more thing to consider: when a crate lands on a blue ring, the game triggers a win immediately. In the sim, we represent it as -1. won() checks for -1. No issue.
+L0124| 
+L0125| What about the case of multiple crates? Level 2 has one crate. No issue.
+L0126| 
+L0127| Let me make the edit.
+L0128| 
+L0129| Actually, wait. Let me also think about whether pushing a crate onto a blue ring that's "under the player" (hidden) could be an issue… The player can't stand at the crate's destination (as established), so no.
+L0130| 
+L0131| Another subtlety: the `HIDDEN` dict in _decode — if the player is standing on a blue ring, we set ring from HIDDEN. But what if the player's cell has a "visible" blue ring in the grid? That can't happen — the player's cell is encoded as 5/6/7, no ring visible. So the ring at the player's position is always via HIDDEN. Good.
+L0132| 
+L0133| Another edge case: when the player moves onto a blue-ring tile, lines 137–138 set HIDDEN. If the player later leaves, line 135–136 (or 128–129) deletes HIDDEN and the encoding shows 0 (blue ring on white). Good — matches level 1's a44/a45 validation.
+L0134| 
+L0135| OK, let me apply the fix now. Then call plan.
+L0136| 
+L0137| Plan I expect from plan(): given the rules, plan should find:
+L0138| - From (0,4): A3 (left) → (0,3); A3 → (0,2); A2 (down) push crate (1,2)→(2,2); A4 (right) → (1,3); A2 (down) → (2,3); A3 (left) push crate (2,2)→(2,1); A3 (left) push crate (2,1)→(2,0) → win.
+L0139| 
+L0140| 7 actions. But wait — there might be a shorter plan? Let me think about what's shortest. Player at (0,4), crate at (1,2), target at (2,0).
+L0141| 
+L0142| To push the crate left along row 1: player needs to reach (1,3). Path via checkered: (0,4)→(1,4)→(2,4)→(3,4)→(4,4)→(4,3)→(4,2)→(4,1)→(3,1)→(3,2)→(3,3)→(2,3)→(1,3): 12 moves + 2 pushes to (1,0) + can't get to (0,0) → dead end (Idea A is unsolvable).
+L0143| 
+L0144| The down-then-left route (Idea B) is 7 moves and works. Is there anything shorter? The crate needs at least 3 pushes (Manhattan distance (1,2)→(2,0) is 3: down 1, left 2). Each push requires the player to be on the opposite side. Player start (0,4).
+L0145| 
+L0146| Route: player to (0,2): 2 moves (left, left). Push down (1). Now player (1,2), crate (2,2). Player to (2,3): (1,2)→(1,3)→(2,3): 2 moves. Push left (1). Player (2,2), crate (2,1). Push left (1). Total: 2+1+2+1+1 = 7.
+L0147| 
+L0148| Could we do better with a different first push? Push the crate down twice to (3,2)? Then we'd need to get around to push left, but as I analyzed, the crate at (3,2) blocks the checkered entry → unreachable. So no.
+L0149| 
+L0150| Push the crate left first? Requires the player to be at (1,3), which requires the long 12-move detour. Then the crate goes to (1,1)→(1,0), dead end. So no.
+L0151| 
+L0152| 7 is optimal (or near-optimal). plan() will find something; I'll play plan's output verbatim.
+L0153| 
+L0154| Let me apply the edit now. I'll edit lines 21–22 (comment) and line 123 (code).
+L0155| 
+L0156| Comment on lines 21–22:
+L0157| ```
+L0158| #   Orange ring = crate: entering it pushes it one tile further along the
+L0159| #   move dir; blocked if beyond is off-board or holds a ring. Player never
+L0160| #   stands on a crate.  [push a45 (1,0)->(2,0); blocked a10, a50]
+L0161| ```
+L0162| Change to:
+L0163| ```
+L0164| #   Orange ring = crate: entering it pushes it one tile further along the
+L0165| #   move dir; blocked if beyond is off-board or holds another crate. A blue
+L0166| #   ring IS a legal crate destination (that is the win). Player never stands
+L0167| #   on a crate.  [push a45 (1,0)->(2,0); blocked a10, a50]
+L0168| ```
+L0169| 
+L0170| Code on line 123:
+L0171| ```python
+L0172|         if not (0 <= pr < R and 0 <= pc < C) or ring[pr][pc] is not None or floor[pr][pc] == 'T':
+L0173| ```
+L0174| →
+L0175| ```python
+L0176|         if not (0 <= pr < R and 0 <= pc < C) or ring[pr][pc] == 'O' or floor[pr][pc] == 'T':
+L0177| ```
+L0178| 
+L0179| Then call plan. Let's do it.
+L0180| 

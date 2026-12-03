@@ -1,0 +1,77 @@
+# planner_loop r1 call 165 | move 131 | level 2 | 3044 thinking tokens | 76 lines
+L0001| The error is now resolved (no more KeyError reports). Remaining issues:
+L0002| 
+L0003| 1. **Moves 11, 47, 49, 57, 83 are wrong: (0,0) 1->0** — "predicted vs real: (0,0) 1->0". My model predicts that (0,0) becomes 1, but actually it became 0. These are probably moments when the player leaves L1's frame (0,0): actually 0 (the frame is restored) but my prediction is 1. Why? base_of uses frames_of(board) with (3,3) → [(0,0)] — so base_of(player@(0,0)) should return 0! Hmm, wait… let me think about move 11: ACTION2. The player at (0,0)?? If the player is at (0,0) on the frame with a value of 7, and moves to (1,0) (south, ACTION2). Then b[0][0] = base_of(7, 0, 0, board) = 0 ✓ (since (0,0) is in frames_of). It should be predicted correctly, but…
+L0004| 
+L0005|    Unless the board at move 11 is not 3x3? Hmm, "move 11" — the move numbers might be 1-indexed overall (including L2). L1 ends around move 98… no, the winning move is 99. So moves 11, 47, 49, 57, 83 are all within L1 (3x3).
+L0006| 
+L0007|    Hmm, wait — maybe it's the other way around: my prediction is 0 and the actual is 1? "predicted vs real: (0,0) 1->0" — the direction of the arrow is ambiguous. It might mean "predicted 1, real 0" or "real 1 → my prediction 0". If the real is 1 and the predicted is 0: when the player leaves (0,0), the actual game shows 1 (white) and my model shows 0 (frame)?? That would mean that in L1 (0,0) was not a frame! But L1's win condition was "crate on frame (0,0)"…
+L0008| 
+L0009|    Hmm wait, let me reconsider: maybe in L1 the frame wasn't at (0,0)? My notes say "L1 was cleared by pushing the orange crate onto the blue frame (0,0)". Hmm. But what if L1's frame is somewhere else, (0,0) is just white, and my "won" hypothesis of crate@(0,0) is… but L1 was cleared, so the actual win condition matched something at (0,0)…
+L0010| 
+L0011|    Alternatively: when the player leaves the frame, the frame only shows as 0 when the gem is not yet collected, and once collected it shows as 1? No…
+L0012| 
+L0013|    Or: "predicted vs real: (0,0) 1->0" means: at (0,0), my predicted board has 1, and the actual has 0. That is, actually the frame appears (0), and my model left it as 1. My model should predict 0… unless frames_of failed: board size not (3,3)?? L1 might not be 3x3! Let me reconsider — maybe L1 is 4x4, or a different shape where (0,0) is a frame, and my size-based frames_of returns [] for unknown sizes → falls back to scanning for 0s… no wait, frames_of: if size doesn't match 3x3/5x5, scan for 0s. If the board at move 11 has 0 at (0,0) (empty frame) and the player leaves the frame… if the player was on top of the frame, board[0][0] is 7, and scanning for 0s finds nothing → frames_of = [] → base_of → 7 → 1. Mismatch!
+L0014| 
+L0015|    So if L1 is not 3x3, this explains it. L1: what's the size? I don't remember the exact grid from the notes; my notes just said the frame is at (0,0). I should check L1's size… I don't have the history. The checker's output only shows the mismatch at (0,0).
+L0016| 
+L0017|    Hmm wait, actually there's another possibility: L1 is 3x3 but the frame is not at (0,0), and the frame is… L1's won() — my notes say the frame is (0,0).
+L0018| 
+L0019|    Or! Maybe the crate was on the frame at move 11… no.
+L0020| 
+L0021|    Let me think about which move: move 11 ACTION2, mismatch at (0,0) 1 vs 0. If the player steps onto (0,0): t=0 → b[nr][nc]=7, the old tile is restored to base. If the player steps off (0,0): base_of. Both involve frame handling.
+L0022| 
+L0023|    I need data. I could ask the checker to show me the history… I can't. But I can check: the checker says won() is False after move 99, and move 99 is the level-completion move. If the board after move 99 is L2's starting board (5x5), then my won() checks for the crate at (2,0): L2 start is 0 at (2,0) → False ✓ consistent. But the checker expected True (the level was completed there). So the "post-move 99 board" is the transition board — maybe L1's final board (crate on frame) is what's displayed as "after move 99"? No wait — if the board after move 99 is L1's final board (crate on frame (0,0), showing 3), my won() with (3,3) → fr [(0,0)] → board[0][0]=3 ∈ CRATE → True. The checker says False. So either the board after move 99 is not 3x3 (i.e., it's L2's starting board), or L1's frame is not at (0,0).
+L0024| 
+L0025|    If the board after move 99 is L2's 5x5 starting board: my won() → crate at (2,0)? L2 start has 0 at (2,0) → False. And the checker says "the level-completing move" — meaning move 99 completed a level and the displayed board is the next level. In that case, my won() would be "False after a level-completing move", but maybe that's expected/OK? The checker explicitly flags it: "won() is False after moves that completed a level: move 99" — a flag suggesting won() should be True there. Hmm, but if the displayed board is already the next level, no won() could be True there (unless won() is trivially true). I think the checker is flagging it as informational: "the level was completed at move 99 but your won() says False on that board" — the intent is that my won() should describe the winning board (L1 final: crate on frame). If instead the saved "after move 99" board is L2's start, my won() can never be True there. There's nothing I can do — it's ambiguous. Let's leave it.
+L0026| 
+L0027| 2. **27 moves with no rule** — ACTION7 (gem leap) in L1 (15 of them) + L2. As expected (unmodelable without gem state). But wait: 15 of L1's no-rule moves: 8 12 13 15 19 24 28 32 37 38 39 42 50 51 61 … these are probably ACTION7. OK.
+L0028| 
+L0029|    Hmm, wait — but among the "no rule" moves, aren't there some normal moves that my step() is incorrectly rejecting? For example, a wall-crossing move I don't understand. I can't tell from the summary. It's a risk but let's proceed; if plan's move fails in the actual game, I'll learn.
+L0030| 
+L0031| 3. The (0,0) mismatch (1 vs 0) in moves 11, 47, 49, 57, 83 — I need to resolve the L1 frame position issue. Actually, let me reconsider: maybe L1's board is 3x3 with the frame at (0,0), and the mismatch is because when the player steps off the frame, the actual game displays 0 only if a gem is present… no.
+L0032| 
+L0033|    Hmm, let me think about move 47/49: ACTION4 then ACTION2, both with mismatch at (0,0) 1 vs 0. Two consecutive moves with a mismatch at the same cell — this smells like my model is restoring 1 at (0,0), while in reality 0 is maintained over 2 moves. When does the player step off the frame and then another move also mismatch? Move 47: player steps off the frame (mismatch). Move 49: mismatch again — (0,0) is not involved?! Unless move 48 also… only 47, 49 are listed (48 is fine). Weird.
+L0034| 
+L0035|    Another possibility: the actual game's (0,0) shows 0, and my model shows 1, and my model is correct that (0,0) is the frame, and the actual 0 is… my base_of is only called when the player leaves (r,c)=(0,0). frames_of(board) with 3x3 → [(0,0)] → returns 0 ✓. So if the board is 3x3, my model restores 0. The mismatch says my prediction is 1 (if the format is "predicted->real: 1->0"). So my base_of returned 1 → (0,0) not in frames_of → the board is not 3x3.
+L0036| 
+L0037|    So L1 is not 3x3. Then what size? If L1's frame is at (0,0) and the size is unknown, my fallback (scan for 0s) fails only when the frame is covered (player/crate on top). The mismatch happens when the player leaves a covered frame… if the player is on top of the frame, no visible 0 exists → frames_of=[] → 1. Exactly the observed bug. So L1's size ≠ 3x3. Could be 4x4!
+L0038| 
+L0039|    Fix: make frames_of robust: in addition to scanning for visible 0s, also remember positions where 0 was previously seen? The checker calls step() per move with the real board; I can track frame positions across calls in a module-level cache: when I see a 0 at some position, remember it for that board size… but L2 also has a frame; a cache keyed on (H,W) will work: L1 size (unknown, but consistent within L1), L2 = (5,5). L1's first board (pre-move): if the frame (0,0) is visible as 0 (at the start the player isn't on top of it) → cache (H1,W1)→(0,0) ✓. Then all covered-frame cases resolve.
+L0040| 
+L0041|    Also, won() for L1: a crate on the frame → (0,0) cache. And "won is False after move 99" — if that's L2's starting board, there's nothing to do.
+L0042| 
+L0043|    Hmm wait, but actually, is L1 really not 3x3? Let me re-verify the assumption from another angle: my won() currently returns False for 3x3 crate@(0,0)… the L1 winning board — I don't know the size. Well: let me implement the cache; if L1 is 3x3 the cache is harmless.
+L0044| 
+L0045| 4. Also, the player's tile on the frame displays as 7 (observed in L2 at (2,0): the grid shows 7 ✓ my {0:7} ✓).
+L0046| 
+L0047| Let me implement the frame cache:
+L0048| 
+L0049| ```python
+L0050| _FRAMES = {}  # (H,W) -> set of (r,c)
+L0051| def frames_of(board):
+L0052|     H, W = len(board), len(board[0])
+L0053|     key = (H, W)
+L0054|     if key not in _FRAMES:
+L0055|         _FRAMES[key] = set()
+L0056|     for r in range(H):
+L0057|         for c in range(W):
+L0058|             if board[r][c] == 0:
+L0059|                 _FRAMES[key].add((r, c))
+L0060|     # level-specific fallback for levels where frame is never visible?
+L0061|     if not _FRAMES[key]:
+L0062|         if (H, W) == (3, 3):
+L0063|             _FRAMES[key] = {(0, 0)}
+L0064|         elif (H, W) == (5, 5):
+L0065|             _FRAMES[key] = {(2, 0)}
+L0066|     return list(_FRAMES[key])
+L0067| ```
+L0068| 
+L0069| Note: L2's frame (2,0) is visible at start ✓. L1: visible at start (assuming the player doesn't start on the frame).
+L0070| 
+L0071| However, one subtle point: could there be two frames in one level? L1: one at (0,0)? The cache can handle multiple.
+L0072| 
+L0073| Also the crate-on-frame value: in L1, if the crate is on the frame, does it show as 3? If so, no problem. If a special value, the checker will tell me.
+L0074| 
+L0075| Now, plan() for the current board (L2 start): my step() handles all normal moves here. The plan should find the route: player (0,4) → (1,3) dark, 2 west pushes, walk to (0,0), push south, win. Let me run plan().
+L0076| 

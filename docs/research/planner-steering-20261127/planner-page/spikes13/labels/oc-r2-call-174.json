@@ -1,0 +1,22 @@
+{"file": "oc-r2-call-174.txt",
+ "summary": "Traces the 158-action planner route by hand move by move, finds that the hand trace seems not to win, suspects the planner and won(), then decides its own trace is wrong and keeps playing the plan.",
+ "segments": [
+  {"l0": 1, "l1": 30, "label": "HAND_PLANNING", "note": "checks plan's first actions against board"},
+  {"l0": 31, "l1": 153, "label": "HAND_PLANNING", "note": "traces plan move by move, crate and player"},
+  {"l0": 154, "l1": 167, "label": "HAND_PLANNING", "note": "traces column 8 crate pushes"},
+  {"l0": 168, "l1": 218, "label": "HAND_PLANNING", "note": "traces actions 55 to 114"},
+  {"l0": 219, "l1": 258, "label": "HAND_PLANNING", "note": "traces actions 113 to 150"},
+  {"l0": 259, "l1": 300, "label": "HAND_PLANNING", "note": "notes plan seems to end without push"},
+  {"l0": 301, "l1": 465, "label": "HAND_PLANNING", "note": "numbers all 158 plan actions"},
+  {"l0": 466, "l1": 470, "label": "SOLVER", "note": "questions whether planner output is right"},
+  {"l0": 471, "l1": 633, "label": "HAND_PLANNING", "note": "re-traces full plan move by move"},
+  {"l0": 634, "l1": 646, "label": "SOLVER", "note": "suspects planner or won() is wrong"},
+  {"l0": 647, "l1": 663, "label": "HAND_PLANNING", "note": "re-checks pushes at actions 6 to 24"},
+  {"l0": 664, "l1": 686, "label": "SOLVER", "note": "reads won() code, finds it False"},
+  {"l0": 687, "l1": 733, "label": "HAND_PLANNING", "note": "re-traces actions 18 to 70"},
+  {"l0": 734, "l1": 788, "label": "HAND_PLANNING", "note": "traces actions 71 to 108"},
+  {"l0": 789, "l1": 822, "label": "HAND_PLANNING", "note": "traces actions 74 to 112"},
+  {"l0": 823, "l1": 886, "label": "HAND_PLANNING", "note": "tracks crate positions across actions"},
+  {"l0": 887, "l1": 898, "label": "HAND_PLANNING", "note": "traces actions 150 to 158"},
+  {"l0": 899, "l1": 908, "label": "OTHER", "note": "decides to keep playing plan"}
+ ]}

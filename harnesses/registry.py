@@ -5,9 +5,10 @@ from harnesses.avo.harness import AVO
 from harnesses.base import Harness
 from harnesses.agentic.harness import AGENTIC
 from harnesses.harness2.harness import HARNESS2
-from harnesses.planner.harness import PLANNER
+from harnesses.planner_check.harness import PLANNER_CHECK
+from harnesses.planner_loop.harness import PLANNER_LOOP
 
-HARNESSES: dict[str, Harness] = {harness.id: harness for harness in (AGENTIC, AVO, HARNESS2, PLANNER)}
+HARNESSES: dict[str, Harness] = {harness.id: harness for harness in (AGENTIC, AVO, HARNESS2, PLANNER_LOOP, PLANNER_CHECK)}
 HARNESS_IDS = tuple(HARNESSES)
 SPEC_SCHEMA = "run-spec-v3"
 # Harness ids before run-spec-v3.

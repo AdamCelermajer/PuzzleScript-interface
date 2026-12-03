@@ -1,15 +1,14 @@
 """Runs the model's rule file, in a process of its own: ``python -I rules_worker.py < job.json``.
 
 Standard library only, so it runs under ``python -I`` (no project imports, no current folder on the
-path). The job is JSON on stdin: {"code": <rules.py>, "task": "check" | "plan" | "predict" | "same", ...};
+path). The job is JSON on stdin: {"code": <rules.py>, "task": "check" | "plan", ...};
 the answer is JSON on stdout. The caller (rules.py) kills the process after a time limit;
 the tasks also watch their own time and return what they have.
 
 The rule file defines ``step(board, action)`` (the next board, or None for "no rule for this") and
 ``won(board)``; optionally ``ACTIONS`` (the actions the planner may use) and ``view(board)`` (the board
 as compared: predicted and observed boards are equal when their views are equal). Helpers are put in
-its namespace: copy, find, count, inside. For ``plan`` the job may also carry the model's plan.py
-(``plan_code``), whose ``plan(board)`` then replaces the built-in search (``custom_plan``).
+its namespace: copy, find, count, inside.
 
 A best-effort sandbox, not a security boundary: the agent has a shell in its own folder anyway, so this only
 keeps a rule file from reaching files, processes or the network by accident or by the known routes.
@@ -28,7 +27,7 @@ keeps a rule file from reaching files, processes or the network by accident or b
   names in the namespace, and ``type(x)`` of a class gives that checked type, not a real metaclass;
   dataclasses.dataclass takes only identifiers as field names, the classes of namedtuple and of
   the enum functional API belong to the model's module;
-- the helpers and ``search`` are defined in a namespace of their own, and this file's module is taken out of
+- the helpers are defined in a namespace of their own, and this file's module is taken out of
   sys.modules before the model's code runs, so nothing the model can reach without a dunder, or name,
   holds this file's globals (sys, json, ...).
 
@@ -45,7 +44,6 @@ import collections
 import dataclasses
 import keyword
 import functools
-import heapq
 import io
 import json
 import operator
@@ -105,7 +103,7 @@ def refused_name(name, read: bool = False) -> bool:
 def checked_name(name, read: bool = False):
     if refused_name(name, read):
         shown = name if type(name) is str else f"of type {type(name).__name__}"
-        raise AttributeError(f"the attribute {shown} is not allowed in rules.py or plan.py"
+        raise AttributeError(f"the attribute {shown} is not allowed in rules.py"
                              + (" (use type(x) instead)" if name == "__class__" else ""))
     return name
 
@@ -194,7 +192,7 @@ def field_names_checked(cls):
     """The names of a class's fields, as dataclasses reads them, must be identifiers: they are put into code."""
     for name in vars(cls).get("__annotations__", {}):
         if type(name) is not str or not name.isidentifier() or keyword.iskeyword(name):
-            raise ValueError(f"field name {name!r} is not allowed in rules.py or plan.py")
+            raise ValueError(f"field name {name!r} is not allowed in rules.py")
         checked_name(name)
     return cls
 
@@ -247,11 +245,11 @@ def module_copy(name: str) -> types.ModuleType:
 
 def safe_import(name, globals=None, locals=None, fromlist=(), level=0):  # noqa: A002 - __import__'s signature
     if type(name) is not str or level or name not in SAFE_MODULES:
-        raise ImportError(f"import {name} is not allowed in rules.py or plan.py (allowed: {', '.join(SAFE_MODULES[1:])})")
+        raise ImportError(f"import {name} is not allowed in rules.py (allowed: {', '.join(SAFE_MODULES[1:])})")
     module = module_copy(name)
     for item in fromlist or ():
         if item != "*" and (type(item) is not str or item.startswith("_") or not hasattr(module, item)):
-            raise ImportError(f"cannot import {item} from {name} in rules.py or plan.py")
+            raise ImportError(f"cannot import {item} from {name} in rules.py")
     return module if fromlist else module_copy(name.split(".")[0])
 
 
@@ -349,7 +347,7 @@ SOURCES: dict[str, list[str]] = {}  # each model file's lines (compiled from str
 
 
 def short_error(exc: BaseException) -> str:
-    """The exception and the line of the model's file (rules.py or plan.py) it came from."""
+    """The exception and the line of the model's file (rules.py) it came from."""
     frames = [frame for frame in traceback.extract_tb(exc.__traceback__) if frame.filename in SOURCES]
     if not frames:
         return f"{type(exc).__name__}: {exc}"
@@ -468,47 +466,33 @@ def check(rules: Rules, job: dict) -> dict:
     return summary()
 
 
-def search_boards(rules: Rules, start, goal, actions: list[str], max_states: int, deadline: float,
-                  heuristic=None, goal_name: str = "won()") -> dict:
-    """Search with the rule file's ``step`` from ``start`` to a board ``goal`` accepts.
-
-    Without ``heuristic``: breadth first, every sequence of actions shortest first. With it: boards with the
-    lowest moves-so-far + heuristic(board) first. Until ``max_states`` different boards or ``deadline``; no
-    depth limit. Reports how often ``step`` returned None per action (the search cannot pass a None) and,
-    breadth first, when a limit stops it, the plan length it searched completely.
-    """
+def search_boards(rules: Rules, start, goal, actions: list[str], max_states: int, deadline: float) -> dict:
+    """Search with the rule file's ``step`` from ``start`` to a board ``goal`` accepts: breadth first, every
+    sequence of actions shortest first, until ``max_states`` different boards or ``deadline``; no depth limit.
+    Reports how often ``step`` returned None per action (the search cannot pass a None) and, when a limit stops
+    it, the plan length it searched completely."""
     try:
         if goal(copy(start)):
-            return {"ok": True, "found": True, "plan": [], "boards": [], "explored": 1,
-                    "note": f"{goal_name} is already True"}
+            return {"ok": True, "found": True, "plan": [], "boards": [], "explored": 1, "note": "won() is already True"}
     except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": f"{goal_name} failed: " + short_error(exc)}
+        return {"ok": False, "error": "won() failed: " + short_error(exc)}
     parents: dict = {key(start): None}
     depth: dict = {key(start): 0}
     queue = deque([start])
-    heap: list = []
     changed = {action: 0 for action in actions}   # how often each action changed a board in the search
     nones = {action: 0 for action in actions}     # how often step returned None, per action
     errors: list[str] = []
     limit, complete = "", 0
-    if heuristic is not None:
-        heap.append((0, 0, start))
-    order = 0
-    while queue if heuristic is None else heap:
-        board = queue[0] if heuristic is None else heap[0][2]
-        if heuristic is None:
-            complete = depth[key(board)]  # every plan of this many moves or fewer has been tried
+    while queue:
+        board = queue[0]
+        complete = depth[key(board)]  # every plan of this many moves or fewer has been tried
         if len(parents) >= max_states:
             limit = f"stopped at {max_states:,} boards"
             break
         if time.monotonic() > deadline:
             limit = "stopped at the time limit"
             break
-        if heuristic is None:
-            queue.popleft()
-        else:
-            heapq.heappop(heap)
-        here = depth[key(board)]
+        queue.popleft()
         for action in actions:
             try:
                 after = rules.step(board, action)
@@ -526,12 +510,12 @@ def search_boards(rules: Rules, start, goal, actions: list[str], max_states: int
             if state in parents:
                 continue
             parents[state] = (key(board), action)
-            depth[state] = here + 1
+            depth[state] = complete + 1
             try:
                 done = bool(goal(copy(after)))
             except Exception as exc:  # noqa: BLE001
                 if len(errors) < 2:
-                    errors.append(f"{goal_name}: {short_error(exc)}")
+                    errors.append(f"won(): {short_error(exc)}")
                 done = False
             if done:
                 moves, boards, cursor = [], [], state
@@ -542,19 +526,9 @@ def search_boards(rules: Rules, start, goal, actions: list[str], max_states: int
                     cursor = previous
                 return {"ok": True, "found": True, "plan": moves[::-1], "boards": boards[::-1],
                         "explored": len(parents), "errors": errors}
-            if heuristic is None:
-                queue.append(after)
-            else:
-                try:
-                    cost = here + 1 + float(heuristic(copy(after)))
-                except Exception as exc:  # noqa: BLE001
-                    if len(errors) < 2:
-                        errors.append(f"heuristic: {short_error(exc)}")
-                    cost = here + 1
-                order += 1
-                heapq.heappush(heap, (cost, order, after))
+            queue.append(after)
     return {"ok": True, "found": False, "explored": len(parents), "exhausted": not limit, "limit": limit,
-            "complete_depth": complete if heuristic is None else None, "deepest": max(depth.values()),
+            "complete_depth": complete, "deepest": max(depth.values()),
             "never_changed": [action for action in actions if not changed[action]],
             "nones": {action: count for action, count in nones.items() if count},
             "unmodelled": [action for action in actions if nones[action] and not changed[action]],
@@ -562,10 +536,7 @@ def search_boards(rules: Rules, start, goal, actions: list[str], max_states: int
 
 
 def plan(rules: Rules, job: dict) -> dict:
-    """Breadth-first search from the board to one ``won`` accepts (``search_boards``), or, when the job
-    carries the model's plan.py, its own ``plan(board)`` (``custom_plan``)."""
-    if job.get("plan_code") is not None:
-        return custom_plan(rules, job)
+    """Breadth-first search from the board to one ``won`` accepts (``search_boards``)."""
     if not callable(rules.won_fn):
         return {"ok": True, "found": False, "no_goal": True}
     actions = rules.actions if rules.actions is not None else list(job["actions"])
@@ -574,106 +545,7 @@ def plan(rules: Rules, job: dict) -> dict:
                          int(job.get("max_states", 100_000)), deadline)
 
 
-def custom_plan(rules: Rules, job: dict) -> dict:
-    """Run the model's plan.py: ``plan(board)`` returns a list of actions (or None for none found). It runs in
-    the rule file's namespace, so step, won and the helpers are there, plus ``search(board, goal,
-    heuristic=None)``: ``search_boards`` with the model's goal, which returns the actions or None. What it
-    returns is replayed with ``step``; it need not end where won() is True (a sub-goal)."""
-    actions = rules.actions if rules.actions is not None else list(job["actions"])
-    max_states = int(job.get("max_states", 100_000))
-    deadline = time.monotonic() + float(job.get("seconds", 10))
-    searches: list[dict] = []
-
-    def search(board, goal, heuristic=None):
-        result = search_boards(rules, [list(row) for row in board], goal, actions, max_states, deadline,
-                               heuristic, goal_name="goal")
-        searches.append({k: result.get(k) for k in ("found", "explored", "limit", "errors", "error")})
-        return list(result["plan"]) if result.get("found") else None
-
-    code = str(job["plan_code"])
-    SOURCES["plan.py"] = code.splitlines()
-    printed = io.StringIO()
-    answer: dict = {"ok": True, "custom": True}
-    saved, sys.stdout = sys.stdout, printed  # what plan.py prints, at its top level too
-    try:
-        problems = scan(code)[1]
-        if problems:
-            raise PermissionError("plan.py may not use files, processes, the network or these names: "
-                                  + refusal(problems))
-        rules.namespace["search"] = isolated(search, "search")
-        exec(compile(code, "plan.py", "exec", dont_inherit=True), rules.namespace)
-        plan_fn = rules.namespace.get("plan")
-        if not callable(plan_fn):
-            raise ValueError("plan.py defines no plan(board)")
-        value = plan_fn(copy(job["board"]))
-    except Exception as exc:  # noqa: BLE001 - the model's code may raise anything
-        answer.update(ok=False, error="plan.py failed: " + short_error(exc))
-    else:
-        if value is None:
-            answer.update(found=False)
-        elif not isinstance(value, (list, tuple)) or not all(isinstance(a, str) for a in value):
-            answer.update(ok=False, error=f"plan(board) returned {type(value).__name__}, not a list of action names")
-        else:
-            names = [str.upper(action) for action in value]  # plain str, any case, as play reads them
-            answer.update(found=True, plan=names, **replay(rules, job["board"], names, actions, job.get("reset_board")))
-    finally:
-        sys.stdout = saved
-    answer.update(printed=printed.getvalue()[-1500:], searches=searches[-3:], search_count=len(searches))
-    return answer
-
-
-def replay(rules: Rules, board, plan_actions: list[str], actions: list[str], reset_board=None) -> dict:
-    """Where the rule file's ``step`` takes a plan: the last board, whether won() holds there, and the first
-    move it cannot follow (an unknown action, a None or an error). RESET gives ``reset_board`` (the board the
-    level started on), as the game does."""
-    board, stop = [list(row) for row in board], None
-    for index, action in enumerate(plan_actions, 1):
-        if action == "RESET" and reset_board is not None:
-            board = [list(row) for row in reset_board]
-            continue
-        if action not in actions:
-            stop = f"move {index} ({action}) is not one of the actions {', '.join(actions)}"
-            break
-        try:
-            after = rules.step(board, action)
-        except Exception as exc:  # noqa: BLE001
-            stop = f"move {index} ({action}): {short_error(exc)}"
-            break
-        if after is None:
-            stop = f"move {index} ({action}): step returned None"
-            break
-        board = after
-    try:
-        won = bool(rules.won(board)) if callable(rules.won_fn) else None
-    except Exception as exc:  # noqa: BLE001
-        won, stop = None, stop or f"won() failed: {short_error(exc)}"
-    return {"final": board, "won": won, "stop": stop}
-
-
-def predict(rules: Rules, job: dict) -> dict:
-    """The boards the rule file predicts along a sequence of actions (stops at the first None)."""
-    board, boards = [list(row) for row in job["board"]], []
-    for action in job["actions"]:
-        try:
-            after = None if action == "RESET" else rules.step(board, action)
-        except Exception as exc:  # noqa: BLE001
-            return {"ok": True, "boards": boards, "error": short_error(exc)}
-        if after is None:
-            break
-        boards.append(after)
-        board = after
-    return {"ok": True, "boards": boards}
-
-
-def same(rules: Rules, job: dict) -> dict:
-    """Whether each (predicted, observed) pair is equal as the rule file's view sees them."""
-    try:
-        return {"ok": True, "same": [rules.same(p, o) for p, o in job["pairs"]]}
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": short_error(exc)}
-
-
-TASKS = {"check": check, "plan": plan, "predict": predict, "same": same}
+TASKS = {"check": check, "plan": plan}
 
 
 def pin_enum_module() -> None:

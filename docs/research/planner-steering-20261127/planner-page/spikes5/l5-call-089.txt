@@ -1,0 +1,223 @@
+# lean-loop call 89 | move 50 | level 2 | 6847 thinking tokens | 222 lines
+L0001| The budget got reset from 50 to 100, with 50 actions remaining. Still on level 2. Let me reconsider.
+L0002| 
+L0003| Current board:
+L0004| ```
+L0005| r0: 1 1 1 1 7   <- player (0,4)
+L0006| r1: 1 2 8 2 1
+L0007| r2: 0 1 1 2 1   <- pad (2,0)
+L0008| r3: 1 4 2 2 1   <- checker (3,1)
+L0009| r4: 1 1 1 1 1
+L0010| ```
+L0011| 
+L0012| Facts about level 2 so far:
+L0013| 1. Player (1,4)→(1,3) dark: blocked (move 28).
+L0014| 2. Player (0,3)→(1,3) dark: blocked (move 32).
+L0015| 3. Pushing box 8 at (1,2) downward: player (0,2), A2: failed (move 34).
+L0016| 4. Player on pad (2,0): no win (moves 38, 44).
+L0017| 5. Player on checker (3,1): no win (moves 40, 42).
+L0018| 6. Pad→checker, checker→pad, pad→checker→pad: no win.
+L0019| 7. Return to start position (0,4): no win (move 50).
+L0020| 
+L0021| Unresolved questions:
+L0022| - Can the box be pushed upward? Untested.
+L0023| - Can the player enter dark tiles other than (1,3)? Untested! All dark-entry attempts have been against (1,3) only.
+L0024| - What is the win condition?
+L0025| 
+L0026| With 50 new actions, I can do proper experiments. Let me plan the experiments carefully.
+L0027| 
+L0028| Experiment 1: Test dark entry at (3,2) (a different dark tile).
+L0029| Player is at (0,4). Route to (3,2): need to get to (3,2). Adjacent cells of (3,2): (2,2) white, (3,1) checker, (3,3) dark, (4,2) white.
+L0030| Path: (0,4)→(0,3)→(0,2)→(0,1)→(0,0)→(1,0)→(2,0)→(2,1)→(2,2)→(3,2)? That's 9 moves. Or: (0,4)→(1,4)→(2,4)→(3,4)→(4,4)→(4,3)→(4,2)→(3,2): 7 moves. Then test entry… wait, that route enters (3,2) from below (4,2)→(3,2): that itself is a dark-entry test! 7 actions: A2, A2, A2, A3, A3, A3, A2?? Let me trace: player (0,4). A2→(1,4). A2→(2,4). A2→(3,4). A3→(4,4)?? No, A3 is left: (3,4)→(3,3)?? That's dark! Wrong.
+L0031| 
+L0032| Let me retrace: player (0,4).
+L0033| - A2: (0,4)→(1,4) ✓ white.
+L0034| - A2: (1,4)→(2,4) ✓ white.
+L0035| - A2: (2,4)→(3,4) ✓ white.
+L0036| - A3: (3,4)→(3,3) dark — that's a dark-entry test but a different one. I wanted to go via (4,4).
+L0037| - Correctly: A2×3 to (3,4), then A2 → (4,4) (4th A2), A3 → (4,3), A3 → (4,2), A1 → (3,2)?? (4,2)→up→(3,2) dark entry. Total: A2,A2,A2,A2,A3,A3,A1 = 7 actions. If the player enters (3,2) (grid shows 5 or a composite value): dark is generally walkable → my (1,3) data was anomalous → re-explore everything. If blocked at (3,2): dark is (consistently) impassable.
+L0038| 
+L0039| Hmm wait, actually there's a shorter dark test: from (0,4): A2 (1,4), A2 (2,4), A2 (3,4), A2 (4,4), A3 (4,3), A3 (4,2), A1 (3,2). Yeah, 7.
+L0040| 
+L0041| Alternatively, test the dark (1,3) again first to check reproducibility: from (0,4): A2 (1,4), A3 → (1,3): 2 actions. If it's blocked again → consistent. Then (3,2) test: from (1,4): A2 (2,4), A2 (3,4), A2 (4,4), A3 (4,3), A3 (4,2), A1 (3,2): 6 more, total 8.
+L0042| 
+L0043| Hmm, 8 actions for the dark question. Worth it? The (1,3) blockage was observed twice under different approach directions (left from (1,4), down from (0,3)). A third test at (1,3) adds little. A test at a different dark tile (3,2) adds real info (could it be that (1,3) is specifically a "spike"?). Let's go directly to (3,2): 7 actions.
+L0044| 
+L0045| Experiment 2 (if dark is confirmed impassable): Test box 8 upward push: player needs to be at (2,2). From current (0,4): (0,4)→(0,3)→(0,2)→(0,1)→(0,0)→(1,0)→(2,0)→(2,1)→(2,2): 8 moves + 1 push = 9. Or via the right side: (1,4), (2,4), (2,3)?? Dark. Via the bottom: (4,4)…(2,2) is adjacent to (2,1), (3,2) dark, (1,2) box, (2,3) dark. Entry to (2,2) is only from (2,1) (or (3,2) dark, (2,3) dark, (1,2) box). From (2,1): entry from (2,0) pad, (3,1) checker, (1,1) dark, (2,2). So the route: (0,4)→(0,3)→(0,2)→(0,1)→(0,0)→(1,0)→(2,0)→(2,1)→(2,2)→A1 push: 9 actions.
+L0046| 
+L0047| What does the result of experiment 2 tell us?
+L0048| - If the box moves to (0,2): box 8 is pushable (upward). Then the earlier downward push failure was… weird (direction-dependent?). Then the box is at (0,2), player at (1,2). Box is in row 0: can only move left/right along row 0: (0,1), (0,0), (0,3), (0,4). To get the box to pad (2,0): need to push down at some point: box (0,0)→(1,0): player needs to be at (-1,0) ✗. Box (0,1)→(1,1)?? (1,1) is dark — can the box enter dark? If dark is impassable to the player, maybe the box can enter dark?? Untested. Box (0,1)→(1,1) dark: push down, player (−1,1) ✗. Damn. Box (0,2)→(1,2) dark?? That's the box's original position… wait, if the box went (1,2)→(0,2), then (1,2) is the box's old cell — what's the floor under the box? If (1,2) is dark (the box's interior suggested that), then box (0,2)→(1,2) dark: push down, player (−1,2) ✗. Unsolvable. So upward push success = box trapped in row 0 = level loss (unless there's some other mechanic). But it would confirm the box is pushable.
+L0049| - If the box doesn't move: box 8 is immovable (or upward push is blocked the same way).
+L0050| 
+L0051| Given that "box on pad" seems unwinnable (proven under current constraints), and pad/checker/goal-position/sequence goals have been ruled out… if the box is immovable and dark is impassable, what goals are even possible?? Maybe I should seriously reconsider the possibility that dark is passable but (1,3) is special.
+L0052| 
+L0053| Wait, actually, let me reconsider moves 28 and 32 once more. Move 28: player (1,4), ACTION3 (left) → target (1,3) dark: no change. Move 32: player (0,3), ACTION2 (down) → target (1,3) dark: no change. Both no change.
+L0054| 
+L0055| Hmm, if ACTION3 wasn't left at move 28, and ACTION2 wasn't down at move 32… but I verified A3=left at move 31 ((0,4)→(0,3)) and A2=down at move 27 ((0,4)→(1,4)). Unless the mapping changed between moves?? That would be bizarre.
+L0056| 
+L0057| What if the game has a "cooldown" — you can't move in the same direction twice in a row? Move 27 A2 (down), move 28 A3 (left): different directions. Move 31 A3, move 32 A2: different. Move 33 A3 (after move 32 A2 failed): move 32 was A2, move 33 was A3: different. Hmm, what about consecutive successful same-direction moves: moves 35, 36 (A3, A3) — both succeeded! (0,2)→(0,1)→(0,0). So no same-direction cooldown.
+L0058| 
+L0059| What if the move failed because the target (1,3) is… a "trap" that kills the player? No, the game continued normally.
+L0060| 
+L0061| If the dark tiles are "frozen" and melt after N player moves?? Too fancy.
+L0062| 
+L0063| OK, one more thought: what if (1,3) is walkable but only from specific directions? Move 28: entered from the right (1,4)→(1,3): blocked. Move 32: from above (0,3)→(1,3): blocked. Remaining directions: from below (2,3) dark — player can't stand there; from left (1,2) box — player can't stand there. So (1,3) is untestable from other directions. Ugh.
+L0064| 
+L0065| So: (3,2) test (7 actions) is the key experiment. If (3,2) is enterable: dark is generally walkable, (1,3) is a one-off (or my action data was corrupted). Then: retest (1,3) from (2,3)?? If dark is walkable, (2,3) is also walkable… full re-exploration: if the player can walk on dark, level 2 is a sokoban where the box has to reach (2,0): box (1,2)→(2,2) [push down, player (0,2)] → wait, that push failed… if dark is walkable, why did the push fail?? The push failure is a separate mystery. Unless the push failed for a different reason: e.g., box 8 can't be pushed downward (direction-locked?), or box 8 is immovable.
+L0066| 
+L0067| Ugh, too many unknowns. Priorities with 50 actions:
+L0068| 1. Determine dark walkability at (3,2): 7 actions.
+L0069| 2. Determine box 8 pushability (upward push): 9 actions.
+L0070| 3. Then solve whatever the game actually is.
+L0071| 
+L0072| If dark is walkable and the box is pushable: sokoban is solvable: box (1,2)→(2,2)→(2,1)→(2,0) [push left, player (2,2)]… wait, pushing left from (2,2): player at (2,3) dark — walkable if dark is OK ✓. Total: ~9 (reposition) + 3 pushes + repositioning ≈ 15. No problem.
+L0073| 
+L0074| If dark is impassable and the box is pushable: box (1,2)→(2,2) [down failed earlier!]… contradiction — need to understand the push failure. If the box is pushable upward only?? Box (1,2)→(0,2)→(0,1)→(0,0): then stuck (can't push down from row 0). Level loss. So if dark is impassable, sokoban is unwinnable (proven) → goal is something else.
+L0075| 
+L0076| If the box is immovable: goal is unrelated to the box.
+L0077| 
+L0078| Let me also consider: if dark = wall and 8 = box (immovable while on dark), what if the box becomes movable if the player stands on the checker (activating a "magnet")… I was on the checker since move 42 (and 40) — the box didn't move (no auto-move). No.
+L0079| 
+L0080| If the box moves when the player pushes another object…? No other objects.
+L0081| 
+L0082| OK, one more: what if ACTION7 (undo) is part of the puzzle: "undo to bring the player back to the start"? ACTION7 undoes the last move — from current state, 18 undos would return to start (44−26 = 18 moves in L2; 18 > 6). No.
+L0083| 
+L0084| Actually, hmm, wait. I want to reconsider the possibility that the L2 grid value for "dark" is actually a different thing… value 2. In level 1, 2 was also the dark tile (crop tile_r1_c3 = solid dark, and my L1 model treated 2 as floor). Did the player stand on 2 in level 1? If my L1 replay was correct (18 moves predicted), and L1's 2 tiles were… I really don't remember the L1 board. If L1's player never entered a 2 tile, then "2 is walkable" was never verified in L1 either. Consistent with "2 = wall" across all levels!
+L0085| 
+L0086| If 2 = wall (impassable, box also can't enter): L1 was a normal sokoban with walls. L2: box 8 at (1,2) — if 8 is a wall variant (impassable, orange "crystal wall"?), then L2 has no box → goal is a player position. Ruled-out player-position goals: pad, checker, start, corner (not tested!), (4,4) (not tested!). Hmm! I didn't test (4,4) or other corners! With 50 actions, I can test the remaining cells: (4,4), (4,0), (2,2), (2,4), etc. "All four corners" goal: I visited (0,0) ✓, (0,4) ✓ (start + return), (4,0) ✗, (4,4) ✗. If goal = visit all four corners: go to (4,0) then (4,4): from (0,4): (0,3)…(4,0): (0,4)→(1,4)→(2,4)→(3,4)→(4,4) [4], →(4,3)→(4,2)→(4,1)→(4,0) [4 more] = 8 actions → visit all corners → if that's the goal, win! Or "player on (4,4)": 4 actions. Or "player on (4,0)": 8.
+L0087| 
+L0088| Hmm, wait, but is "four corners" or "(4,4)" a plausible generated goal? Honestly… let me think about what a procedurally generated 4-level puzzle game would do:
+L0089| - L1: sokoban basics.
+L0090| - L2: sokoban with walls + a "trick."
+L0091| - L3: sokoban harder.
+L0092| - L4: final.
+L0093| 
+L0094| Most likely: all levels are sokoban ("box onto pad"). The trick in L2 is the dark tiles. The most natural "trick" in a sokoban variant: **dark tiles are destructible — a box pushed into a dark tile breaks it (becomes floor)** — my H3! Under H3: box (1,2) [on dark? or on white?]…
+L0095| 
+L0096| Wait, wait. If (1,2) is white and the interior of box 8 is just a design (a dark center as the box's design — like an open-top crate), then box 8 = a normal box on white, and my push-down test failure was… hmm, no, the push failed. A normal box push to white should work.
+L0097| 
+L0098| Unless the push failed because of a bug in my action sequence — let me re-verify: move 34: player (0,2), ACTION2 (down). If the player was actually at (0,1) instead of (0,2) (misread the grid), then A2 → (1,1) dark → blocked (dark impassable)! And the grid after move 34: row0 `1 1 7 1 1` — 7 is at (0,2). Hmm, that's what the observation said. But what if the observation grid itself is one step stale?? I earlier verified that single moves are reflected correctly (moves 27, 30-33, 35-41 all showed the new position). So no.
+L0099| 
+L0100| Or the push at move 34: the player (0,2) pushed the box down: the box should go to (2,2). If (2,2) is actually a wall… the grid says 1 (white). The pixel scan (41) showed (2,2) as white (255,255,255). No.
+L0101| 
+L0102| So the push really did fail. A normal box on white should have moved. → 8 is not a normal box. → 8 = "box in a pit" / "locked box" / "wall variant."
+L0103| 
+L0104| Hmm, if 8 = "locked box" that becomes pushable after the player steps on the checker (a "key")?? I was on the checker (move 40). Was 8 pushable after that? Untested! Test: after stepping on the checker, push 8 downward. That's a testable hypothesis! From current (0,4): go to the checker (3,1): (0,4)→(0,3)→(0,2)→(0,1)→(0,0)→(1,0)→(2,0)→(3,0)→(3,1): 8 moves. Then to (0,2): (3,1)→(2,1)→(2,2)→(1,2)?? Box. (2,2)→(1,2) box. Route (3,1)→(2,1)→(1,1)?? Dark. (2,1)→(2,0)→(1,0)→(0,0)→(0,1)→(0,2): so (3,1)→(2,1) [A1]→(2,0) [A3]→(1,0) [A1]→(0,0) [A1]→(0,1) [A4]→(0,2) [A4]: 6 moves. Then A2 push: total 8+6+1 = 15. If the box moves after the checker: mechanic discovered! Then solve: box (2,2)→(2,1)→(2,0) pad: player route… ≈10 more. Total ≈25 < 50 ✓.
+L0105| 
+L0106| Alternatively, the "key" might be the pad (2,0): I was on the pad before and after the checker… at move 38 I was on the pad, then move 34?? No wait, move 34 (push failure) was before the pad visit (38). After the pad visit (38, 44), I never attempted the push again! So "box becomes pushable after pad visit" is also untested!! The two hypotheses (checker key, pad key) are both cheaply testable: from the current position, visit the checker, visit the pad, then push 8 down: route: (0,4)→(0,3)→(0,2)→(0,1)→(0,0)→(1,0)→(2,0) [pad visit, 6 moves] →(3,0)→(3,1) [checker, 2] →(2,1) [A1] →(2,2) [A4]?? Wait, (2,1)→(2,2) right ✓ →(1,2)?? Box. I need (0,2) to push down: from (2,2): (2,2)→(2,1)→(2,0)→(1,0)→(0,0)→(0,1)→(0,2): 6 more. Then A2 push: 1. Total: 6+2+1+6+1 = 16. If the box moves: win the mechanic.
+L0107| 
+L0108| But wait — what if the box needs both the pad and the checker (both keys)? My route visits both ✓.
+L0109| 
+L0110| Hmm, and another: what if the box becomes pushable only while standing on the checker/pad (temporary "power push")? Player (0,2) white pushing down failed (pre-pad/… wait, the move 34 push was before pad visit — at the time of move 34, had I visited the pad? Moves: 38 is the first pad visit. Move 34 < 38: no pad visit, no checker visit (40+). So at the time of the push failure, the player had visited neither. A "power push while standing on checker" hypothesis: player needs to be on the checker at the moment of pushing — the player pushing from (0,2) can't be on the checker. "Power push after visiting": testable with my 16-action route.
+L0111| 
+L0112| Also: "the pad needs to be visited first, then stand on the pad with the box on the pad"… no box movement, no.
+L0113| 
+L0114| OK, my experiment plan (50 actions):
+L0115| Phase 1 (dark walkability, 7 actions): (0,4)→(1,4)→(2,4)→(3,4)→(4,4)→(4,3)→(4,2)→(3,2)?? Wait, that's the route: A2, A2, A2, A2, A3, A3, A1 = 7 actions ending with an entry into (3,2).
+L0116| - If the player is at (3,2): dark is generally walkable → Phase 2A.
+L0117| - If blocked (player stays at (4,2)): dark is consistently impassable → Phase 2B.
+L0118| 
+L0119| Phase 2A (dark walkable): then retest (1,3) entry: from (3,2): (3,2)→(2,2) [A1]→(1,2)?? Box. (2,2)→(2,1)→(2,0)→(1,0)→(0,0)→(0,1)→(0,2)→(0,3)→(1,3)?? (0,3)→(1,3) down: 9 actions. Hmm, expensive. Or just proceed to sokoban: if dark is walkable, box 8… is 8 a pushable box? The push-down failure is still unexplained! If dark is walkable and the box is a normal box, the push should have worked. So under 2A, the box is either still unpushable (→ goal ≠ box on pad) or direction-locked (test upward push: player (2,2): from (3,2): A1 (2,2), A1 push: 2 actions).
+L0120| 
+L0121| Phase 2B (dark impassable): test box pushability after visiting pad+checker (16-action route from current position, but adjusted from wherever we are after Phase 1).
+L0122| 
+L0123| Hmm, wait. Actually, let me reconsider the whole thing again. Let me re-examine the L2 level design:
+L0124| 
+L0125| ```
+L0126| 1 1 1 1 7
+L0127| 1 2 8 2 1
+L0128| 0 1 1 2 1
+L0129| 1 4 2 2 1
+L0130| 1 1 1 1 1
+L0131| ```
+L0132| 
+L0133| Dark walls: (1,1), (1,3), (2,3), (3,2), (3,3). Box/8: (1,2). Checker: (3,1). Pad: (2,0). Start: (0,4).
+L0134| 
+L0135| If dark = wall, 8 = wall variant: the walkable area = everything else. The box is a red herring?? Then the goal is a player position. Unvisited special positions: none… all cells: white cells are visited: (0,0-4), (1,0), (1,4), (2,0-2), (2,4), (3,0), (3,1), (3,4), (4,0-4)? Wait, did I visit (4,0)? Move 41: (4,1). (4,0): unvisited? Let me check the moves: the player's L2 positions in order: (0,4) start, (1,4), [blocked (1,3)], [blocked (1,3)], (0,4), (0,3), [blocked (1,3)], (0,2), [push failed], (0,1), (0,0), (1,0), (2,0), (3,0), (3,1), (4,1), (3,1), (2,1), (2,0), (1,0), (0,0), (0,1), (0,2), (0,3), (0,4). Visited white cells: (0,0), (0,1), (0,2), (0,3), (0,4), (1,0), (1,4), (2,0), (2,1), (2,4)? No — (2,4)? Move 27: (0,4)→(1,4) only. Did I ever go to (2,4)? No! Visited: (2,0), (2,1) only. (3,0), (3,1), (4,1) only. So unvisited walkable cells: (2,2), (2,4), (3,4), (4,0), (4,2), (4,3), (4,4), (1,4) ✓ visited, (2,4) no… let me list all 25:
+L0136| r0: (0,0)✓ (0,1)✓ (0,2)✓ (0,3)✓ (0,4)✓
+L0137| r1: (1,0)✓ (1,1) dark (1,2) box (1,3) dark (1,4)✓
+L0138| r2: (2,0)✓ (2,1)✓ (2,2)✗ (2,3) dark (2,4)✗
+L0139| r3: (3,0)✓ (3,1)✓ (3,2) dark (3,3) dark (3,4)✗
+L0140| r4: (4,0)✗ (4,1)✓ (4,2)✗ (4,3)✗ (4,4)✗
+L0141| Unvisited: (2,2), (2,4), (3,4), (4,0), (4,2), (4,3), (4,4).
+L0142| 
+L0143| "Visit all walkable cells" goal: need to visit those 7: (2,2), (2,4), (3,4), (4,0), (4,2), (4,3), (4,4). Route from (0,4): (1,4) [1], (2,4) [2], (3,4) [3], (4,4) [4], (4,3) [5], (4,2) [6], (4,1) [7], (4,0) [8], (3,0) [9], (2,0) [10], (2,1) [11], (2,2) [12]: 12 actions → all visited → if that's the goal, win! And this route also serves as the dark-entry test? No — this route avoids dark. Hmm.
+L0144| 
+L0145| Interesting: "visit all walkable cells" (a maze-coverage goal) is plausible as a generated puzzle! And cheaply testable (12 actions). If I complete coverage and it doesn't win, I've learned nothing new… hmm.
+L0146| 
+L0147| Let me rank the hypotheses by (plausibility × testability):
+L0148| 1. Sokoban with a hidden mechanic (box breaks dark / dark passable after X): L1-consistent theme (box→pad). Test: push test after checker/pad visit (≈16) or dark entry test (7).
+L0149| 2. Visit all walkable cells: test 12.
+L0150| 3. Player on (4,4) / four corners: test 4-8.
+L0151| 4. Something else entirely.
+L0152| 
+L0153| Actually — wait. I've been assuming the box can't reach the pad, but if 8 is a box, dark is a wall, and the win condition is "box on pad," and the intended solution is to push the box through the checker (4)?? What if the checker is walkable and the box can be pushed onto the checker, and the checker is passable for the box… no wait, the box's route to the pad is still blocked: the box needs (2,1) or (1,0) or (3,0). Box (1,2)→(2,2) [push down, player (0,2)] — that push failed. If the push works (e.g., after a key), then box (2,2)→(2,1) [push left, player (2,3) dark ✗]… still blocked. Box (2,2)→(3,2) dark ✗ (box onto wall? probably not). So even with a pushable box, the pad is unreachable (player can't stand on dark). So under "dark impassable," sokoban is dead. Period. The key mechanic would have to make dark passable for the player (e.g., checker switch → walls disappear!).
+L0154| 
+L0155| Checker switch hypothesis: step on checker → dark tiles turn to floor. When I stepped on the checker (moves 40, 42), the grid didn't change (dark stayed 2). So no. Pad switch? Stepped on the pad: no change. Both? No change. So no switch mechanic observed. Dead.
+L0156| 
+L0157| So the remaining serious candidates:
+L0158| A. Dark is passable (the (1,3) blockage is anomalous) → sokoban or a maze goal. Test: (3,2) entry (7).
+L0159| B. Box 8 becomes pushable after visiting pad/checker (a "key" mechanic without a visual change) → sokoban… but even then, the pad is unreachable (dark walls). Dead unless dark also opens. Hmm, dead.
+L0160| C. Visit-all-cells maze goal (12).
+L0161| D. Player-position goal at an untested cell: (4,4) (4), (4,0) (8), (2,2) (8), (2,4) (2), (3,4) (3), (4,2) (5), (4,3) (4).
+L0162| 
+L0163| Hmm, wait, actually, hold on. Let me reconsider the blockage at (1,3). Moves 28 and 32. What if those moves didn't fail — the game just didn't redraw?? No — move 28's observation: the grid was identical, including the 7 at (1,4). If the player had moved to (1,3) (dark, composite 5), the grid would show 5 at (1,3). It showed 2. The player really didn't move.
+L0164| 
+L0165| What if the player can't enter dark while the box is adjacent?? Move 28: box (1,2) is diagonal to (1,3)… not adjacent (adjacent cells of (1,3): (0,3), (2,3), (1,2), (1,4) — (1,2) is adjacent to (1,3)!! (left neighbor). Move 32: player (0,3), target (1,3): the box at (1,2) is still adjacent to (1,3). Hmm!! "Can't enter a dark tile adjacent to the box"?? That would be a weird rule. But interesting: to test, I'd enter (2,3) [adjacent to the box? (2,3)'s neighbors: (1,3), (3,3), (2,2), (2,4) — box (1,2) is not adjacent to (2,3)]. Hmm, but (2,3) is dark; entry from (2,4): player (1,4)→(2,4)→(2,3)?? Wait, that enters (2,3) from the right. Or (3,2) entry (neighbors: (2,2), (3,1), (3,3), (4,2) — box not adjacent) ✓ my Phase 1 test covers the "dark passable" case; the (2,3) test covers the adjacency weirdness.
+L0166| 
+L0167| I think I'm overthinking the weird rules. Let me run the experiments:
+L0168| 
+L0169| Exp 1 (7 actions): enter (3,2) via (4,2).
+L0170| Exp 2 (depends): if dark is blocked, test the box push after visiting pad+checker, and the corner/cell goals.
+L0171| 
+L0172| Actually, hmm, wait. Let me reconsider the budget allocation. 50 actions. The goal is to clear L2 (and L3, L4 — L3/L4 will probably need even more; the global budget is now 100, 50 used). So for L2 I should spend ≤ ~30-35, leaving 15-20 for L3+L4… tight, but L3 might be easier. Actually "50 of 100 actions remaining" — the total budget is 100, 50 used. L3+L4 probably need 20-40 total. So L2: ~20-30.
+L0173| 
+L0174| Priority experiments (L2):
+L0175| E1: (3,2) dark entry — 7 actions.
+L0176| E2: (1,3) retest from below? Not possible (needs (2,3) dark). Skip.
+L0177| E3: Box upward push test — 9 actions (player (2,2), A1).
+L0178| E4: Corner (4,4) — 4 actions (from (0,4)).
+L0179| E5: All-corners — 8 more after (4,4)… (4,4)→(4,3)→(4,2)→(4,1)→(4,0): 4.
+L0180| E6: (2,2) visit — 8 from start; 12 from (4,0)? (4,0)→(3,0)→(2,0)→(2,1)→(2,2): 4.
+L0181| E7: All-walkable-visit completion — after E5+E6: + (2,4), (3,4) visit…
+L0182| 
+L0183| Let me design a route that maximizes info per action:
+L0184| Route R: (0,4) →A2 (1,4) →A2 (2,4) →A2 (3,4) →A2 (4,4) [corner test E4: no win] →A3 (4,3) →A3 (4,2) →A1 (3,2)?? Dark entry test E1:
+L0185| - If the player is at (3,2): dark is walkable! Then: →A2 (4,2) →A3 (4,1) →A3 (4,0) [corner] →A1 (3,0) →A1 (2,0) [pad revisit] →A4 (2,1) →A4 (2,2) [visit] →A1 (1,2)?? Box. Stop. Total to here: 4+2+1+1+2+2+2 = let me count: A2, A2, A2, A2, A3, A3, A1 (3,2 entry), A2 (4,2), A3 (4,1), A3 (4,0), A1 (3,0), A1 (2,0), A4 (2,1), A4 (2,2): 14 actions, player at (2,2) = right below the box!!! Then A1: upward push test E3: box (1,2)→(0,2)?! 15 actions.
+L0186| - If the push works: box at (0,2), player at (1,2). Box is trapped in row 0… unless dark is walkable (it is, under this branch!) → box (0,2)→(1,2)?? That's back. Box (0,2)→(0,1)→(0,0)→(1,0)?? Push down at (0,0): player (−1,0) ✗. Still a dead end. Sokoban unwinnable even with dark walkable?? Wait no — with dark walkable, the box's route: the box is currently at (1,2)… under this branch I've already pushed the box up to (0,2) — mistake. The box at (0,2) can't reach the pad (row 0 dead end, and pushing down from row 0 needs the player at row −1). So E3 success = box trapped = sokoban loss. But at least I know the box is pushable.
+L0187| 
+L0188| Hmm, OK, wait, I keep going back and forth. Let me settle on the decision tree:
+L0189| 
+L0190| Step 1 (E1): 7 actions to test (3,2) dark entry.
+L0191| Branch A: dark is walkable.
+L0192|   → The (1,3) blockage is anomalous. Level is probably sokoban (box→pad), but the box's pushability is unknown (down push failed at move 34 — unexplained; retest: player (0,2), A2).
+L0193|   → From (3,2): go to (0,2): (3,2)→(2,2) A1, (2,2)→(2,1) A3, (2,1)→(2,0) A3, (2,0)→(1,0) A1, (1,0)→(0,0) A1, (0,0)→(0,1) A4, (0,1)→(0,2) A4: 7 actions (total 14). A2 push: (14→15).
+L0194|   → If the box moves down (1,2)→(2,2): box is pushable! Sokoban: box (2,2)→(2,1) [push left, player (2,3) dark, walkable]: player route (2,2)→(2,3)?? Wait, after the push the player is at (1,2). Route to (2,3): (1,2)→(1,3) [dark, walkable!] A3, (1,3)→(2,3) A2: 2. Push left A3: box (2,2)→(2,1), player (2,2). Push left A3: box (2,1)→(2,0) pad → win. Total: 15+2+2 = 19 actions.
+L0195|   → If the box doesn't move (down push fails again): the box is immovable even with dark walkable → sokoban dead → maze goal: continue the route: visit (4,4), (4,0), (2,2), (2,4), (3,4) [all-corners + all-walkable]: from (0,2): (0,3) A4, (0,4) A4, (1,4) A2, (2,4) A2, (3,4) A2, (4,4) A2, (4,3) A3, (4,2) A3, (4,1) A3, (4,0) A3, (3,0) A1, (2,0) A1, (2,1) A4, (2,2) A4: 14 more (total 29). All walkable visited → if that's the goal, win; otherwise continue thinking with ~21 actions left.
+L0196| Branch B: dark is blocked at (3,2) too (dark is consistently impassable).
+L0197|   → Sokoban dead (proven). Goal = player position or sequence or coverage.
+L0198|   → From (4,2) [where I'm stuck]: A3 (4,1), A3 (4,0) [corner test], A1 (3,0), A1 (2,0) [pad revisit], A4 (2,1), A4 (2,2), A1?? (2,2)→(1,2) box. Then A1 (3,1) checker, … corner (4,4): from (4,0): (4,1), (4,2), (4,3), (4,4): 4. So: A3, A3, A1, A1, A4, A4, (2,2 visit ✓), then back: A3 (2,1), A3 (2,0), A2 (3,0), A2 (4,0)?? Wait, I'm at (2,2): →A3 (2,1) →A3 (2,0) →A2 (3,0) →A2 (4,0) →A4 (4,1) →A4 (4,2) →A4 (4,3) →A4 (4,4): that's 11 more, total 7+11 = 18. All four corners visited ✓. If no win: coverage of (2,2), (4,0-4), (4,4) done; unvisited: (2,4), (3,4): from (4,4): A1 (3,4), A1 (2,4), then A1 (1,4)… 2 more: total 20. All walkable visited → coverage test complete. If no win: ~30 left for other ideas (e.g., ACTION7 tricks, RESET test, box adjacency weirdness…).
+L0199| 
+L0200| OK, this is a solid plan. Total worst case ~20-29 actions for L2 experiments. Let's execute.
+L0201| 
+L0202| Actually wait, one more consideration for Branch B: if dark is consistently impassable and the box is immovable, then maybe the goal involves ACTION7 (undo) or RESET — or the goal is "be at start at action 50"… I did return to start at action 50: no win. Hmm.
+L0203| 
+L0204| What if the win condition is "be on the pad when the action count hits a specific value"?? Bizarre. No.
+L0205| 
+L0206| What if there's a hidden box that appears under conditions (e.g., after visiting all white cells, a box appears on the checker)? Testable via the coverage route: after completing coverage, look at the grid for changes!
+L0207| 
+L0208| Good: the coverage route doubles as the "hidden box appearance" test. Let's go.
+L0209| 
+L0210| First 7 actions: A2, A2, A2, A2, A3, A3, A1 → ending with (3,2) dark entry (if passable) or blocked at (4,2).
+L0211| 
+L0212| Wait, let me re-verify the route from (0,4):
+L0213| - A2: (0,4)→(1,4) ✓ (white)
+L0214| - A2: (1,4)→(2,4) ✓
+L0215| - A2: (2,4)→(3,4) ✓
+L0216| - A2: (3,4)→(4,4) ✓ [corner (4,4) visited — if "player on (4,4)" is the goal, win here!]
+L0217| - A3: (4,4)→(4,3) ✓
+L0218| - A3: (4,3)→(4,2) ✓
+L0219| - A1: (4,2)→(3,2) — dark entry test.
+L0220| 
+L0221| Execute one at a time, checking the grid each time.
+L0222| 

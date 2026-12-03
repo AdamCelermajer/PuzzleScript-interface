@@ -1,0 +1,13 @@
+{"file": "react-r2-call-093.txt",
+ "summary": "After its earlier push left the box stuck at (1,0), it traced by hand that row 0 was unreachable from below, then found a longer box route to blue that avoids (0,0), and decided to test ACTION7 and reset.",
+ "segments": [
+  {"l0": 1, "l1": 10, "label": "HAND_PLANNING", "note": "route tracing from (2,3)"},
+  {"l0": 11, "l1": 23, "label": "HAND_PLANNING", "note": "reachability: row 0 unreachable"},
+  {"l0": 24, "l1": 44, "label": "HAND_PLANNING", "note": "box push options traced by hand"},
+  {"l0": 45, "l1": 90, "label": "HAND_PLANNING", "note": "dead-end proof; plan checked move by move"},
+  {"l0": 91, "l1": 94, "label": "OTHER", "note": "decides to test ACTION7"},
+  {"l0": 95, "l1": 130, "label": "RULES", "note": "retraces observations for blocked edges"},
+  {"l0": 131, "l1": 147, "label": "OTHER", "note": "reads board; ACTION7 then reset"},
+  {"l0": 148, "l1": 165, "label": "HAND_PLANNING", "note": "push orders for route avoiding (0,0)"},
+  {"l0": 166, "l1": 174, "label": "OTHER", "note": "decides ACTION7 test, then reset"}
+ ]}

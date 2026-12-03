@@ -43,6 +43,10 @@ RUN mkdir -p /opt/opencode-plugin && cd /opt/opencode-plugin \
 RUN curl -fsSL https://antigravity.google/cli/install.sh | bash -s -- --dir /usr/local/bin \
  && /usr/local/bin/agy --version
 
+# lean-loop's direct Claude API connection (agents/lean_loop_anthropic.py), version as uv.lock resolves it.
+# Its own layer after the others, so adding it does not rebuild (and re-fetch) the layers above.
+RUN /opt/venv/bin/pip install --no-cache-dir anthropic==2.15.0
+
 # Claude Code refuses --dangerously-skip-permissions as root: everything runs as `agent`.
 # ~/.config/antigravity points into the ~/.gemini volume so an agy login persists
 # wherever the CLI keeps its file-based token store.

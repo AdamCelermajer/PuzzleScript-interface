@@ -1,0 +1,443 @@
+# lean-loop call 269 | move 196 | level 4 | 18722 thinking tokens | 442 lines
+L0001| (4,3) box = orange frame, white center → box on plain white. No pad underneath.
+L0002| 
+L0003| So the only place the pad can be hidden is under the player at (0,3). Player's composite display is 5. In L1-3, player on pad = 7. But those were L1-3's composite system. In L4, the player composites are: 5=on dark, 6=on checkerboard, 7=on light (all confirmed in this level: P on (4,1) light was shown as 7 at start? Actually at start: "P=(4,0)..." hmm the handover had P=(4,0), box (4,1)... The grid at start of L4: from the FLOOR comment in rules.py: row4: . 1 4 1 1... player start (4,0) on light, box on (4,1). Initial grid (from handover history): "1 1 6 3 1 2..." no wait, that was after 2 pushes.
+L0004| 
+L0005| In this level we confirmed: P on (3,2) dark → 5 ✓; P on (4,2) checkerboard → 6 ✓; P on light → 7 (at start? and (5,3)? not yet). P on 9 → 5.
+L0006| 
+L0007| If 9 were the pad, would player-on-pad-9 display as 5 or 7? The pad composite rule from L1-3: "7 = player/white|pad". If pad overrides floor for composite purposes, then player on pad-on-9 should be 7. It's 5. So pad is not at (0,3)?? But then where is the pad?!
+L0008| 
+L0009| Wait... let me re-read world_model: "0 — pad: fixed target tile, walkable. Hidden while player is on it, reappears when player leaves." — "reappears when player leaves". Hmm, the pad tile itself disappears when player is on it (value → 7). When box is on it: unknown, but "does the pad hide under the box?" was listed as an open question!
+L0010| 
+L0011| So possible hiding spots: under box at (4,3) — box center shows white, not blue. So no.
+L0012| Under player at (0,3) — player displays as 5 not 7 → suggests not a pad...
+L0013| 
+L0014| Unless the 9 floor has its own player composite (5), which just happens to coincide with player-on-dark, and 9 is the pad. Hmm.
+L0015| 
+L0016| Hmm, wait a moment. Let me rethink the whole thing. Is the pad really not visible? Let me scan the whole board image again:
+L0017| 
+L0018| Row 0: dark dark dark [P on 9] dark...
+L0019| Row 1: dark dark dark white...
+L0020| ...
+L0021| 
+L0022| Is there a blue square anywhere? Looking at the full frame: no blue squares visible. The only blue is the player's body.
+L0023| 
+L0024| So the pad is hidden, under player or under box. Box's center is white → no pad under box (box shows floor under it). So pad must be under player at (0,3)!!
+L0025| 
+L0026| The composite number 5 vs 7 question: in this level, maybe the "player on 9" composite is 5 (coincidence with dark), or the game treats 9 as a pad and the composite is floor-based (dark-like → 5). Either way, the pad must be at (0,3): no other hiding spot, and the goal is "box on pad" — the pad is fixed at level start; (0,3) was 9 at level start and never moved; the only cell whose floor we've never seen empty... wait, we have seen (0,3) empty: at level start and throughout until move 195! It was displayed as 9, not 0 or blue.
+L0027| 
+L0028| Hmm! So (0,3) when empty shows "9" (dark-looking tile), not a blue pad. If it were the pad, the pad's appearance should be visible as 0/blue... unless the pad on 9 renders differently.
+L0029| 
+L0030| I'm getting confused. Let me re-derive from scratch.
+L0031| 
+L0032| Fact: goal = box on pad (verified in L1, strongly suggested in L2... L2 never completed. Handover says "levels=3/4" — so levels 2 and 3 were completed in a prior session I don't have the notes for. L2 and L3 completed, probably box-on-pad.)
+L0033| 
+L0034| This level (L4): where is the pad? Candidates:
+L0035| (a) (0,3), drawn as 9 — 9 might be "pad on dark" composite floor (pad placed on a dark tile?).
+L0036| (b) hidden under box at (4,3) — but box center is white. Actually wait, is that certain? "box center shows floor below" — that was about 8 = box on dark (center is dark). Box at (4,3) has white center = white floor. If pad were below, center would be blue (as pad is). Center is white → no pad at (4,3). Confirmed.
+L0037| (c) some tile that looks like plain light 1 but is actually a pad (pad hidden until... no, pad is visible as 0 at level start per L2; "track the pad from the level start grid").
+L0038| 
+L0039| Hmm wait, actually, in L2 the pad was visible as 0. In L1 the pad was at (0,0) and visible as 0 at start (from handover: "pad (0,0)"). So in this level too, the pad should be visible at start. The only non-plain tile at start was 9 at (0,3). So (0,3) = pad, drawn as 9!
+L0040| 
+L0041| So what is 9? In this level, the pad is drawn as 9 (dark-looking, or...?). Hmm, but the pad in L2 was blue. Different per level? L4's pad is drawn dark?? Strange but possible: "tile semantics appear to be per-level."
+L0042| 
+L0043| Or: 9 = pad-on-dark-floor composite: the pad is on top of a dark tile, rendering = dark with a pad overlay? But insp_pad shows pad as a full blue square... in L2 the pad was a standalone tile "0". If the pad were on a dark floor, maybe it renders as dark (9)?? And when player is on it → composite 5 (dark-family)?
+L0044| 
+L0045| Whatever the rendering semantics — functionally: pad is at (0,3). Goal = push box to (0,3). Consistent with handover's goal.
+L0046| 
+L0047| Now the mechanics:
+L0048| - 9/(0,3): player can enter from dark (dark→9 ✓), cannot exit to light (9→light ✗ tested), probably cannot be entered from light either (light→9 ✗ untested).
+L0049| - For the box to reach (0,3): the box is pushed from (1,3) up to (0,3). Push rule: "player step to the box's old cell is legal + box destination is in-bounds non-box cell" (per handover's verification). If box destination can be any cell, then box can go to (0,3) from (1,3) even though (0,3) is dark-family. Then player at (2,3) steps to (1,3) (light→light ✓), box (1,3)→(0,3). Goal.
+L0050| 
+L0051| But is that push rule correct? Handover says verified. L2's note: "8 (box on dark) did not move when pushed from player (0,2) to white below" — hmm, that was push of 8 (box on dark) down onto white: player (0,2) light stepping to (1,2)... wait that's box at (1,2)=8 on dark. Player at (0,2) light pushing down: step to (1,2) [box's old cell, dark] light→dark = illegal → push fails. Consistent with "push legal iff player step to box's old cell is legal". Box's destination was white (any cell OK) — couldn't test the box-destination legality since player step failed.
+L0052| 
+L0053| Hmm, so "box destination may be any in-bounds non-box cell" — was that actually verified by a successful push where box's destination differs in legality from old cell? L1: 5×5, all white, box on pad: push onto pad completed — pad is walkable. L2: box was pushed "dark→dark→white" (from world_model: "box inside room is pushable from inside (was pushed dark→dark→white)")! So in L2 the box was pushed dark→white: box destination = white, legal either way (white is walkable). And player step: from dark to box's old cell (dark→dark ✓). So box crossed from dark to white — box itself is not constrained by floor legality (destination white, that's fine — but white is legal so no test of "box can be on dark").
+L0054| 
+L0055| Key untested question: can the box be pushed to a dark-family destination (like 9 or 2)? From the verified rule (box destination is any cell), yes. The handover's "exhaustive analysis" assumed otherwise (box follows movement rules) and concluded 9 must be a door. But now 9 is not a door (9→light blocked, player composite is dark). And yet the level must be solvable, so the pad (0,3) must be reachable by box via a push into a dark-family tile. This directly supports "box destination is any in-bounds non-box cell" (box can be placed on dark/9).
+L0056| 
+L0057| Hmm wait, actually — or the box could reach (0,3) from the side: push box from (0,2) to (0,3)? Push right: player at (0,1) dark, step to (0,2) dark (legal, dark→dark ✓), box (0,2)→(0,3)=9. Box's destination (0,3) is dark-family — again requires box-destination freedom. Same requirement.
+L0058| 
+L0059| Or from (0,4) to the left: player at (0,5) dark, push left: box (0,4)→(0,3). Same requirement.
+L0060| 
+L0061| So the box must be pushable onto 9 (dark-family) regardless of path. This confirms the box-destination-freedom rule (good, consistent with handover's verification), and the only constraint is the player's step.
+L0062| 
+L0063| Now, let me find a complete plan with the player's current position P=(0,3), box B=(4,3).
+L0064| 
+L0065| Goal: push box from (4,3) to (0,3). Box must travel up column 3: (4,3)→(3,3)→(2,3)→(1,3)→(0,3). Each push is from below: player at (5,3) pushes to (4,3)... no wait, first push: box (4,3), player must be at (5,3) below it, push up: player steps to (4,3) (light→light ✓), box → (3,3) ✓ light. Then player (4,3), box (3,3): push up: player steps to (3,3) ✓, box → (2,3) ✓ light. Then player (3,3), box (2,3): push up: player steps to (2,3) ✓, box → (1,3) ✓. Then player (2,3), box (1,3): push up: player steps to (1,3) ✓ light→light, box → (0,3)=9: box's destination is any cell ✓. Box on pad → level complete.
+L0066| 
+L0067| So the plan: get player from (0,3) to (5,3), then 4× ACTION1.
+L0068| 
+L0069| Player at (0,3), on 9. Exit: left (0,2) or right (0,4) (both dark, legal). Down (1,3) blocked, up out of range.
+L0070| 
+L0071| Then need to route to (5,3). Per earlier analysis, the only entrance to the light region from the dark region is the checker (4,2). And (5,3) is reachable via light: from checker (4,2) → (4,1) → (4,0)... wait, let me recompute: from (4,2) checker, light exits: (4,1) left, (4,3) right (box!). (4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→... row 8 → up column 10 → (5,10)... to reach (5,3): from (5,3) neighbors: (5,4) light, (6,3) light, (4,3) box, (5,2) dark. (5,4) from (4,4); (4,4) from (3,4); (3,4) from (3,3)/(3,5); (3,3) from (2,3)/(1,3)... all in the box pocket that connects to the big component only via (4,3) [box] or (4,4)?
+L0072| 
+L0073| Wait, I found earlier: (4,4)'s neighbors: (4,3) [pocket], (4,5) dark, (3,4) [pocket], (5,4) [pocket]. All pocket! So (4,4) cannot connect to the big light component. The pocket = {(1,3),(2,3),(3,3),(3,4),(3,5),(3,6),(2,5),(4,3),(4,4),(5,3),(5,4),(6,3)}. Pocket's connection to the big light: via (4,3)↔(4,2) checker. So the player can enter the pocket only through tile (4,3) — where the box is — i.e., entering (4,3) pushes the box!
+L0074| 
+L0075| Push the box (4,3)→(4,4) (from checker going right) or push left?? Push left: player would need to be at (4,4) — but (4,4) is in the pocket, only reachable through (4,3) (which is the box). Chicken and egg. So the only possible push into the pocket is (4,2)→(4,3), pushing box to (4,4).
+L0076| 
+L0077| After that push: box at (4,4), player at (4,3). Now (4,3) is free. Player can go to (5,3): (4,3)→(5,3) ✓. But the box is now at (4,4) and needs to reach (0,3). From (4,4):
+L0078| - Push up: player at (5,4), box (4,4)→(3,4). Player (5,4)→(4,4) step light→light ✓. Box (3,4) light.
+L0079| - Push up again: player (4,4)→(3,4) ✓, box (3,4)→(2,4)=dark. Box's destination any cell ✓. Now box (2,4) dark, player (3,4).
+L0080| - To push further up, player must stand at (3,4) and step to (2,4): light→dark from non-door: ✗ blocked. Dead end for up-push in column 4.
+L0081| - Push box left from (2,4)? Player at (2,5) light, step to (2,4) dark: ✗ blocked.
+L0082| - Push box (4,4) left: player at (4,5) dark, step to (4,4) light: dark→light from non-door ✗ blocked.
+L0083| - Push box (4,4) right: player (4,3), step to (4,4) ✓ light→light, box (4,4)→(4,5) dark ✓ (any destination). Box now (4,5) dark. Push further right: player (4,4)→(4,5): light→dark ✗ blocked. Push box up from (4,5)? Player at (5,5) dark, step to (4,5) dark ✓ (dark→dark), box (4,5)→(3,5) light. Box (3,5)! Then push up: player (5,5)→(4,5)... wait, player is now at (4,5). Box at (3,5). Push up: player (4,5)→(3,5)? That's stepping to box's old cell (3,5) dark→light: dark→light from non-door ✗ blocked. Hmm, wait no: push up means player below box: player at (4,5), box at (3,5): player steps to (3,5): (4,5) dark → (3,5) light: blocked. ✗.
+L0084| - Push box (3,5) right: player at (3,4) light, step to (3,5) ✓ light→light, box (3,5)→(3,6) light ✓. Box (3,6). Then push up: player (4,6) dark... step to (3,6) light: dark→light ✗. Push right: player (3,5)→(3,6) ✓, box (3,6)→(3,7) dark ✓. Box (3,7) dark. Push up: player (4,7) light step to (3,7) dark ✗. Push right: player (3,6)→(3,7): light→dark ✗ blocked. Dead end.
+L0085| - Push box (4,5) down: player (4,5) is... player at (4,5)? Box at (4,5): to push down player must be above at (3,5): step (3,5)→(4,5) light→dark ✗ blocked.
+L0086| - So box at (4,5) can only be pushed up (from (5,5)) → (3,5). Then box at (3,5): pushable left? Player at (3,6): step to (3,5) ✓ light→light, box (3,5)→(3,4) light ✓. Back to (3,4). Push up from (3,4)→(2,4) (needs player at (4,4)): player (4,4)→(3,4) ✓, box (3,4)→(2,4) dark. Same as before. Dead end.
+L0087| - Push box (3,5) down: player (2,5) light, step (2,5)→(3,5) ✓, box (3,5)→(4,5) dark. Back.
+L0088| - Push box (3,6) down: player (2,6) dark, step (2,6)→(3,6): dark→light ✗. Push up: player (4,6) dark ✗. Push right: →(3,7) dark (dead end shown).
+L0089| 
+L0090| So box on (4,4)/(4,5) side never reaches (0,3). Dead end. Bad move.
+L0091| 
+L0092| Alternatively, push box (4,3) down: player at (3,3), step to (4,3) ✓ light→light, box (4,3)→(5,3) light ✓! Box now at (5,3), player at (4,3). Then:
+L0093| - Push box (5,3) left: player at (5,4), step (5,4)→(5,3) ✓ light→light, box (5,3)→(5,2) dark ✓. Box (5,2). Push further left: player (5,3)→(5,2): light→dark ✗. Push up: player (6,2) dark, step (6,2)→(5,2) dark→dark ✓, box (5,2)→(4,2) checker ✓ (any destination). Box on checker (4,2)! Push further up: player (6,2)→(5,2) ✓, box (4,2)→(3,2) dark ✓. Box (3,2). Push up: player (5,2)→(4,2) ✓ (light-family→dark? player at (5,2) dark steps to (4,2) checker: dark→light onto door ✓ legal!), box (3,2)→(2,2) dark ✓. Box (2,2). Push up: player (4,2) checker → (3,2) dark: light-family→dark from door ✓ legal, box (2,2)→(1,2) dark ✓. Box (1,2). Push up: player (3,2)→(2,2) ✓ dark→dark, box (1,2)→(0,2) dark ✓. Box (0,2). Push right: player at (0,1), step (0,1)→(0,2) dark→dark ✓, box (0,2)→(0,3) = 9/PAD ✓✓✓. Goal!!!
+L0094| 
+L0095| Whoa. Let me double-check that route. Box path: (4,3)↓(5,3)←(5,2)↑(4,2)↑(3,2)↑(2,2)↑(1,2)↑(0,2)→(0,3). 7 pushes.
+L0096| 
+L0097| Player positions needed:
+L0098| 1. Box (4,3), push down: player at (3,3).
+L0099| 2. Box (5,3), push left: player at (5,4).
+L0100| 3. Box (5,2), push up: player at (6,2).
+L0101| 4. Box (4,2), push up: player at (5,2).
+L0102| 5. Box (3,2), push up: player at (4,2).
+L0103| 6. Box (2,2), push up: player at (3,2).
+L0104| 7. Box (1,2), push up: player at (2,2).
+L0105| 8. Box (0,2), push right: player at (0,1).
+L0106| 
+L0107| And between pushes, the player must walk to the next push position without moving the box (or disturbing it).
+L0108| 
+L0109| Let me verify each push's legality:
+L0110| 1. Player (3,3) light, box (4,3), push down: player step (3,3)→(4,3): light→light ✓. Box (4,3)→(5,3): in-bounds, non-box ✓.
+L0111| 2. Player now (4,3). Box (5,3). Push left requires player at (5,4). From (4,3): (4,3)→(4,4) light ✓, (4,4)→(5,4) ✓ light→light. Player at (5,4). Push left: step (5,4)→(5,3) ✓ light→light. Box (5,3)→(5,2) dark ✓ (any destination).
+L0112| 3. Player now (5,3). Box (5,2). Push up requires player at (6,2). From (5,3): to (6,2)? (5,3)→(6,3) light ✓, (6,3)→(6,2)? light→dark ✗ blocked! Alternative: (5,3)→(5,4)→(5,5)? (5,5) dark ✗. (5,3)→(4,3)→(4,2) checker: (4,3)→(4,2) light→checker ✓ (light-family), then (4,2)→(5,2): light→dark from door ✓. Player (5,2)→(6,2): dark→dark ✓. Player at (6,2). Push up: step (6,2)→(5,2) dark→dark ✓. Box (5,2)→(4,2) ✓.
+L0113| 4. Player now (5,2). Box (4,2). Push up: step (5,2)→(4,2) dark→light onto door ✓. Box (4,2)→(3,2) dark ✓.
+L0114| 5. Player (4,2). Box (3,2). Push up: step (4,2)→(3,2): light→dark from door ✓. Box (3,2)→(2,2) ✓.
+L0115| 6. Player (3,2). Box (2,2). Push up: step dark→dark ✓. Box (2,2)→(1,2) ✓.
+L0116| 7. Player (2,2). Box (1,2). Push up: step dark→dark ✓. Box (1,2)→(0,2) ✓.
+L0117| 8. Player (1,2). Box (0,2). Push right: player must be at (0,1). From (1,2): (1,2)→(1,1) dark ✓, (1,1)→(0,1) dark ✓. Player (0,1). Push right: step (0,1)→(0,2) dark→dark ✓. Box (0,2)→(0,3) = 9/pad ✓. Goal.
+L0118| 
+L0119| Beautiful. All steps are legal under known rules, only assumption is box-destination freedom (already verified per handover) and box push #3 destination (4,2) checker — any cell ✓.
+L0120| 
+L0121| Also to verify: during walk between pushes, player doesn't accidentally push box. Let me write out the full action sequence from current state P=(0,3), B=(4,3):
+L0122| 
+L0123| Phase A: P (0,3)→(0,2): ACTION3 (left). [dark... 9→dark free ✓]
+L0124| Phase B: down column 2: (0,2)→(1,2)→(2,2)→(3,2): ACTION2 ×3. (dark→dark ✓)
+L0125| Phase C: (3,2)→(4,2) checker: ACTION2. (dark→door ✓)
+L0126| Phase D: (4,2)→(4,3)?? no wait — player must go to (3,3) to push box down. From (4,2): to (3,3)? (4,2)→(3,2) dark (up, door→dark ✓) then (3,2)→(3,3)? dark→light ✗ blocked!
+L0127| 
+L0128| Hmm! (3,3) is only reachable via (2,3), (3,4), (4,3) [box], (3,2) [dark, blocked]. To be at (3,3) to push box (4,3) down, player must be at (3,3). From (4,2) checker: (4,2)→(4,1)→...→(8, row)→column 10→(5,10)...→(4,10)→(3,10)→(2,10)→(2,9)→(3,9)→(3,10)... hmm wait, is (3,3) reachable from the big component? (3,3) neighbors: (2,3) pocket, (3,2) dark ✗, (3,4) pocket, (4,3) box. Pocket {(1,3),(2,3),(3,3),(3,4),(3,5),(3,6),(2,5),(4,3),(4,4),(5,3),(5,4),(6,3)} — pocket connects to big only via (4,3)↔(4,2). So to reach (3,3), player must enter pocket via (4,3) — which has the box → pushes box (4,3)→(4,4). That's the bad push I analyzed (dead end).
+L0129| 
+L0130| Hmm!! So pushing box down from (3,3) is impossible without first pushing box to (4,4). Except... what if we push box to (4,4) and route through it? I showed box at (4,4) dead-ends for goal. Hmm.
+L0131| 
+L0132| Wait, wait. Let me re-verify: can the player reach (5,3) directly and push box (4,3) up column 3? (5,3) neighbors: (4,3) box, (5,2) dark, (5,4) pocket, (6,3) pocket. (5,4) only via (4,4) pocket; (4,4) only via pocket; pocket entry only via (4,3) box. (6,3) only via (5,3). So (5,3) unreachable without passing through (4,3). Confirmed.
+L0133| 
+L0134| So the box at (4,3) is the only gate to the pocket. Player's first entry into pocket pushes box to (4,4). And I showed box (4,4) cannot reach (0,3)... let me re-verify that dead-end analysis more carefully, since it's the crux.
+L0135| 
+L0136| Box at (4,4). Player at (4,3) (after push). Player is now free in the pocket (4,3,4,4 is free... box at (4,4) blocks part of pocket).
+L0137| 
+L0138| Possible pushes on box (4,4):
+L0139| - Up (player (5,4)): box→(3,4).
+L0140| - Left (player (4,5) dark): step light? player at (4,5) dark stepping to (4,4) light: dark→light ✗.
+L0141| - Right (player (4,3)): box→(4,5) dark.
+L0142| - Down (player (3,4)): box→(5,4).
+L0143| 
+L0144| Explore each:
+L0145| 
+L0146| Option U1: box (4,4)→(3,4). Player (4,4).
+L0147|   From (3,4): pushes: up (player (4,4)): box→(2,4) dark. Then box (2,4): pushes: up needs player (3,4) stepping to (2,4): light→dark ✗. Left needs player (2,5) stepping to (2,4): light→dark ✗. Right needs player (2,3) stepping to (2,4): ✗. Down needs player (1,4) dark stepping to (2,4): dark→dark ✓, box (2,4)→(3,4). Back. Dead end.
+L0148|   From (3,4): left (player (3,5)): box→(3,3). Box (3,3): pushes: up (player (4,3)): box→(2,3). Then (2,3): up (player (3,3)): box→(1,3). Then (1,3): up (player (2,3)): box→(0,3)!!! Goal!!! Wait. Let me verify: box (3,3) pushed up: player at (4,3) steps (4,3)→(3,3) light→light ✓, box (3,3)→(2,3) ✓ light. Player (3,3). Push up: step (3,3)→(2,3) ✓, box (2,3)→(1,3) ✓. Player (2,3). Push up: step (2,3)→(1,3) ✓ light→light, box (1,3)→(0,3)=9 ✓ (any destination). Goal!!!
+L0149| 
+L0150| Hold on, I earlier thought up-push in column 4 failed at (2,4) but that was for box at (4,4)→(3,4)→(2,4) column. But from (3,4) we can push left to (3,3), and then up column 3 works! Because column 3 cells (3,3),(2,3),(1,3) are all light, and the final (0,3) is any destination.
+L0151| 
+L0152| Let me re-verify the full plan under Option U1:
+L0153| 
+L0154| Current: P=(0,3), B=(4,3).
+L0155| 
+L0156| Phase 1: P (0,3)→(0,2) [L] → (1,2) [D] → (2,2) [D] → (3,2) [D] → (4,2) [D]. 5 actions: L,D,D,D,D. P=(4,2).
+L0157| Phase 2: P (4,2)→(4,3): R. This pushes box (4,3)→(4,4). 1 action. P=(4,3), B=(4,4).
+L0158| Phase 3: P (4,3)→(4,4)?? no — (4,4) has box. To push box up, P needs (5,4): from (4,3): (4,3)→(3,3) [U, light→light ✓] → (3,3)→(3,4) [R ✓] → (3,4)→(4,4)? box! no. Hmm. From (4,3) to (5,4): (4,3)→(5,3) [D ✓] → (5,3)→(5,4) [R ✓]. P=(5,4). 2 actions.
+L0159| Phase 4: Push up: P (5,4)→(4,4) step ✓ light→light, box (4,4)→(3,4). P=(4,4), B=(3,4). 1 action.
+L0160| Phase 5: Push box (3,4) left: P at (3,5). From (4,4): (4,4)→(3,4)? box. (4,4)→(4,3) [L ✓] → (4,3)→(3,3) [U ✓] → (3,3)→(3,4)? box ✗. Hmm. (4,3)→(4,4)? Let me think: to (3,5) from (4,4): path avoiding box (3,4): (4,4)→(4,3)→(3,3)→(2,3)→(2,5)?? (2,3)→(2,4) dark ✗. (3,3)→(3,4) box ✗. Hmm: (3,5) neighbors: (3,4) box, (3,6) light, (2,5) light, (4,5) dark. So from (3,6) or (2,5). (2,5) from (2,4)? dark ✗; (3,5) box-adjacent... (2,5)'s neighbors: (1,5) dark, (2,4) dark, (2,6) dark, (3,5). Dead end. (3,6) neighbors: (3,5), (3,7) dark, (2,6) dark, (4,6) dark. Dead end (only connects to (3,5)). Ugh! So (3,5) unreachable when box at (3,4)!
+L0161| 
+L0162|   Alternative: push box (3,4) up first (P from (4,4) — already there): box (3,4)→(2,4) dark. Then box (2,4) — I showed dead end (only pushable down back). ✗.
+L0163|   Alternative: after box (4,4)→(3,4) (P=(4,4)), push box right?? P would need (3,3): P (4,4)→(4,3) [L] → (3,3) [U]. Push right: step (3,3)→(3,4) ✓ light→light, box (3,4)→(3,5). P=(3,4), B=(3,5). Then push up: P needs (4,5) dark: P (3,4)→(4,4)→(4,5)? (4,4)→(4,5) light→dark ✗. From elsewhere: (4,5) neighbors: (3,5) box, (5,5) dark, (4,4) light ✗... (5,5) dark neighbors: (5,4) light ✗ (dark→light non-door), (5,6) dark, (6,5) dark, (4,5) dark. (5,5) reachable? From dark region: (5,5)→(5,6)→(5,7)→(4,7)? light ✗... (5,7)→(6,7)→(7,7)→(7,6)...(7,3)→(7,2)→(6,2)→(5,2)→(4,2) checker ✓. So P can reach (5,5): from (4,2): (5,2) [D, door→dark ✓] → (6,2) [D] → (7,2) [D] → (7,3) [R] → (7,4) [R] → (7,5) [R] → (7,6) [R] → (7,7) [R] → (6,7) [U] → (5,7) [U] → (5,6) [L] → (5,5) [L]. Long but fine. Push up: P (5,5)→(4,5) step dark→dark ✓, box (3,5)→(4,5)?? no wait — push up means box moves up: box (3,5)→(2,5). Wait, box at (3,5), pushing up: box → (2,5), P → (3,5). Verify: P steps to (4,5)→(3,5): dark→light: dark→light onto non-door ✗✗ blocked! Wait no: push up: P below box: P at (4,5), box (3,5): P steps to (3,5): P's floor (4,5) dark → (3,5) light: dark→light requires destination to be a door: (3,5) is light 1, not a door ✗. Blocked. So box (3,5) cannot be pushed up (P can't step light... i.e. P can't go from (4,5) to (3,5)).
+L0164|   Push box (3,5) right: P at (3,4): step (3,4)→(3,5) ✓ light→light, box (3,5)→(3,6) ✓ light. B=(3,6), P=(3,5). Push right: P (3,5)→(3,6) ✓, box (3,6)→(3,7) dark ✓. B=(3,7). Push up: P needs (4,7): P (3,5)→(3,6)→(4,6)?? (3,6)→(4,6) light→dark ✗. (3,6)→(3,7) box ✗. (4,7) reachable? Neighbors: (4,6) dark, (4,8) light, (3,7) box, (5,7) dark. From (4,8): (4,8)→(4,9)→(4,10)→(5,10)→(6,10)→(7,10)→(8,10)...(8,8)→(7,8) light? (7,8) light ✓ → (7,8)→(6,8)→(5,8)→(4,8) ✓. So P: (3,5)→(4,5)?? (3,5)→(4,5) light→dark ✗. Hmm: from (3,5) to (4,8): (3,5)→(3,6)→... (3,6)'s neighbors: (3,5), (3,7) box, (2,6) dark, (4,6) dark. Dead end. (3,5)→(2,5) → dead end. (3,5)→(3,4)→(3,3)→(2,3)→(1,3)→? (1,3)→(1,2) dark ✗, (0,3) 9 ✗ (light→dark-family non-door), (1,4) dark ✗. (3,3)→(3,2) dark ✗. (3,4)→(4,4)→(4,3)→(4,2)→(4,1)→(5,1)→(6,1)→(7,1)→(8,1)→...→(8,8)→(7,8)→(6,8)→(5,8)→(4,8) ✓! Long walk: D? wait (3,5)→(3,4) [L], (3,4)→(3,3) [L], (3,3)→(4,3)?? box is at (3,7) not (4,3) — (4,3) is free now ✓ [D], (4,3)→(4,2) [L], (4,2)→(4,1) [L], (4,1)→(5,1) [D], (5,1)→(6,1) [D], (6,1)→(7,1) [D], (7,1)→(8,1) [D], (8,1)→(8,2) [R], (8,2)→(8,3) [R], (8,3)→(8,4) [R], (8,4)→(8,5) [R], (8,5)→(8,6) [R], (8,6)→(8,7) [R], (8,7)→(8,8) [R], (8,8)→(7,8) [U], (7,8)→(6,8) [U], (6,8)→(5,8) [U], (5,8)→(4,8) [U]. Then push up on box (3,7): P (4,8)→(4,7) [L, light→light ✓], step (4,7)→(3,7): light→dark ✗ blocked!! (3,7) is dark, not a door. ✗. Damn.
+L0165|   So box (3,6)→(3,7) is also a dead end (can't push up from (4,7) because (4,7)→(3,7) light→dark).
+L0166| 
+L0167| Ugh. OK so Option U1 sub-branch "push box right" also dead-ends.
+L0168| 
+L0169| Back to Option U1: box (4,4)→(3,4) (P=(4,4)). To push box (3,4) left, P needs (3,5) — unreachable (dead-end analysis: (3,5) only reachable via (3,4) [box] or via (3,6)/(2,5) dead ends). Confirmed unreachable. Push box (3,4) up: box→(2,4), dead end. Push box (3,4) right: P needs (3,3) — reachable: P (4,4)→(4,3) [L] → (3,3) [U]. Push right: box (3,4)→(3,5). Then from (3,5): push up: P (4,5): step dark→light ✗ (shown). Push right: box→(3,6)→(3,7) dead end. Push down: P (2,5): box (3,5)→(4,5) dark: P (2,5)→(3,5) step light→light ✓. Box (4,5). From (4,5): push right: P (4,4): step light→light ✓, box (4,5)→(4,6) dark. Box (4,6). Push: up: P (5,6) dark: step (5,6)→(4,6) dark→dark ✓, box (4,6)→(3,6) light ✓. Box (3,6). Push right: P (3,5): step ✓, box (3,6)→(3,7) dead end. Push up from (3,6): P (4,6) dark: step dark→light ✗. Push down: P (2,6) dark ✗ (dark→light). Push left: P (3,7) dark: step dark→light ✗. Hmm box (3,6) dead end. From (4,6): push down: P (3,6) light: step light→light ✓, box (4,6)→(5,6) dark ✓. Box (5,6). Push left: P (5,7) dark: step dark→dark ✓, box (5,6)→(5,5) dark ✓. Box (5,5). Push left: P (5,6)→(5,5)? wait P at (5,6), box (5,5): push left: step (5,6)→(5,5) dark→dark ✓, box (5,5)→(5,4) light ✓. Box (5,4). Push left: P (5,5) dark: step (5,5)→(5,4): dark→light ✗. Push up: P (6,4) dark: step dark→dark ✓, box (5,4)→(4,4) ✓ light. Box (4,4). Loop back. Push down from (5,4): P (4,4): step light→light ✓, box (5,4)→(6,4) dark. Box (6,4). Push: up: P (7,4) dark: step dark→dark ✓, box (6,4)→(5,4). Loop. Left: P (6,5): step (6,5)→(6,4) dark→dark ✓, box (6,4)→(6,3) light ✓. Box (6,3). Push up: P (7,3) dark: step (7,3)→(6,3): dark→light ✗. Push left: P (6,4): step dark→light? P at (6,4) dark → (6,3) light: ✗. Down: P (5,3) light: step light→light ✓, box (6,3)→(7,3) dark ✓. Box (7,3). Push left: P (7,4): step dark→dark ✓, box (7,3)→(7,2) dark ✓. Box (7,2). Push up: P (8,2) light: step light→dark ✗. Push left: P (7,3): step dark→dark ✓, box (7,2)→(7,1) light ✓. Box (7,1). Push up: P (8,1) light: step light→light ✓, box (7,1)→(6,1) light ✓. Box (6,1). Push up: P (7,1): step light→light ✓, box (6,1)→(5,1) ✓. Box (5,1). Push up: P (6,1): step ✓, box (5,1)→(4,1) ✓. Box (4,1). Push up: P (5,1): step light→light ✓, box (4,1)→(3,1) ✓. Box (3,1). Push up: P (4,1): step ✓, box (3,1)→(2,1) ✓. Box (2,1). Push up: P (3,1): step light→light ✓, box (2,1)→(1,1) dark ✓. Box (1,1). Push up: P (2,1): step light→dark? (2,1) light → (1,1) dark ✗ blocked! Push right: P (1,0) dark: step dark→dark ✓, box (1,1)→(1,2) dark ✓. Box (1,2). Push right: P (1,1): step dark→dark ✓, box (1,2)→(1,3) light ✓. Box (1,3)!! Push up: P (2,3): step (2,3)→(1,3) light→light ✓, box (1,3)→(0,3)=9 PAD ✓✓✓ GOAL!!
+L0170| 
+L0171| Whoa wait. That's a long route but it works? Let me re-verify the last few pushes:
+L0172| - Box (1,1): push right: P must be at (1,0). P at (1,0)? How did P get there: after pushing box (2,1)→(1,1), P was at (2,1)... no wait. Let me redo: push up box (2,1)→(1,1): P at (3,1) steps to (2,1). P=(2,1). Then push right: P needs (1,0): P (2,1)→(2,0) [L, light→dark ✗ blocked!]. Hmm! (2,0) is dark. (2,1)→(1,1)? box. (2,1)→(2,2) dark ✗. (2,1)→(3,1) [D ✓]. Then (3,1)→(3,0)? dark ✗. Dead end: P at (2,1) cannot reach (1,0)! (1,0) is only reachable from (1,1) [box] or (0,0): (0,0) from (0,1): (0,1) from (1,1) [box] or (0,2). (0,2) from (0,3)=9 ✗ (light→9: 9 is dark-family, non-door → blocked) or (1,2) dark ✗. So (1,0)/(0,0) unreachable with box at (1,1). ✗.
+L0173| - So box (1,1) can only be pushed... down? P at (0,1): same unreachable. Dead end at (1,1). ✗✗.
+L0174| 
+L0175| Hmm!! So the column-1 route fails at the top: box (2,1)→(1,1) is the end of the line, and to push right along row 1 requires P at (1,0), unreachable.
+L0176| 
+L0177| Let me try: from box (2,1), don't push up to (1,1); instead push right: P at (2,0) dark: P step (2,0)→(2,1) dark→light ✗ blocked. ✗.
+L0178| 
+L0179| So column 1 dead-ends at (2,1). Ugh.
+L0180| 
+L0181| New approach: maybe push box up column 2 to (0,2), then push right to (0,3). Box route: (4,3)→(5,3)→(5,2)→(4,2)→(3,2)→(2,2)→(1,2)→(0,2)→(0,3). This is my earlier 7-push plan! Let me re-verify its feasibility — I showed all push-legality before; the question is whether P can reach each push position. Let me re-verify:
+L0182| 
+L0183| Push 1: box (4,3)→(5,3) [down], P at (3,3). Problem: reaching (3,3) requires entering the pocket via (4,3) — which has the box. ✗✗. Right, I already found this. So push 1 impossible. The 7-push plan fails on reaching (3,3).
+L0184| 
+L0185| Hmm, right. Pocket-entry problem.
+L0186| 
+L0187| So P's entry into the pocket must be the first box move: P (4,2)→(4,3) pushes box to (4,4). Then P is at (4,3), box at (4,4). P can move freely in pocket (box at (4,4) blocks pocket center). Pocket minus (4,4): {(1,3),(2,3),(3,3),(3,4),(3,5),(3,6),(2,5),(4,3),(5,3),(5,4),(6,3)} — all reachable from (4,3)? (5,4) from (5,3) ✓, (5,3) from (4,3) ✓, (3,3) from (4,3) [U] ✓, (3,4) from (3,3) [R] ✓, (3,5) from (3,4) [R] ✓... wait (3,4) is now free (box moved to (4,4)) ✓. (2,3) from (3,3) [U] ✓, (1,3) from (2,3) ✓. (6,3) from (5,3) [D] ✓. All pocket cells reachable.
+L0188| 
+L0189| Box (4,4) options:
+L0190| (a) Push up: P (5,4)→(4,4), box→(3,4). [P reachable: (4,3)→(5,3)→(5,4) ✓]
+L0191|    Box (3,4) options: push left: P (3,5): step (3,5)→(3,4) ✓, box→(3,3).
+L0192|      Box (3,3): push up: P (4,3): step (4,3)→(3,3) ✓, box→(2,3).
+L0193|        Box (2,3): push up: P (3,3): ✓, box→(1,3).
+L0194|          Box (1,3): push up: P (2,3): step (2,3)→(1,3) ✓ light→light, box→(0,3)=PAD. GOAL.
+L0195|      All legal!! And P reachability: after push (3,4)→(3,3) [P ends at (3,4)], P needs (4,3) for next up-push: P (3,4)→(4,4)→(4,3) ✓ (both light, (4,4) free since box moved to (3,3)). Wait P at (3,4): down to (4,4) ✓ light, left to (4,3) ✓. Push up: P (4,3)→(3,3), box (3,3)→(2,3). P=(3,3). Push up: P (3,3)→(2,3), box (2,3)→(1,3). P=(2,3). Push up: P (2,3)→(1,3), box (1,3)→(0,3). Goal.
+L0196| 
+L0197| Wait. What?! Why didn't I see this before?? Because I was thinking box at (3,4) and pushing left requires P at (3,5) — and I earlier claimed (3,5) unreachable with box at (3,4). Let me re-verify: box (3,4). (3,5) neighbors: (3,4) [box], (3,6) light, (2,5) light, (4,5) dark. From (4,3): (4,3)→(3,3) [U ✓] → (3,3)→(2,3) [U] → (2,3)→(2,4)?? dark ✗. (3,3)→(3,4) box ✗. Hmm!! (3,5) only via (3,6)/(2,5)/(4,5). (3,6) only via (3,5) or dark. (2,5) only via (3,5) or dark. (4,5) dark only via dark region. So with box at (3,4), (3,5) is unreachable. ✗✗✗.
+L0198| 
+L0199| Aaargh. OK. So (a) is blocked at sub-step "push box (3,4) left".
+L0200| 
+L0201| Let me re-verify: to push box (3,4) left, P must stand at (3,5). (3,5) neighbors: (3,4) box ✗, (3,6), (2,5), (4,5) dark. (3,6): neighbors (3,5), (2,6) dark, (4,6) dark, (3,7) dark. Dead end. (2,5): neighbors (1,5) dark, (2,4) dark, (2,6) dark, (3,5). Dead end. So yes, unreachable. Confirmed.
+L0202| 
+L0203| (b) Push box (4,4) down: P at (3,4): step (3,4)→(4,4) ✓ light→light, box (4,4)→(5,4) ✓ light. P=(4,4), B=(5,4).
+L0204|    Box (5,4): push left: P (5,5) dark: step (5,5)→(5,4): dark→light ✗. Push right: P (5,3): step ✓ light→light, box→(5,5) dark. Box (5,5). Push: up: P (6,5) dark: step dark→dark ✓, box (5,5)→(4,5) light ✓. Box (4,5). Push right: P (4,4): step ✓, box (4,5)→(4,6) dark. Box (4,6). Push up: P (5,6) dark: step dark→dark ✓, box (4,6)→(3,6) light ✓. Box (3,6). Push up: P (4,6) dark: step dark→light ✗. Push right: P (3,5): step (3,5)→(3,6) ✓, box (3,6)→(3,7) dark. Dead end (shown). Push left: P (3,7) dark: step dark→light ✗. Push down: P (2,6) dark: step dark→light ✗. Dead end at (3,6). ✗.
+L0205|    Box (4,6): push right: P (4,5) dark: step dark→dark ✓, box (4,6)→(4,7) light ✓. Box (4,7). Push up: P (5,7) dark: step dark→dark ✓, box (4,7)→(3,7) dark ✓. Box (3,7). Push up: P (4,7): step light→dark ✗. Push right: P (3,6): step light→light ✓, box (3,7)→(3,8) dark ✓. Box (3,8). Push up: P (4,8): step light→dark ✗. Push right: P (3,7): step light→dark ✗. Dead end. ✗.
+L0206|    Box (4,7): push down: P (3,7) dark: step dark→dark ✓, box (4,7)→(5,7) dark ✓. Box (5,7). Push left: P (5,8) light: step light→light? (5,8)→(5,7): light→dark ✗ blocked! (5,7) dark, P stepping from light (5,8) to dark (5,7): light→dark non-door ✗. Push down: P (4,7): step light→dark ✗. Push right: P (5,6) dark: step dark→dark ✓, box (5,7)→(5,8) light ✓. Box (5,8). Push up: P (6,8) light: step light→light ✓, box (5,8)→(4,8) ✓. Box (4,8). Push up: P (5,8): step ✓, box (4,8)→(3,8) dark ✓. Box (3,8). Dead end (shown). Push right: P (4,7): step ✓ light→light, box (4,8)→(4,9) ✓. Box (4,9). Push up: P (5,9): step ✓, box (4,9)→(3,9) ✓. Box (3,9). Push up: P (4,9): step light→light ✓, box (3,9)→(2,9) ✓ light. Box (2,9). Push up: P (3,9): step ✓, box (2,9)→(1,9) dark ✓. Box (1,9). Push up: P (2,9): step light→dark ✗ blocked. Push left: P (1,10) dark: step dark→dark ✓, box (1,9)→(1,8) dark ✓. Box (1,8). Push left: P (1,9): step dark→dark ✓, box (1,8)→(1,7) dark ✓. Box (1,7). Push left: P (1,8): ✓, box (1,7)→(1,6) dark ✓. Box (1,6). Push left: P (1,7): ✓, box (1,6)→(1,5) dark ✓. Box (1,5). Push left: P (1,6): ✓, box (1,5)→(1,4) dark ✓. Box (1,4). Push left: P (1,5): ✓, box (1,4)→(1,3) light ✓. Box (1,3)!!! Push up: P (2,3): step light→light ✓, box (1,3)→(0,3) PAD. GOAL!!!
+L0207| 
+L0208| Oh my god. That works. The box goes all the way around the top right! Let me carefully write out the full plan and verify each step's legality and P reachability. This is long; let me do it systematically. Actually let me re-verify a few critical cells:
+L0209| 
+L0210| Dark map (from grid):
+L0211| row0: (0,0)2,(0,1)2,(0,2)2,(0,3)9,(0,4..10)2
+L0212| row1: (1,0)2,(1,1)2,(1,2)2,(1,3)1,(1,4..10)2
+L0213| row2: (2,0)2,(2,1)1,(2,2)2,(2,3)1,(2,4)2,(2,5)1,(2,6)2,(2,7)2,(2,8)2,(2,9)1,(2,10)1
+L0214| row3: (3,0)2,(3,1)1,(3,2)2,(3,3)1,(3,4)1,(3,5)1,(3,6)1,(3,7)2,(3,8)2,(3,9)1,(3,10)1
+L0215| row4: (4,0)1,(4,1)1,(4,2)4,(4,3)1,(4,4)1,(4,5)2,(4,6)2,(4,7)1,(4,8)1,(4,9)1,(4,10)1
+L0216| row5: (5,0)2,(5,1)1,(5,2)2,(5,3)1,(5,4)1,(5,5)2,(5,6)2,(5,7)2,(5,8)1,(5,9)1,(5,10)1
+L0217| row6: (6,0)2,(6,1)1,(6,2)2,(6,3)1,(6,4)2,(6,5)2,(6,6)2,(6,7)2,(6,8)1,(6,9)1,(6,10)1
+L0218| row7: (7,0)2,(7,1)1,(7,2)2,(7,3)2,(7,4)2,(7,5)2,(7,6)2,(7,7)2,(7,8)1,(7,9)1,(7,10)1
+L0219| row8: (8,0)2,(8,1..10)1
+L0220| 
+L0221| Wait, (7,7): row7 = "2 1 2 2 2 2 2 2 1 1 1" → (7,0)2,(7,1)1,(7,2)2,(7,3)2,(7,4)2,(7,5)2,(7,6)2,(7,7)2,(7,8)1,(7,9)1,(7,10)1. Yes (7,7)=2 dark.
+L0222| 
+L0223| Verify box path cells: (5,4)1 ✓, (5,5)2, (4,5)2, (4,6)2, (3,6)1, (4,7)1, (3,7)2, (3,8)2, (4,8)1, (4,9)1, (3,9)1, (2,9)1, (1,9)2, (1,8)2, (1,7)2, (1,6)2, (1,5)2, (1,4)2, (1,3)1, (0,3)9. ✓ matches my trace.
+L0224| 
+L0225| Now let me write the full action sequence from current state P=(0,3), B=(4,3):
+L0226| 
+L0227| Phase A: P (0,3)→(0,2) [L] → (1,2) [D] → (2,2) [D] → (3,2) [D] → (4,2) [D]. 5 actions: L,D,D,D,D. P=(4,2).
+L0228| Phase B: P (4,2)→(4,3): R. This pushes box (4,3)→(4,4). 1 action. P=(4,3), B=(4,4).
+L0229| Phase C: P (4,3)→(3,4): U (4,3)→(3,3), R (3,3)→(3,4). P=(3,4). 2 actions.
+L0230| Phase D: Push D: P (3,4)→(4,4), box (4,4)→(5,4). 1 action. P=(4,4), B=(5,4).
+L0231| Phase E: P (4,4)→(4,3): L. P=(4,3). 1 action.
+L0232| Phase F: Push R: P (4,3)→(4,4), box (5,4)→(5,5). 1 action. P=(4,4), B=(5,5).
+L0233| Phase G: P (4,4)→(4,5)? light→dark ✗!! How to reach (6,5)?? (6,5) dark: neighbors (5,5) [box], (6,4) dark, (6,6) dark, (7,5) dark. P is in light pocket; to dark region... only via checker (4,2)! P (4,4)→(4,3) [L] → (4,2) [L, light→checker ✓] → (5,2) [D, checker→dark ✓] → (6,2) [D] → (6,3)?? (6,3) light ✗ (dark→light non-door). (6,2)→(7,2) [D] → (7,3) [R] → (7,4) [R] → (7,5) [R] → (7,6) [R] → (6,6) [U] → (6,5) [L]. P=(6,5). Walk: L? let me list: from (4,2): D (5,2), D (6,2), D (7,2), R (7,3), R (7,4), R (7,5), R (7,6), U (6,6), L (6,5). 9 actions.
+L0234| Phase H: Push U: P (6,5)→(5,5), box (5,5)→(4,5). 1 action. P=(5,5), B=(4,5).
+L0235| Phase I: P (5,5)→(4,5)? dark→light ✗ (5,5) dark → (4,5) dark: wait (4,5) is dark! (4,5)=2. dark→dark ✓. P (5,5)→(4,5): U. 1 action. P=(4,5).
+L0236| Phase J: Push R: P (4,5)→(4,6), box (4,5)→(4,6). Step dark→dark ✓, destination any ✓. 1 action. P=(4,6), B=(4,6).
+L0237| Phase K: P (4,6)→(5,6): D, dark→dark ✓. 1 action. P=(5,6).
+L0238| Phase L: Push U: P (5,6)→(4,6), box (4,6)→(3,6). 1 action. P=(4,6), B=(3,6).
+L0239| Phase M: P (4,6)→(4,7): R, dark→light ✗ blocked!! (4,7) light, (4,6) dark, non-door ✗. How to reach (3,5)?? (3,5) light: neighbors (3,4) light, (3,6) [box], (2,5) light, (4,5) dark. From (3,4): (3,4) from (3,3): (3,3) from (4,3): (4,3) from (4,2) checker: P (4,6)→(4,5) [L dark→dark] → (4,5)→(4,4)?? (4,5) dark → (4,4) light ✗!! Hmm. P is at (4,6) dark. To exit dark: only via checker (4,2) or 9. (4,6)→(4,5) [L] → (4,5)→(5,5) [D] → (5,5)→(5,6)→(5,7)→(6,7)→(7,7)→(7,6)→(7,5)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) [U: (5,2) dark → (4,2) checker: dark→light onto door ✓]. Long dark walk: from (4,6): L (4,5), D (5,5), D (5,6), R (5,7), D (6,7), D (7,7), L (7,6), L (7,5), L (7,4), L (7,3), L (7,2), U (6,2), U (5,2), U (4,2). 14 actions. Then L (4,1), U (3,1)?? wait to (3,3): (4,2)→(4,3) [R] → (3,3) [U] → (3,4) [R] → (3,5) [R]. 4 actions.
+L0240| Phase N: Push R: P (3,5)→(3,6), box (3,6)→(3,7). 1 action. P=(3,6), B=(3,7).
+L0241| Phase O: P (3,6)→(4,6)? light→dark ✗. To (4,8): P (3,6)→(3,5) [L] → (3,4) [L] → (4,4) [D] → (4,3) [L] → (4,2) [L] → (4,1) [L] → (5,1) [D] → (6,1) [D] → (7,1) [D] → (8,1) [D] → (8,2) [R] → (8,3) [R] → (8,4) [R] → (8,5) [R] → (8,6) [R] → (8,7) [R] → (8,8) [R] → (7,8) [U] → (6,8) [U] → (5,8) [U] → (4,8) [U]. 19 actions.
+L0242| Phase P: Push U: P (4,8)→(4,7) [L], then step (4,7)→(3,7): light→dark ✗✗✗ blocked!!! Damn. (3,7) is dark, P stepping from (4,7) light. Blocked. ✗✗✗.
+L0243| 
+L0244| The (3,7) up-push fails. Ugh. So box (3,7) can't go up. And right: P (3,6)→(3,7): light→dark ✗. So box (3,7) is a dead end. And to get to (3,7) in the first place... wait, in this plan box (3,6)→(3,7) was push right (phase N) — that succeeded (box can go anywhere). Then box stuck at (3,7). ✗.
+L0245| 
+L0246| So the top-right detour dies at (3,7). Let me reconsider.
+L0247| 
+L0248| Alternative for box (3,6): push down: P (2,6) dark: step dark→light ✗. Left: P (3,7) dark: step dark→light ✗. Up: P (4,6) dark: step dark→light ✗. Right: →(3,7) dead end. So box (3,6) is a near-dead-end (only reversible). So box (4,6)→(3,6) is a bad move. Backtrack: box (4,6): alternative: push right → (4,7) light. Then up → (3,7) dark dead end; push down → (5,7) dark; push right: P (4,5) dark: step dark→dark ✓, box (4,7)→(4,8) ✓ light. Box (4,8). Push up: P (5,8) light: step light→light ✓, box (4,8)→(3,8) dark ✓. Box (3,8). Push up: P (4,8): step light→dark ✗. Right: P (3,7) dark: step dark→light ✗. Dead end ✗. Box (4,8): push right: P (4,7): step ✓, box (4,8)→(4,9) ✓. Box (4,9): push up: P (5,9): step ✓ light→light, box (4,9)→(3,9) ✓ light. Box (3,9): push up: P (4,9): step ✓, box (3,9)→(2,9) ✓ light. Box (2,9): push up: P (3,9): step light→light ✓, box (2,9)→(1,9) dark ✓ (any destination). Box (1,9): push up: P (2,9): step light→dark ✗. Push left: P (1,10) dark: step dark→dark ✓, box (1,9)→(1,8) dark ✓. Box (1,8): push left: P (1,9): ✓, box→(1,7). Box (1,7): push left: P (1,8): ✓, box→(1,6). Box (1,6): push left: P (1,7): ✓, box→(1,5). Box (1,5): push left: P (1,6): ✓, box→(1,4). Box (1,4): push left: P (1,5): ✓, box→(1,3) light ✓. Box (1,3): push up: P (2,3): step light→light ✓, box (1,3)→(0,3) PAD. GOAL!!!
+L0249| 
+L0250| Same as before, and this time the P-reachability is the question. This route avoids the (1,1) dead end (goes via row 1, needs P at (1,10) for the first left-push, and P at (2,3) for the last up-push). Let me verify all P positions are reachable. The long dark walks are tedious but let me do it carefully.
+L0251| 
+L0252| Full plan from P=(0,3), B=(4,3):
+L0253| 
+L0254| Phase A (P: (0,3)→(4,2)):
+L0255| 1. A3 (L): (0,3)→(0,2) [9→dark ✓]
+L0256| 2. A2 (D): (0,2)→(1,2) [dark→dark]
+L0257| 3. A2: (1,2)→(2,2)
+L0258| 4. A2: (2,2)→(3,2)
+L0259| 5. A2: (3,2)→(4,2) [dark→checker door ✓]
+L0260| P=(4,2).
+L0261| 
+L0262| Phase B (box (4,3)→(4,4)):
+L0263| 6. A4 (R): P (4,2)→(4,3), box (4,3)→(4,4) [step light→light ✓]
+L0264| P=(4,3), B=(4,4).
+L0265| 
+L0266| Phase C (P→(3,4)):
+L0267| 7. A1 (U): (4,3)→(3,3) [light→light]
+L0268| 8. A4 (R): (3,3)→(3,4)
+L0269| P=(3,4).
+L0270| 
+L0271| Phase D (push D: box (4,4)→(5,4)):
+L0272| 9. A2 (D): P (3,4)→(4,4), box (4,4)→(5,4) [step light→light ✓, destination light ✓]
+L0273| P=(4,4), B=(5,4).
+L0274| 
+L0275| Phase E (P→(4,3)):
+L0276| 10. A3 (L): (4,4)→(4,3)
+L0277| P=(4,3).
+L0278| 
+L0279| Phase F (push R: box (5,4)→(5,5)):
+L0280| 11. A4 (R): P (4,3)→(4,4), box (5,4)→(5,5) [step ✓, destination dark ✓ any]
+L0281| P=(4,4), B=(5,5).
+L0282| 
+L0283| Phase G (P→(6,5)):
+L0284| 12. A3 (L): (4,4)→(4,3)
+L0285| 13. A3 (L): (4,3)→(4,2)
+L0286| 14. A2 (D): (4,2)→(5,2) [checker→dark ✓]
+L0287| 15. A2: (5,2)→(6,2) [dark→dark]
+L0288| 16. A2: (6,2)→(7,2)
+L0289| 17. A4: (7,2)→(7,3)
+L0290| 18. A4: (7,3)→(7,4)
+L0291| 19. A4: (7,4)→(7,5)
+L0292| 20. A4: (7,5)→(7,6)
+L0293| 21. A1 (U): (7,6)→(6,6)
+L0294| 22. A3 (L): (6,6)→(6,5)
+L0295| P=(6,5).
+L0296| 
+L0297| Phase H (push U: box (5,5)→(4,5)):
+L0298| 23. A1 (U): P (6,5)→(5,5), box (5,5)→(4,5) [step dark→dark ✓, destination any]
+L0299| P=(5,5), B=(4,5).
+L0300| 
+L0301| Phase I (P→(4,5)):
+L0302| 24. A1 (U): (5,5)→(4,5) [dark→dark]
+L0303| P=(4,5).
+L0304| 
+L0305| Phase J (push R: box (4,5)→(4,6)):
+L0306| 25. A4 (R): P (4,5)→(4,6), box (4,5)→(4,6) [step dark→dark ✓]
+L0307| P=(4,6), B=(4,6).
+L0308| 
+L0309| Phase K (P→(4,7)? no — to push box (4,6) right, P needs (4,5):
+L0310| Actually push box (4,6) right: P at (4,5). P currently (4,6).
+L0311| 26. A3 (L): (4,6)→(4,5)
+L0312| P=(4,5).
+L0313| 
+L0314| Phase L (push R: box (4,6)→(4,7)):
+L0315| 27. A4 (R): P (4,5)→(4,6), box (4,6)→(4,7) [step dark→dark ✓, destination light ✓]
+L0316| P=(4,6), B=(4,7).
+L0317| 
+L0318| Phase M (P→(4,5) for another right push... wait box (4,7), push right needs P (4,6): P is already at (4,6)!
+L0319| 28. A4 (R): P (4,6)→(4,7), box (4,7)→(4,8) [step dark→light? (4,6) dark → (4,7) light: ✗✗✗ blocked!!!]
+L0320| 
+L0321| Damn. P at (4,6) dark stepping to (4,7) light: dark→light from non-door ✗. So box (4,6)→(4,7) push (move 27) leaves P at (4,6) but to push (4,7)→(4,8), P must be at (4,6) and step to (4,7): ✗. So box (4,7) can only be pushed up (P (5,7) dark: step dark→dark ✓, box→(3,7) dark) or down (P (3,7) dark: step dark→dark ✓, box→(5,7) dark). Right push blocked.
+L0322| 
+L0323| Box (4,7)→(3,7) up: dead end (shown). →(5,7) down: box (5,7): push right: P (5,6) dark: step dark→dark ✓, box (5,7)→(5,8) light ✓. Box (5,8): push up: P (6,8) light: step light→light ✓, box (5,8)→(4,8) ✓. Box (4,8): push up: P (5,8): step ✓, box (4,8)→(3,8) dark ✓. Box (3,8): dead end (up: P (4,8) step light→dark ✗; right: P (3,7) step dark→light ✗). ✗. Box (4,8): push right: P (4,7): step light→light ✓, box (4,8)→(4,9) ✓. Box (4,9): push up: P (5,9): step ✓ light→light, box (4,9)→(3,9) ✓. Box (3,9): push up: P (4,9): ✓, box (3,9)→(2,9) ✓. Box (2,9): push up: P (3,9): step light→light ✓, box (2,9)→(1,9) dark ✓. Box (1,9): push up: P (2,9): step light→dark ✗. Push left: P (1,10): step dark→dark ✓, box (1,9)→(1,8) ✓. And so on left along row 1 → (1,3), push up → PAD.
+L0324| 
+L0325| So correct sub-route: (4,6)→(4,7) [right] →(5,7) [down] →(5,8) [right] →(4,8) [up] →(4,9) [right] →(3,9) [up] →(2,9) [up] →(1,9) [up] →(1,8) [left] →(1,7) →(1,6) →(1,5) →(1,4) →(1,3) [lefts] →(0,3) [up].
+L0326| 
+L0327| Let me verify each:
+L0328| - (4,7)→(5,7) down: P at (3,7) dark: step (3,7)→(4,7): dark→light ✗✗✗ blocked!!! Wait: push down: P above box: P at (3,7), box (4,7): P steps to (4,7): (3,7) dark → (4,7) light: dark→light non-door ✗ blocked. ✗.
+L0329| - So box (4,7) can't go down either! Only up → (3,7) dead end. So (4,6)→(4,7) is a dead end!! ✗✗✗.
+L0330| 
+L0331| Ugh!! OK. Box (4,6) options: up → (3,6) dead end; right → (4,7) dead end; down: P (3,6) light: step light→light ✓, box (4,6)→(5,6) dark ✓. Box (5,6). From (5,6): left: P (5,7) dark: step dark→dark ✓, box (5,6)→(5,5) ✓ dark. Box (5,5): left: P (5,6): step ✓, box (5,5)→(5,4) light ✓. Box (5,4): up: P (6,4) dark: step dark→dark ✓, box (5,4)→(4,4) ✓ light. Box (4,4): up: P (5,4) light: step light→light ✓, box (4,4)→(3,4) ✓ light. Box (3,4): left: P (3,5): unreachable (shown). Up: P (4,4): step ✓ light→light, box (3,4)→(2,4) dark ✓. Box (2,4): dead end (shown: only pushable down). ✗. Right: P (3,3): step ✓ light→light, box (3,4)→(3,5) ✓ light. Box (3,5): up: P (4,5) dark: step dark→light ✗. Right: P (3,4): step ✓, box (3,5)→(3,6) → dead end shown. Down: P (2,5): step light→light ✓, box (3,5)→(4,5) dark ✓. Box (4,5): right: P (4,4): step ✓, box (4,5)→(4,6): loop. Up: P (5,5): step dark→dark ✓, box (4,5)→(3,5): loop. ✗ loops.
+L0332|   Box (5,4): left: P (5,5) dark: step dark→light ✗. Down: P (4,4): step light→light ✓, box (5,4)→(6,4) dark. Box (6,4): left: P (6,5) dark: step dark→dark ✓, box (6,4)→(6,3) light ✓. Box (6,3): up: P (7,3) dark: step dark→light ✗. Left: P (6,4) dark: step dark→light ✗. Down: P (5,3) light: step light→light ✓, box (6,3)→(7,3) dark ✓. Box (7,3): left: P (7,4) dark: step dark→dark ✓, box (7,3)→(7,2) dark ✓. Box (7,2): up: P (8,2) light: step light→dark ✗. Left: P (7,3): step dark→dark ✓, box (7,2)→(7,1) light ✓. Box (7,1): up: P (8,1): step light→light ✓, box (7,1)→(6,1) ✓ light. Box (6,1): up: P (7,1): ✓, box (6,1)→(5,1) ✓. Box (5,1): up: P (6,1): ✓, box (5,1)→(4,1) ✓. Box (4,1): up: P (5,1): ✓, box (4,1)→(3,1) ✓. Box (3,1): up: P (4,1): ✓ light→light, box (3,1)→(2,1) ✓. Box (2,1): up: P (3,1): ✓, box (2,1)→(1,1) dark ✓. Box (1,1): up: P (2,1): step light→dark ✗. Right: P (1,0): unreachable (shown). Down: P (0,1): unreachable ((0,1) from (0,2) [dark ✗ light→dark] or (1,1) [box]). Left: P (1,2) dark: step dark→dark ✓, box (1,1)→(1,0) dark ✓. Box (1,0): up: P (2,0) dark: step dark→dark ✓, box (1,0)→(0,0) dark ✓. Box (0,0): up: out of bounds. Right: P (0,1): step dark→dark ✓, box (0,0)→(0,1) dark ✓. Box (0,1): right: P (0,0): step dark→dark ✓, box (0,1)→(0,2) dark ✓. Box (0,2): right: P (0,1): step ✓, box (0,2)→(0,3) PAD. GOAL!!!
+L0333| 
+L0334| Whoa. It works!! The box goes all the way around: bottom-left, up column 1, along row 0 to the pad. Let me verify the (1,0)/(0,1)/(0,0) pushes: P at (1,2)? For push left box (1,1)→(1,0): P at (1,2): step (1,2)→(1,1): dark→dark ✓. P was at (2,1) after pushing (2,1)→(1,1)?? no wait: push up box (2,1)→(1,1) leaves P at (2,1). Then P (2,1)→(1,2)? (2,1)→(2,2) dark? (2,1) light → (2,2) dark ✗. (2,1)→(1,1) box ✗. (2,1)→(2,0) dark ✗. (2,1)→(3,1) light ✓. Then (3,1)→(3,0)? dark ✗. (3,1)→(4,1)→(4,2)→...→(4,3)→(3,3)→(2,3)→(1,3)→? (1,3)→(1,2) dark ✗. Damn: to reach (1,2) (dark): from (1,3) light ✗, from (2,2) dark: (2,2) from (2,1) light ✗... (2,2) dark neighbors: (1,2) dark ✓, (3,2) dark ✓, (2,1) light ✗, (2,3) light ✗. (3,2) dark: from (3,3)? light→dark ✗. From (4,2) checker ✓ (dark→... wait (3,2)→(4,2): dark→door ✓). So P: (2,1)→(3,1) [D] → (4,1) [D] → (4,2) [R, light→light? (4,1) light → (4,2) checker: light-family→light-family ✓] → (3,2) [U, light→dark from door ✓] → (2,2) [U, dark→dark] → (1,2) [U, dark→dark]. 6 actions. P=(1,2).
+L0335| Then push left: P (1,2)→(1,1), box (1,1)→(1,0) [step dark→dark ✓, destination any]. P=(1,1), B=(1,0).
+L0336| Then push up: P at (2,0): P (1,1)→(1,2)?? wait box now (1,0), P (1,1). To (2,0): (1,1)→(2,1)?? (2,1) light: dark→light ✗. (1,1)→(1,0) box ✗. (1,1)→(0,1) dark ✓ [U]. (0,1)→(0,0) dark ✓ [L]. (0,0)→(1,0)?? box ✗. (0,0)→... to (2,0): (0,0)→(0,1)→(1,1)→? ✗. Hmm (2,0) neighbors: (1,0) [box], (3,0) dark, (2,1) light ✗. (3,0) from (3,1): light→dark ✗!! (3,0) dark neighbors: (2,0), (4,0) light ✗, (3,1) light ✗. So (3,0) only via (2,0). And (2,0) only via (1,0) [box] or (3,0) [dead] or (2,1) [light ✗]. Unreachable!! ✗✗✗.
+L0337| 
+L0338| Ugh!! So box (1,0) can't be pushed up. Dead end at (1,0). And box (1,1) can't be pushed right (P (1,0) unreachable — wait, is (1,0) reachable? (1,0) neighbors: (0,0) dark, (2,0) dark, (1,1) light ✗. (0,0) from (0,1): (0,1) from (0,2) dark: light→dark ✗; from (1,1) light ✗. So (1,0) unreachable when box at (1,1)? P at (2,1) light: (2,1)→(2,0)? light→dark ✗. (2,1)→(1,1)? box. So yes, (1,0) unreachable. ✗.
+L0339| 
+L0340| So the column-1 route dead-ends at box (1,1): can't push up (P (2,1)→(1,1) light→dark ✗... wait wait. Let me re-verify: push up box (2,1)→(1,1): P at (3,1), step to (2,1): light→light ✓. Box (1,1) dark. P=(2,1). Now box (1,1): push up → (0,1): P needs (2,1) — P is at (2,1)! Push up: P (2,1) steps to (1,1): light→dark ✗ blocked. ✗. Push left → (1,0): P needs (1,2): unreachable (shown). Push right → (1,2): P needs (1,0): unreachable. Push down → (2,1): P needs (0,1): (0,1) from (0,2): (0,2) dark... P at (2,1): to (0,1)? (2,1)→(3,1)→(4,1)→(4,2)→(4,3)→(3,3)→(2,3)→(1,3)→? (1,3)→(0,3) 9: light→dark-family ✗. (1,3)→(1,2) dark ✗. Stuck in light pocket + left column. ✗.
+L0341| 
+L0342| So box (1,1) dead end. Column 1 up-push: box (2,1)→(1,1) is the end of the line. ✗✗✗.
+L0343| 
+L0344| Hmm, wait, but what if I don't push up to (1,1) and instead from box (2,1) push... up is the only forward push (P (3,1) ✓). Box (2,1): push right: P (2,0) dark: step dark→light ✗. Push left: P (2,2) dark: step dark→light ✗. Push down: P (1,1) dark: step dark→dark ✓, box (2,1)→(3,1): loop. So yes, box at (2,1) only goes up to dead-end (1,1) or loops. ✗.
+L0345| 
+L0346| So the bottom-left route dead-ends at (2,1)/(1,1).
+L0347| 
+L0348| Hmm, OK. So which route reaches (0,3)?? Let me think again.
+L0349| 
+L0350| The box must enter (0,3) from (1,3) [up-push: P (2,3), step light→light ✓] or from (0,2) [right-push: P (0,1), step dark→dark ✓] or from (0,4) [left-push: P (0,5) dark, step dark→dark ✓].
+L0351| 
+L0352| Option 1: box via (1,3): box needs to reach (1,3). (1,3) is light. Push into (1,3): from (2,3) up (P (3,3)), from (1,2) right (P (1,1) dark: step dark→dark ✓, box (1,2)→(1,3) light ✓), from (1,4) left (P (1,5) dark: step dark→dark ✓, box (1,4)→(1,3) ✓), from (0,3) down (box on pad — done). So box can enter (1,3) from the dark sides of row 1! Box at (1,2): how? Push right from (1,1)? Or push left from (1,3) (box going back) — no. To get box to (1,2): push left from (1,3)? That's box (1,3)→(1,2) (wrong direction, P at (1,4) dark: step dark→dark ✓ — legal but backwards). To get box to (1,2): push down from (0,2)? P (0,2)... wait push down: P above box: box (0,2), P (0,2)?? no: push down: P at (0,2), box (1,2)? no wait. Box (1,2) reached by: push up from (2,2) (P (3,2): step dark→dark ✓, box (2,2)→(1,2) dark ✓) or push left from (1,3) (box (1,3)→(1,2), backwards) or push right from (1,1) (box (1,1)→(1,2), P (1,0) ✗ unreachable). So box (2,2)→(1,2)→(1,3)→(0,3)!! Box up column 2, then right along row 1, then up!!
+L0353| 
+L0354| Verify: box (2,2)→(1,2): P (3,2): step (3,2)→(2,2) dark→dark ✓. Box (1,2). Box (1,2)→(1,3): P (1,1): step dark→dark ✓, box → (1,3) light ✓. Box (1,3). Box (1,3)→(0,3): P (2,3): step (2,3)→(1,3) light→light ✓, box → (0,3) PAD. GOAL.
+L0355| 
+L0356| So the box route: ... → (2,2) → (1,2) → (1,3) → (0,3). And how does the box get to (2,2)? From (3,2) push up: P (4,2) checker: step (4,2)→(3,2): light-family→dark from door ✓!! Box (3,2)→(2,2) dark ✓. So box (3,2)→(2,2)→(1,2)→(1,3)→(0,3).
+L0357| 
+L0358| How does box get to (3,2)? From (4,2) push up: P (5,2) dark: step (5,2)→(4,2): dark→light onto door ✓, box (4,2)→(3,2) dark ✓. So box (4,2)→(3,2)→(2,2)→(1,2)→(1,3)→(0,3): box up column 2 (via checker door), then right, then up.
+L0359| 
+L0360| How does box get to (4,2)? From (4,1) push right: P (4,0): step light→light ✓, box (4,1)→(4,2) ✓. Box (4,1). From (4,3) push left: P (4,4): step light→light ✓, box (4,3)→(4,2) ✓!! Box is currently at (4,3)!!! Push left: P needs (4,4). P currently at (0,3). P to (4,4): P (0,3)→(0,2) [L] → (1,2) [D] → (2,2) [D] → (3,2) [D] → (4,2) [D] → (4,3) [R — pushes box (4,3)→(4,4)!!! ✗✗✗]. Damn. Again, passing through (4,3) pushes the box.
+L0361| 
+L0362| To reach (4,4) without passing (4,3): (4,4) neighbors: (4,3) [box], (4,5) dark, (3,4) light, (5,4) light. From (3,4): (3,4) from (3,3): (3,3) from (4,3) [box ✗] or (2,3) or (3,4)... (2,3) from (1,3) or (3,3) or (2,4) dark ✗. (1,3) from (0,3) [9 ✗ light→9] or (2,3) or (1,2) dark ✗ or (1,4) dark ✗. Hmm: (1,3) reachable only from (2,3) or (0,3) [blocked] or dark [blocked]. (2,3) from (3,3) or (1,3) or dark. (3,3) from (4,3) [box] or (2,3) or (3,2) dark ✗ or (3,4). So the upper pocket {(1,3),(2,3),(3,3),(3,4)} is only connected to the rest via (4,3) [box] or (3,4)→(4,4)→(4,5)?? (3,4)→(4,4): light→light ✓!! (4,4)→(5,4): ✓. (5,4)→(5,3) ✓. (5,3)→(6,3) ✓. (6,3)→? (6,2) dark ✗, (6,4) dark ✗, (7,3) dark ✗, (5,3). Dead end. (5,4)→(5,5) dark ✗. (4,4)→(4,5) dark ✗. So the lower pocket {(4,4),(5,4),(5,3),(6,3)} connects to the rest via... (4,4)→(4,3) [box] only! And (5,3)→(5,2) dark ✗, (5,3)→(5,4), (6,3). So pockets {(4,3) box} is the sole bridge between the upper pocket {(1,3),(2,3),(3,3),(3,4)} and the lower pocket {(4,4),(5,4),(5,3),(6,3)}, and both connect to the big light component only via (4,3)↔(4,2)!!
+L0363| 
+L0364| Wait: (4,4) is in the lower pocket. (4,4)↔(4,3) [box]. So yes: to get from the big component (including checker (4,2)) into either pocket, P must step onto (4,3) → pushes box. P's only entry into pocket region = pushing box (4,3) left [P at (4,4)? no wait — P at (4,4) pushing left means P is already in the lower pocket (chicken-and-egg), or pushing box (4,3)→(4,2) [P at (4,4) — same problem] or pushing box (4,3)→(4,4) [P at (4,2): legal! (4,2)→(4,3) light→light ✓] or pushing box (4,3)→(3,3) [P at (5,3): in lower pocket — chicken-and-egg] or pushing box (4,3)→(5,3) [P at (3,3): upper pocket — chicken-and-egg] or pushing box (4,3)→(4,2) [P at (4,4): chicken-and-egg].
+L0365| 
+L0366| So P's only legal first entry is (4,2)→(4,3), pushing box to (4,4). Then P is in lower pocket {(4,3),(4,4) [now free],(5,3),(5,4),(6,3)} — can P exit lower pocket? (4,3)→(4,2) ✓. So P can go back out. But P can't reach (3,3) (upper pocket) without passing (4,3)→... wait, P is now at (4,3) (after push). (4,3)→(3,3) [U]: light→light ✓!!! Box is at (4,4) now, not (4,3). P (4,3)→(3,3) ✓!! P enters upper pocket freely (box no longer at (4,3))!!
+L0367| 
+L0368| Right. So: P (4,2)→(4,3) [push box to (4,4)], then P (4,3)→(3,3)→(3,4)→... P can now use the entire pocket except (4,4) [box]. Upper pocket fully open: (3,3),(3,4),(2,3),(1,3),(2,5)?,(3,5)...(3,6). And lower pocket: (4,3),(5,3),(5,4),(6,3).
+L0369| 
+L0370| So P's position options after box at (4,4): P can stand anywhere in the pocket except (4,4), plus anywhere in the big component.
+L0371| 
+L0372| Now, possible pushes on box (4,4):
+L0373| - Up (P (5,4) ✓ reachable: (4,3)→(5,3)→(5,4)): box → (3,4).
+L0374| - Left (P (4,5) dark: step dark→light ✗).
+L0375| - Right (P (4,3) ✓): box → (4,5) dark.
+L0376| - Down (P (3,4) ✓ reachable: (4,3)→(3,3)→(3,4)): box → (5,4).
+L0377| 
+L0378| Case U: box (4,4)→(3,4). P=(4,4).
+L0379|   Box (3,4): up (P (4,4) ✓): box→(2,4) dark. Box (2,4): pushes: up P (3,4): step light→dark ✗. left P (2,5): step light→dark ✗. right P (2,3): step light→dark ✗. down P (1,4) dark: step dark→dark ✓, box→(3,4): loop. Dead end.
+L0380|   Box (3,4): left (P (3,5)): reachable? (3,5) from (3,4) [box] ✗, (3,6): (3,6) from (3,5) ✗ or dark ✗; (2,5): dead end; (4,5) dark: from (4,4)? (4,4)→(4,5) light→dark ✗!! From dark region via checker: P (4,4)→(4,3)→(4,2)→(5,2)→...→(4,5)? (4,5) dark neighbors: (3,5) light, (4,4) light, (4,6) dark, (5,5) dark. (4,5) reachable from dark: (4,6) ← (5,6) ← (5,7) ← (6,7) ← (7,7) ← (7,6)... ← (7,3) ← (7,2) ← (6,2) ← (5,2) ← (4,2) ✓. So P can reach (4,5) via long dark walk: (4,4)→(4,3) [L] → (4,2) [L] → (5,2) [D] → (6,2) [D] → (7,2) [D] → (7,3) [R] → (7,4) [R] → (7,5) [R] → (7,6) [R] → (7,7) [R] → (6,7) [U] → (5,7) [U] → (5,6) [L] → (5,5) [L] → (4,5) [U]. 14 actions. P=(4,5). Push left: P (4,5) steps to (3,5)? no wait — push left: P right of box: box (3,4), P (3,5)?? no: push left means box moves left: P at (3,5), steps to (3,4). P needs (3,5) not (4,5). (3,5): from (4,5)? (4,5) dark → (3,5) light: dark→light ✗. From (3,4) [box] ✗. From (3,6): (3,6) from (4,6)?? dark → light ✗. From (2,5): dead end. ✗✗ (3,5) unreachable. Confirmed dead end at box (3,4).
+L0381|   Box (3,4): right (P (3,3) ✓ reachable: (4,4)→(4,3)→(3,3)): box → (3,5). Box (3,5): up (P (4,5)): step (4,5)→(3,5): dark→light ✗. right (P (3,4) ✓: (4,4)→(4,3)→(3,3)→(3,4)): box → (3,6). Box (3,6): up (P (4,6) dark: step dark→light ✗). right (P (3,5): step light→light ✓ reachable? (3,5) from (3,4) ✓ now free! P (3,4)→(3,5) ✓): box → (3,7) dark. Box (3,7): up (P (4,7): step light→dark ✗). right (P (3,6): step light→light ✓): box → (3,8) dark. Box (3,8): up (P (4,8): step light→dark ✗). right (P (3,7) dark: step dark→light ✗). dead end ✗.
+L0382|   Box (3,5): down (P (2,5): step light→light ✓ reachable? (2,5) from (3,5) [box] ✗, from (2,4) dark ✗, from (1,5) dark ✗, from (2,6) dark ✗. ✗ unreachable). So box (3,5): only right → (3,6) → (3,7) → (3,8) dead end. ✗.
+L0383|   Case U fully dead-ends.
+L0384| 
+L0385| Case R: box (4,4)→(4,5). P=(4,3).
+L0386|   Box (4,5): up (P (5,5) dark: step dark→dark ✓ reachable? (5,5) from dark: (5,5) neighbors (4,5) [box], (5,4) light, (5,6) dark, (6,5) dark. From (5,6): (5,6) from (5,7) ← (6,7) ← (7,7) ← ... ← (7,2) ← (6,2) ← (5,2) ← (4,2). P: (4,3)→(4,2) [L] → (5,2) [D] → (6,2) [D] → (7,2) [D] → (7,3) [R] → (7,4) [R] → (7,5) [R] → (7,6) [R] → (7,7) [R] → (6,7) [U] → (5,7) [U] → (5,6) [L] → (5,5) [L]. 13 actions. P=(5,5). Push up: P (5,5)→(4,5) [dark→dark ✓], box (4,5)→(3,5) light ✓. Box (3,5). P=(4,5).
+L0387|     Box (3,5): up (P (4,5) ✓ P is there!): step (4,5)→(3,5): dark→light ✗ blocked!! ✗.
+L0388|     Box (3,5): right (P (3,4): P (4,5)→(4,4)?? (4,5) dark → (4,4) light ✗!! P at (4,5) dark: to light pocket: only via checker: (4,5)→(5,5) [D] → (5,6) [R] → (5,7) [R] → (6,7) [D] → (7,7) [D] → (7,6) [L] → (7,5) [L] → (7,4) [L] → (7,3) [L] → (7,2) [L] → (6,2) [U] → (5,2) [U] → (4,2) [U door] → (4,3) [R] → (3,3) [U] → (3,4) [R]. 14 actions. P=(3,4). Push right: P (3,4)→(3,5) ✓ light→light, box (3,5)→(3,6) ✓. Box (3,6). P=(3,5).
+L0389|     Box (3,6): right (P (3,5) ✓): box → (3,7) dark. P=(3,6). Box (3,7): right (P (3,6) ✓): box → (3,8). P=(3,7). Box (3,8): right (P (3,7) dark: step dark→light ✗). up (P (4,8): step light→dark ✗). dead end ✗.
+L0390|     Box (3,5): down (P (2,5): unreachable ✗). left (P (3,6): step light→light ✓ reachable: P (4,5) dark → checker route → (3,3)→(3,4)→(3,5)?? box at (3,5) ✗!! (3,6) from (3,5) [box] ✗ or dark ✗. ✗). So box (3,5) dead end. ✗.
+L0391|   Box (4,5): right (P (4,4) ✓ reachable: (4,3)→(4,4)): step (4,4)→(4,5): light→dark ✗✗ blocked! ✗.
+L0392|   Box (4,5): down (P (3,5): step light→light ✓ reachable: (4,3)→(3,3)→(3,4)→(3,5)): box (4,5)→(5,5) dark ✓. Box (5,5). P=(3,5).
+L0393|     Box (5,5): left (P (5,6) dark: step dark→dark ✓ reachable: (3,5)→(3,4)→(3,3)→(4,3)→(4,2)→(5,2)→(6,2)→(7,2)→(7,3)→(7,4)→(7,5)→(7,6)→(7,7)→(6,7)→(5,7)→(5,6). 15 actions. P=(5,6). Push left: P (5,6)→(5,5) ✓ dark→dark, box (5,5)→(5,4) light ✓. Box (5,4). P=(5,5).
+L0394|     Box (5,4): up (P (6,4) dark: step dark→dark ✓ reachable: (5,5)→(6,5) [D] → (6,4) [L]. 2 actions. P=(6,4). Push up: P (6,4)→(5,4) ✓ dark→dark, box (5,4)→(4,4) ✓ light. Box (4,4). P=(5,4). Loop back (box (4,4) again — but now P can push box up to (3,4) and... I've shown all box (4,4) options dead-end; box (3,4) left push needs (3,5) unreachable... wait now? Box (3,4), P at (4,4): to (3,5): (3,5) from (3,4) [box] ✗, (3,6) from (3,5) ✗... ✗ still dead end).
+L0395|     Box (5,4): left (P (5,5) ✓ P is there!): step (5,5)→(5,4): dark→light ✗ blocked ✗.
+L0396|     Box (5,4): down (P (4,4): step light→light ✓ reachable: (5,5)→(5,6)→(5,7)→(6,7)→(7,7)→(7,6)→(7,5)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2)→(4,3)→(4,4). 13 actions. P=(4,4). Push down: P (4,4)→(5,4) ✓, box (5,4)→(6,4) dark. Box (6,4). P=(5,4).
+L0397|     Box (6,4): left (P (6,5) dark: step dark→dark ✓ reachable: (5,4)→(5,5) [R] → (6,5) [D]. 2 actions. P=(6,5). Push left: P (6,5)→(6,4) ✓, box (6,4)→(6,3) light ✓. Box (6,3). P=(6,4).
+L0398|     Box (6,3): up (P (7,3) dark: step dark→light ✗). left (P (6,4) ✓ P is there!): step (6,4)→(6,3): dark→light ✗ blocked ✗. down (P (5,3) light: step light→light ✓ reachable: (6,4)→(6,5)→(5,5)→(5,4)→(5,3). 4 actions. P=(5,3). Push down: P (5,3)→(6,3) ✓, box (6,3)→(7,3) dark ✓. Box (7,3). P=(6,3).
+L0399|     Box (7,3): left (P (7,4) dark: step dark→dark ✓ reachable: (6,3)→(5,3)→(5,4)→(5,5)→(6,5)→(7,5)→(7,4). 6 actions. P=(7,4). Push left: P (7,4)→(7,3) ✓, box (7,3)→(7,2) dark ✓. Box (7,2). P=(7,3).
+L0400|     Box (7,2): up (P (8,2) light: step light→dark ✗). left (P (7,3) ✓ P is there!): step (7,3)→(7,2) dark→dark ✓, box (7,2)→(7,1) light ✓. Box (7,1). P=(7,2).
+L0401|     Box (7,1): up (P (8,1) light: step light→light ✓ reachable: (7,2)→(8,2)?? (7,2) dark → (8,2) light: dark→light ✗!! ✗. P at (7,2) dark. To (8,1): (8,1) from (8,2): (8,2) from (8,3) ← ... ← (8,10) ← (7,10) ← (6,10) ← (5,10) ← (4,10) ← (4,9) ← (4,8) ← (4,7): P (7,2)→(7,3) [R] → (7,4) [R] → (7,5) [R] → (7,6) [R] → (7,7) [R] → (6,7) [U] → (5,7) [U] → (5,8) [R] → (4,8) [U] → (4,9) [R] → (4,10) [R] → (5,10) [D] → (6,10) [D] → (7,10) [D] → (8,10) [D] → (8,9) [L] → (8,8) [L] → (8,7) [L] → (8,6) [L] → (8,5) [L] → (8,4) [L] → (8,3) [L] → (8,2) [L] → (8,1) [L]. 23 actions. P=(8,1). Push up: P (8,1)→(7,1) ✓ light→light, box (7,1)→(6,1) ✓ light. Box (6,1). P=(7,1).
+L0402|     Box (6,1): up (P (7,1) ✓ P is there!): step (7,1)→(6,1) ✓, box (6,1)→(5,1) ✓. Box (5,1). P=(6,1).
+L0403|     Box (5,1): up (P (6,1) ✓): step ✓, box (5,1)→(4,1) ✓. Box (4,1). P=(5,1).
+L0404|     Box (4,1): up (P (5,1) ✓): step (5,1)→(4,1) ✓ light→light, box (4,1)→(3,1) ✓ light. Box (3,1). P=(4,1).
+L0405|     Box (3,1): up (P (4,1) ✓): step ✓ light→light, box (3,1)→(2,1) ✓. Box (2,1). P=(3,1).
+L0406|     Box (2,1): up (P (3,1) ✓): step (3,1)→(2,1) ✓ light→light, box (2,1)→(1,1) dark ✓ (any destination). Box (1,1). P=(2,1).
+L0407|     Box (1,1): up (P (2,1) ✓): step (2,1)→(1,1): light→dark ✗ blocked ✗✗✗.
+L0408| 
+L0409|     Dead end at (1,1) again. Aaargh.
+L0410| 
+L0411| So box at (1,1): stuck. Unless... push left (P (1,2)): P (2,1)→(2,2)?? light→dark ✗. P (2,1)→(3,1)→(4,1)→(4,2)→(3,2)→(2,2)→(1,2): (2,1)→(3,1) [D ✓] → (4,1) [D ✓] → (4,2) [R ✓ light→checker] → (3,2) [U ✓ door] → (2,2) [U ✓ dark→dark] → (1,2) [U ✓ dark→dark]. 6 actions. P=(1,2). Push left: P (1,2)→(1,1) ✓ dark→dark, box (1,1)→(1,0) dark ✓. Box (1,0). P=(1,1).
+L0412|     Box (1,0): up (P (2,0)): (2,0) reachable? (2,0) from (3,0): (3,0) from (3,1): light→dark ✗; from (2,1): ✗. (2,0) from (1,0) [box]. ✗ unreachable. Push right: P (1,1) ✓ P is there: step (1,1)→(1,0) dark→dark ✓, box (1,0)→(1,1): backwards loop. Push down: P (0,0): (0,0) from (0,1): (0,1) from (0,2): light→dark ✗... P (1,1)→(0,1)?? (1,1) dark → (0,1) dark ✓ [U] → (0,0) [L ✓]. 2 actions. P=(0,0). Push down: P (0,0)→(1,0) ✓ dark→dark, box (1,0)→(2,0) dark ✓. Box (2,0). P=(1,0).
+L0413|     Box (2,0): up (P (1,0) ✓ P is there!): step (1,0)→(2,0) ✓ dark→dark, box (2,0)→(1,0): loop. down (P (1,0) ✓): step ✓, box (2,0)→(3,0) dark ✓. Box (3,0). P=(2,0).
+L0414|     Box (3,0): down (P (2,0) ✓): step ✓ dark→dark, box (3,0)→(4,0) light ✓. Box (4,0). P=(3,0).
+L0415|     Box (4,0): down (P (3,0) ✓): step (3,0)→(4,0): dark→light ✗ blocked ✗. right (P (4,1) light: step light→light ✓ reachable: (3,0)→(3,1) [R, dark→light ✗!!!]). ✗. P at (3,0) dark. To (4,1): (4,1) from (4,0) [box] or (3,1): (3,1) from (4,1)... P (3,0)→(2,0) [U] → (1,0) [U] → (1,1) [R] → (2,1)?? (1,1) dark → (2,1) light ✗!! P (1,1)→(0,1) [U] → (0,2) [R, dark→dark ✓] → (0,3) [R, dark→9 ✓] → ... P in dark region/9. To light: via (0,3)?? 9→light ✗. Via checker: (0,2)→(1,2)→(2,2)→(3,2)→(4,2) checker [door → light ✓] → (4,1) [R ✓]. P: (3,0)→(2,0) [U] → (1,0) [U] → (1,1) [R] → (0,1) [U] → (0,2) [R] → (1,2) [D] → (2,2) [D] → (3,2) [D] → (4,2) [D] → (4,1) [R]. 10 actions. P=(4,1). Push right: P (4,1)→(4,0) ✓ light→light, box (4,0)→(4,1) light ✓. Box (4,1). P=(4,0).
+L0416|     Box (4,1): right (P (4,0) ✓ P is there!): step ✓ light→light, box (4,1)→(4,2) checker ✓. Box (4,2). P=(4,1).
+L0417|     Box (4,2): up (P (5,2) dark: step dark→light onto door ✓ reachable: (4,1)→(5,1) [D] → (6,1) [D] → (7,1) [D] → (7,2) [R] → (6,2) [U] → (5,2) [U]. 6 actions. P=(5,2). Push up: P (5,2)→(4,2) ✓ (door), box (4,2)→(3,2) dark ✓. Box (3,2). P=(4,2).
+L0418|     Box (3,2): up (P (4,2) ✓ P is there!): step (4,2)→(3,2): light→dark from door ✓, box (3,2)→(2,2) dark ✓. Box (2,2). P=(3,2).
+L0419|     Box (2,2): up (P (3,2) ✓ P is there!): step (3,2)→(2,2) ✓ dark→dark, box (2,2)→(1,2) dark ✓. Box (1,2). P=(2,2).
+L0420|     Box (1,2): up (P (2,2) ✓): step ✓ dark→dark, box (1,2)→(0,2) dark ✓. Box (0,2). P=(1,2).
+L0421|     Box (0,2): up: out of bounds. right (P (0,1) dark: step dark→dark ✓ reachable: (1,2)→(1,1) [L, dark→dark ✓] → (0,1) [U, dark→dark ✓]. 2 actions. P=(0,1). Push right: P (0,1)→(0,2) ✓ dark→dark, box (0,2)→(0,3) = 9 PAD. GOAL!!!
+L0422| 
+L0423| It works. Phew. But long. Let me count total actions and also reconsider if there's a shorter route. Total for this case R→down branch: quite long (~100+ actions). Budget remaining: 800-196 = 604. Fine, but let me look for a shorter route first.
+L0424| 
+L0425| Let me re-enumerate. Key insight: the goal entry to (0,3) can come from (0,2) [right-push], (0,4) [left-push], or (1,3) [up-push].
+L0426| 
+L0427| Entry A: box (0,2)→(0,3), P (0,1). Box needs to reach (0,2): via push up from (1,2) (P (2,2)), or push right from (0,1) (P (0,0)), or push left from (0,3) [box on pad — done], or push down from (-1,2) ✗.
+L0428| Entry B: box (0,4)→(0,3), P (0,5) dark. Box needs to reach (0,4): push down from (-1,4) ✗, push up from (1,4) (P (2,4) dark: step dark→dark ✓, box (1,4)→(0,4) ✓!), push left from (0,5) (P (0,6): step dark→dark ✓, box (0,5)→(0,4) ✓), push right from (0,3) ✗. So box (1,4) or (0,5). How to get box to (1,4)? Push left from (1,5) (P (1,6) dark ✓, box (1,5)→(1,4) ✓), or push down from (0,4) (box (0,4)→(1,4), backwards), or push up from (2,4) (P (3,4) light: step light→dark ✗), or push right from (1,3) (P (1,2) dark: step dark→dark ✓, box (1,3)→(1,4) ✓). Box (1,5): from (1,6) push left (P (1,7) ✓ dark→dark, box (1,6)→(1,5) ✓), or from (1,4) push right (backwards), or from (0,5) push down (P (-1,5) ✗), or from (2,5) push up (P (3,5) light: step light→dark ✗). So row 1 dark: box can travel along row 1: (1,10)←(1,9)←...←(1,4)←(1,3)←(1,2)←(1,1)←(1,0), with left pushes (P one right of box, both dark) and right pushes (P one left). How to get box to row 1 in the first place? Push up from row 2 into row 1 dark: box (2,c)→(1,c): P (3,c): step: (3,c) light → (2,c) light ✓ if (2,c) light and (1,c) any: e.g. c=3: box (2,3)→(1,3) (P (3,3) ✓). c=5: box (2,5)→(1,5): P (3,5): step light→light ✓!! Box (2,5)→(1,5) dark ✓. c=9: box (2,9)→(1,9): P (3,9): step light→light ✓, box (2,9)→(1,9) dark ✓. c=10: box (2,10)→(1,10): P (3,10): ✓, box → (1,10) dark ✓. c=0: box (2,0)→(1,0): P (3,0) dark: step dark→dark ✓. c=1: box (2,1)→(1,1): P (3,1): step light→light ✓. c=2: box (2,2)→(1,2): P (3,2) dark: step dark→dark ✓. c=4: box (2,4)→(1,4): P (3,4): step light→dark ✗. c=6,7,8: (2,6) etc dark: box (2,6)→(1,6): P (3,6): step light→dark ✗.
+L0429|     So box can jump into row 1 at column c ∈ {0,1,2,3,5,9,10} from row 2.
+L0430|     How does box get to (2,c)? Column push from below: box (3,c)→(2,c): P (4,c): step: c=0: (4,0) light → (3,0) dark ✗. c=1: (4,1) light → (3,1) light ✓, box (3,1)→(2,1) ✓. c=2: (4,2) checker → (3,2) dark ✓ (door), box (3,2)→(2,2) ✓. c=3: (4,3) light → (3,3) light ✓, box (3,3)→(2,3) ✓. c=5: (4,5) dark → (3,5) light ✗. c=9: (4,9) light → (3,9) light ✓, box (3,9)→(2,9) ✓. c=10: (4,10) light → (3,10) light ✓, box (3,10)→(2,10) ✓.
+L0431|     And (3,c) from (4,c) push up: c=1: (5,1) light → (4,1) light ✓, box (4,1)→(3,1) ✓. c=2: (5,2) dark → (4,2) door ✓, box (4,2)→(3,2) ✓. c=3: (5,3) light → (4,3) light ✓, box (4,3)→(3,3) ✓. c=9: (5,9) light → (4,9) light ✓, box (4,9)→(3,9) ✓. c=10: (5,10)→(4,10) ✓, box (4,10)→(3,10) ✓.
+L0432|     And (4,c) from (5,c) push up: c=1: (6,1)→(5,1) ✓ light→light, box (5,1)→(4,1) ✓. c=2: (6,2) dark → (5,2) dark ✓, box (5,2)→(4,2) ✓. c=3: (6,3) light → (5,3) light ✓, box (5,3)→(4,3) ✓ (box currently at (4,3)!). c=9: (6,9)→(5,9) ✓, box (5,9)→(4,9) ✓. c=10: ✓, box (5,10)→(4,10) ✓.
+L0433|     And (5,c) from (6,c) push up: c=1: (7,1)→(6,1) ✓ light→light, box (6,1)→(5,1) ✓. c=2: (7,2) dark → (6,2) dark ✓, box (6,2)→(5,2) ✓. c=3: (7,3) dark → (6,3) light ✗. c=9: (7,9)→(6,9) ✓ light→light, box (6,9)→(5,9) ✓. c=10: ✓, box (6,10)→(5,10) ✓.
+L0434|     And (6,c) from (7,c) push up: c=1: (8,1)→(7,1) ✓, box (7,1)→(6,1) ✓. c=2: (8,2) light → (7,2) dark ✗. c=9: (8,9)→(7,9) ✓, box (7,9)→(6,9) ✓. c=10: ✓, box (7,10)→(6,10) ✓.
+L0435|     And (7,c) from (8,c) push up: c=1: (9,1) out of bounds ✗. c=9: (9,9) ✗. c=10: ✗. So box can't be pushed up from row 8. Box must enter column 1/9/10 lower via horizontal pushes: box (7,c) from (7,c±1): row 7 dark (7,2..7) and light (7,1), (7,8..10): box (7,3)←(7,4) push left (P (7,5) dark: step dark→dark ✓, box (7,4)→(7,3) ✓)... etc.
+L0436| 
+L0437| OK this is a huge search space. The route I found works but is very long. Let me look for the shortest route with a BFS in code! I have the full rule set; let me write a solver: state = (P, B). Actions: 4 directions. Move: if target has box: push if P step legal and box destination in-bounds non-box; else walk if P step legal. Goal: B=(0,3). BFS from current state P=(0,3), B=(4,3).
+L0438| 
+L0439| Let me encode:
+L0440| FLOOR grid as above. legal(a,b): both dark-family (2,9) ✓; both light (1,4) ✓; light→dark: a is door (4); dark→light: b is door (4). Note: 9 is dark-family. Light = {1,4}, door = {4}. (9 is not a door — verified!)
+L0441| BFS in Python. Let me write it.
+L0442| 

@@ -16,12 +16,14 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 from uuid import uuid4
 import urllib.request
 from pathlib import Path
 from typing import Any, Sequence
 
 from agents.base import CliSession, AgentError, add_usage, usage_record
+from agents.lean_loop import SUMMARY_ATTEMPTS, SUMMARY_HEAD, SUMMARY_REFUSED
 from agents.model_provider import VAST_BASE_URL
 
 WEB_TOOLS = ("webfetch", "websearch", "codesearch")
@@ -33,6 +35,8 @@ VARIANT = {"low": "low", "medium": "medium", "high": "high", "xhigh": "xhigh", "
 NANOGPT_BASE_URL = "https://nano-gpt.com/api/v1"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 OUTPUT_TOKEN_MAX = 64_000
+AFTER_TOOL_SECONDS = 300  # how long the plugin waits for the controller's after_tool answer
+SUMMARY_REFUSED_TOOLS = ("do",)  # caller tools answered with SUMMARY_REFUSED during a summary turn
 # @opencode-ai/plugin, which custom tools import, installed in the agents image (agents/docker/Dockerfile).
 PLUGIN_DIR = Path("/opt/opencode-plugin")
 MODEL_LISTS = {"openrouter": "https://openrouter.ai/api/v1/models",
@@ -55,7 +59,9 @@ def vast_model(native_model: str) -> dict[str, Any]:
     """The self-hosted endpoint and the weights behind the served name (vLLM ``/v1/models``)."""
     endpoint = (os.environ.get("VAST_LLM_BASE_URL") or VAST_BASE_URL).rstrip("/")
     try:
-        with urllib.request.urlopen(f"{endpoint}/models", timeout=20) as response:
+        # The key OpenCode sends too ("unused"): a server started with --api-key (Modal) refuses a request without it.
+        request = urllib.request.Request(f"{endpoint}/models", headers={"Authorization": "Bearer unused"})
+        with urllib.request.urlopen(request, timeout=20) as response:
             served = {str(m.get("id")): m for m in json.load(response).get("data", []) if isinstance(m, dict)}
     except (OSError, ValueError) as exc:
         raise AgentError(f"The vast.ai endpoint {endpoint} is unreachable ({exc}); is the SSH tunnel up?") from None
@@ -159,10 +165,11 @@ def _template_word(part: Any) -> str:
     return word if PLAIN_WORD.fullmatch(word) else "${" + json.dumps(word) + "}"
 
 
-def tool_source(tool: dict[str, Any], workspace: Path) -> str:
+def tool_source(tool: dict[str, Any], workspace: Path, refused_while: Path | None = None) -> str:
     """An OpenCode custom tool (opencode/tools/<name>.ts) that runs ``tool["command"]`` in the workspace.
     Each command word stays one argument (see ``_template_word``); the argument is interpolated, which Bun's
-    shell escapes itself."""
+    shell escapes itself. With ``refused_while``, the tool answers ``SUMMARY_REFUSED`` instead while that file
+    exists (during a summary turn)."""
     words = " ".join(_template_word(part) for part in tool["command"])
     if tool.get("argument"):
         description = json.dumps(tool.get("argument_description", ""))
@@ -170,24 +177,126 @@ def tool_source(tool: dict[str, Any], workspace: Path) -> str:
         command = words + f' ${{args.{tool["argument"]}}}'
     else:
         args, command = "{}", words
+    refuse = (f'    if (await Bun.file({json.dumps(str(refused_while))}).exists()) return {json.dumps(SUMMARY_REFUSED)}\n'
+              if refused_while is not None else "")
     return f'''import {{ tool }} from "@opencode-ai/plugin"
 
 export default tool({{
   description: {json.dumps(tool["description"])},
   args: {args},
   async execute(args) {{
-    const result = await Bun.$`{command}`.cwd({json.dumps(str(workspace))}).nothrow().quiet()
+{refuse}    const result = await Bun.$`{command}`.cwd({json.dumps(str(workspace))}).nothrow().quiet()
     return (result.stdout.toString() + result.stderr.toString()).trim()
   }},
 }})
 '''
 
 
+def after_tool_plugin(requests: Path) -> str:
+    """An OpenCode plugin (opencode/plugins/after_tool.js): after every tool call it hands the call to the
+    controller as ``requests/<id>.json`` and waits for ``<id>.answer``; a non-empty answer is appended to the
+    tool's output after a blank line, which the model then sees (``tool.execute.after`` may change
+    ``output.output``). No imports beyond Bun's built-in node:fs, so it needs no package."""
+    return f'''import {{ existsSync, readFileSync, renameSync, unlinkSync, writeFileSync }} from "node:fs"
+
+const DIR = {json.dumps(str(requests))}
+let count = 0
+
+export const AfterTool = async () => ({{
+  "tool.execute.after": async (input, output) => {{
+    const id = `${{Date.now()}}-${{process.pid}}-${{count++}}`
+    const request = `${{DIR}}/${{id}}.json`
+    writeFileSync(request + ".tmp", JSON.stringify({{tool: input.tool, args: input.args ?? {{}}, output: output.output ?? ""}}))
+    renameSync(request + ".tmp", request)
+    const answer = `${{DIR}}/${{id}}.answer`
+    const until = Date.now() + {AFTER_TOOL_SECONDS * 1000}
+    while (!existsSync(answer) && Date.now() < until) await Bun.sleep(50)
+    if (!existsSync(answer)) return
+    const text = readFileSync(answer, "utf8")
+    unlinkSync(answer)
+    if (text) output.output = (output.output ?? "") + "\\n\\n" + text
+  }},
+}})
+'''
+
+
 class OpenCodeSession(CliSession):
+    """``after_tool``: a plugin (``after_tool_plugin``) hands every tool call to a thread of this session, which
+    runs the caller's hook and answers; the answer is appended to the tool's output, as on lean-loop.
+    ``context_summary`` (on request only; a full context stays OpenCode's own compaction): a turn during which a
+    summary is requested ends at the next finished step; before the next turn the same session is asked for the
+    summary with its tools (``do`` refused, see ``tool_source``), its last text is the summary, and the next turn
+    opens a new OpenCode session with "Summary of the session so far: ...", ``then()``'s text, "Continue." and
+    the turn's own instruction, as lean-loop's history after a summary."""
     agent_id = "opencode"
     native_tools = True
     lean = False
+    capabilities = frozenset({"after_tool", "context_summary"})
     temperature: float | None = None  # set by the caller before start(); None keeps QWEN_SAMPLING
+
+    def request_summary(self, prompt: str, then=None) -> None:
+        self._summary_request = (prompt, then)
+
+    def turn(self, instruction: str, images=(), timeout: float | None = None):
+        if getattr(self, "_summary_request", None) is not None:
+            instruction = self._summarized(instruction, timeout)
+        caller = self.stop_check
+        self.stop_check = lambda: getattr(self, "_summary_request", None) is not None or bool(caller and caller())
+        try:
+            return super().turn(instruction, images, timeout)
+        finally:
+            self.stop_check = caller
+
+    def _summarized(self, instruction: str, timeout: float | None) -> str:
+        """Ask this session for its summary (``SUMMARY_ATTEMPTS`` tries); on success the next turn starts a new
+        OpenCode session from it, and the returned text is that turn's first message."""
+        prompt, then = self._summary_request
+        self._summary_request = None
+        after = str(then() or "").strip() if then else ""
+        for attempt in range(1, SUMMARY_ATTEMPTS + 1):
+            self._summarizing.touch()
+            try:
+                result = super().turn(prompt, timeout=timeout)
+            finally:
+                self._summarizing.unlink(missing_ok=True)
+            summary = result.text.strip()
+            if summary and not result.error:
+                break
+            assert self.log is not None
+            self.log.write(turn=self.turn_number, type="error", session=self.session_id,
+                           text=f"context summary failed ({result.error or 'no text'}), try {attempt} of {SUMMARY_ATTEMPTS}")
+        else:
+            return instruction  # going on in the same session without a summary
+        assert self.log is not None
+        self.summaries = getattr(self, "summaries", 0) + 1
+        self.log.write(turn=self.turn_number, type="summary", session=self.session_id, text=summary,
+                       number=self.summaries, reason="requested")
+        self.session_id = ""  # the next opencode run opens a new session
+        return SUMMARY_HEAD + summary + (f"\n\n{after}" if after else "") + "\n\nContinue.\n\n" + instruction
+
+    def _serve_after_tool(self) -> None:
+        while not self._stop_serving.is_set():
+            for request in sorted(self._requests.glob("*.json")):
+                answer = ""
+                try:
+                    call = json.loads(request.read_text(encoding="utf-8"))
+                    if self.after_tool is not None:
+                        args = call.get("args") if isinstance(call.get("args"), dict) else {}
+                        answer = self.after_tool(str(call.get("tool") or ""), args, str(call.get("output") or "")) or ""
+                except Exception as exc:  # answer anyway, so the plugin never waits out its time limit
+                    answer = f"Error: the after-tool hook failed: {type(exc).__name__}: {exc}"
+                request.unlink(missing_ok=True)
+                temporary = request.with_suffix(".answer.tmp")
+                temporary.write_text(answer, encoding="utf-8")
+                temporary.replace(request.with_suffix(".answer"))
+            self._stop_serving.wait(0.05)
+
+    def close(self) -> None:
+        stop = getattr(self, "_stop_serving", None)
+        if stop is not None:
+            stop.set()
+            self._server.join(timeout=5)
+        super().close()
 
     def prepare(self) -> None:
         self.binary = shutil.which("opencode") or "opencode"
@@ -233,9 +342,21 @@ class OpenCodeSession(CliSession):
         # The caller's tools, next to OpenCode's own: global custom tools in the private config,
         # out of the agent's folder.
         tools = self.private / "xdg_config_home" / "opencode" / "tools"
+        self._summarizing = self.private / "summarizing"  # exists only during a summary turn
         for tool in self.game_tools:
             tools.mkdir(parents=True, exist_ok=True)
-            (tools / f"{tool['name']}.ts").write_text(tool_source(tool, self.workspace), encoding="utf-8")
+            refused = self._summarizing if tool["name"] in SUMMARY_REFUSED_TOOLS else None
+            (tools / f"{tool['name']}.ts").write_text(tool_source(tool, self.workspace, refused), encoding="utf-8")
+        if self.after_tool is not None:  # set by the caller before start()
+            self._requests = self.private / "after_tool"
+            self._requests.mkdir(exist_ok=True)
+            plugins = self.private / "xdg_config_home" / "opencode" / "plugins"
+            plugins.mkdir(parents=True, exist_ok=True)
+            (plugins / "after_tool.js").write_text(after_tool_plugin(self._requests), encoding="utf-8")
+            self._stop_serving = threading.Event()
+            self._server = threading.Thread(target=self._serve_after_tool, daemon=True)
+            self._server.start()
+            self.manifest_extra["after_tool"] = "plugin tool.execute.after, answered by the controller"
         if self.game_tools and PLUGIN_DIR.is_dir():
             for name in ("package.json", "package-lock.json"):
                 shutil.copyfile(PLUGIN_DIR / name, tools.parent / name)

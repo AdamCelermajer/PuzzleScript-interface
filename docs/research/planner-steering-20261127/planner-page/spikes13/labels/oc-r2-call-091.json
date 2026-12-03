@@ -1,0 +1,17 @@
+{"file": "oc-r2-call-091.txt",
+ "summary": "Reads level 3 and works out by hand a full crate route and the player's walking route for each push (about 67 moves), and only at the end recalls the prompt's ban on planning moves and turns to plan.",
+ "segments": [
+  {"l0": 1, "l1": 23, "label": "OTHER", "note": "reads level 3 board"},
+  {"l0": 24, "l1": 68, "label": "HAND_PLANNING", "note": "checks crate push directions one by one"},
+  {"l0": 69, "l1": 79, "label": "RULES", "note": "re-checks push rule against history"},
+  {"l0": 80, "l1": 106, "label": "HAND_PLANNING", "note": "maps dark and white zone connectivity"},
+  {"l0": 107, "l1": 160, "label": "HAND_PLANNING", "note": "searches crate push sequences by hand"},
+  {"l0": 161, "l1": 195, "label": "HAND_PLANNING", "note": "dead-end check on dark pocket"},
+  {"l0": 196, "l1": 220, "label": "HAND_PLANNING", "note": "checks crate dead ends at (2,4)"},
+  {"l0": 221, "l1": 296, "label": "HAND_PLANNING", "note": "reverse search for crate route"},
+  {"l0": 297, "l1": 306, "label": "HAND_PLANNING", "note": "lists full crate route"},
+  {"l0": 307, "l1": 356, "label": "HAND_PLANNING", "note": "player route for each push, counts moves"},
+  {"l0": 357, "l1": 397, "label": "HAND_PLANNING", "note": "alternative route, reachability check"},
+  {"l0": 398, "l1": 401, "label": "OTHER", "note": "recalls prompt ban on planning"},
+  {"l0": 402, "l1": 422, "label": "OTHER", "note": "plans next steps: rules.py, plan"}
+ ]}

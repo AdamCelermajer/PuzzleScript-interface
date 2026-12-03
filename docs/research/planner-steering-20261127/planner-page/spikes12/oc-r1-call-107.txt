@@ -1,0 +1,67 @@
+# planner_loop oc-r1 call 107 | move 62 | level 2 | 4427 thinking tokens | 66 lines
+L0001| Dark→checker works! The player moved from (3,2) dark to (3,1) checker (the tile now shows 6 = player on checker). So the checker is a two-way door between the white region and the dark region!
+L0002| 
+L0003| Now: can the player go checker→white? From (3,1): up → (2,1) white, left → (3,0) white, down → (4,1) white. If checker→white works, the player can freely move between the white region and the dark region via the checker (enter dark from the checker, exit dark through the checker).
+L0004| 
+L0005| This changes everything: the player is NOT trapped! The checker is a portal/door. In that case, the solution to the original "put the box on the blue tile": the player enters the dark region via the checker, walks the dark path to… wait, to push the box (1,2)→(1,1), the player needs to be at (1,3): route: checker (3,1) → (3,2) → (3,3) → (2,3) → (1,3). Then push left: box (1,2)→(1,1), player →(1,2). Then, to push the box (1,1)→(1,0): the player needs to be at (1,2) — the player is already there! Push left: box →(1,0) white (allowed? untested), player →(1,1) dark. Then, to push the box (1,0)→(2,0) blue: the player needs to be at (0,0) white. Player at (1,1) dark → exit via checker: (1,1)→? The dark path: (1,1)→(1,2)→(1,3)→(2,3)→(3,3)→(3,2)→(3,1) checker → (2,1)/(3,0)/(4,1) white → route to (0,0): (2,1)→(2,0) blue? Wait, (2,0) is blue; (1,0) has the box. Route: (3,0)→(1,0)? (1,0) has the box — push it?? The player at (0,0) pushes down: box (1,0)→(2,0) blue = win. Route to (0,0): (3,0)→(2,0)? That's blue — stepping on the blue is fine — then (2,0)→(1,0)?? That has the box — pushing the box down from (1,0) requires the player to be at (0,0). So: (3,1) checker → (3,0) → (2,0) blue → (1,0)?? No wait, from (2,0) up is (1,0) = box tile → push the box down → (2,0) blue… that's the win move! Player (2,0) pushes up?? No — to push the box down, the player has to be above the box: the box is at (1,0), the player has to be at (0,0).
+L0006| 
+L0007| OK, let me sort this out: player route: checker (3,1) → (3,0) white → (2,0)?? Hmm wait (3,0)→(2,0) is blue, fine → (2,0)→(1,0)?? That's the box — the player can't pass through. So route to (0,0): (3,0) → (2,0) → … stuck? (2,0)'s neighbors: (1,0) box, (3,0), (2,1). So: (3,0) → (2,1) → (1,1)?? Dark — enter dark? From white to dark: untested! Hmm — can the player enter dark from white (after the switch)? Previously (pre-switch) white→dark was blocked. Post-switch, white→dark is untested!
+L0008| 
+L0009| Alternative route to (0,0) via row 0: (3,1)→(2,1)→(2,0)?? No. Via (0,x): the white region is connected: from (3,1): (2,1)→(2,2)→? (2,2)→(1,2) box. (2,2)→(2,3) dark. Hmm, the white region: row 0 all white, (1,0), (1,4), (2,0), (2,1), (2,2), (2,4), (3,0), (3,4), row 4. Are (1,0) and (0,0) connected? (1,0)→(0,0) yes! So: (3,1)→(3,0)→(2,0)→?? (2,0)→(1,0) is blocked by the box… ugh, the box at (1,0) blocks the (2,0)-(1,0) passage. White route to (0,0): (3,0)→(2,0)→(2,1)→(2,2)→(0,2)?? (2,2)→(1,2) is the box, blocked. (2,2)→(2,3) dark. So from (2,1): →(1,1)? dark. →(0,1) white! (2,1)→(1,1) is dark — blocked (white→dark is a one-way street?). Hmm wait, (2,1)→up (1,1) is dark. (2,1)→left (2,0). (2,1)→down (3,1) checker. So (2,1) is a dead-end pocket: only (2,0), (3,1) [white side]… and (1,1) dark.
+L0010| 
+L0011| Ugh. The white region is split by the box + dark wall. White-side components:
+L0012| - Component A (top-left): row 0 (0,0)-(0,4), (1,0), (2,0), (2,1), (3,0), and via the checker…
+L0013|   Wait: (0,0) connects to (0,1) and (1,0). (1,0) connects to (0,0), (2,0). (2,0) connects to (1,0), (2,1), (3,0). (3,0) connects to (2,0), (3,1) checker, (4,0). (2,1) connects to (2,0), (3,1). Row 0: (0,0)-(0,4) all connected. (1,4) connects to (0,4), (2,4). (2,4)-(3,4)-(4,4)-(4,3)-(4,2)-(4,1)-(4,0) bottom row all white and connected.
+L0014|   So all the white tiles are one connected component (via row 0 and the bottom/right). The box at (1,0) doesn't split it ((2,0) is still reachable via (3,0)/(2,1)).
+L0015|   
+L0016| So: player is at (3,1) checker → exit to white → route to (0,0): e.g. (3,1)→(3,0)→(4,0)→(4,1)→(4,2)→(4,3)→(4,4)→(3,4)→(2,4)→(1,4)→(0,4)→(0,3)→(0,2)→(0,1)→(0,0): long but works. 14 moves. Then push the box down: box (1,0)→(2,0) blue, player →(1,0). Win (if box-on-blue = win).
+L0017| 
+L0018| Full solution route (assuming checker↔dark works and box can be pushed onto white):
+L0019| Phase 1 (from current position (3,1) checker):
+L0020| 1. Enter dark: (3,1)→(3,2)→(3,3)→(2,3)→(1,3). [4 moves]
+L0021| 2. Push the box left: box (1,2)→(1,1), player →(1,2). [1]
+L0022| 3. Push the box left: box (1,1)→(1,0), player →(1,1). [1] (box onto white — untested!)
+L0023| 4. Exit via checker: (1,1)→(1,2)→(1,3)→(2,3)→(3,3)→(3,2)→(3,1) checker → (3,0). [7]
+L0024| 5. Route to (0,0): (4,0)→(4,1)→(4,2)→(4,3)→(4,4)→(3,4)→(2,4)→(1,4)→(0,4)→(0,3)→(0,2)→(0,1)→(0,0). [13]
+L0025| 6. Push the box down: player (0,0), box (1,0)→(2,0) blue. [1] Win!
+L0026| 
+L0027| Total about 27 moves. Feasible (about 740 remaining).
+L0028| 
+L0029| But there are untested risks:
+L0030| - Checker→white (testing now).
+L0031| - Box push onto white (step 3).
+L0032| - Also, the box push (1,1)→(1,0) requires the player to be at (1,2) — after the first push, the player is at (1,2) ✓.
+L0033| 
+L0034| Alternative (shorter) route: after pushing the box to (1,0) in phase 1, instead of exiting via the long route, can the player push the box down directly? Push (1,0)→(2,0) requires the player at (0,0). Not adjacent. So no.
+L0035| 
+L0036| Hmm, is there a shorter route to (0,0)? From (3,1) checker to (0,0): white route: (3,0)→(2,0)→(2,1)→(1,1)?? Dark. (2,1)→(2,2)→(1,2)?? Box is now at (1,0), not (1,2)! Wait — after phase 1, the box is at (1,0), and (1,2), (1,1) are dark and empty! White route to (0,0): (3,1)→(3,0)→(2,0)→(2,1)→(2,2)→(1,2)?? Dark. Hmm (2,2)→(1,2) is dark — blocked (white→dark?). (2,2)→(2,3) dark. So from (2,2): only (2,1), (2,4)?? (2,2)→right (2,3) dark. Ugh.
+L0037| From (2,1): up (1,1) dark, left (2,0), down (3,1). Dead end.
+L0038| So the only route to (0,0) is via row 0 from the right side, or… (1,0) is the box. (0,0) is only reachable from (0,1) or (1,0). (0,1) from (0,2)… so the route has to go through row 0 from (0,4) side or via (1,4)→(0,4). Via (1,0) is impossible (box). So the long route it is: (3,1)→(3,0)→(4,0)→…→(0,4)→(0,3)→(0,2)→(0,1)→(0,0).
+L0039| 
+L0040| Hmm wait, actually — there might be a better alternative! What if the box could be pushed down from (1,0)… no. What if the box were pushed to (1,0), and then pushed down from (0,0) — that's what we're doing. OK.
+L0041| 
+L0042| Alternative: don't push the box all the way to (1,0). Push the box (1,2)→(1,1), then (1,1)→(2,1)?? Downward push: player at (0,1) white. Box (1,1)→(2,1) white. Then push the box (2,1)→(2,0) blue leftward: player at (2,2) white!! Oh. This might be shorter:
+L0043| Phase 1': checker (3,1) → dark (3,2)→(3,3)→(2,3)→(1,3) [4]; push left: box (1,2)→(1,1), player (1,2) [1].
+L0044| Next, the player needs to get to (0,1) [white]: exit via checker: (1,2)→(1,3)→(2,3)→(3,3)→(3,2)→(3,1)→(2,1)?? Wait (3,1)→up (2,1) white [7]. Then (2,1)→? To (0,1): (2,1)→(2,0)→(1,0)?? Box is at (1,1), not (1,0) — (1,0) is white! (2,0)→(1,0)→(0,0)→(0,1) [4]. Player (0,1). Push down: box (1,1)→(2,1), player →(1,1) dark [1]. Next, push the box (2,1)→(2,0) left: player needs to be at (2,2): (1,1) dark → exit via checker: (1,1)→(1,2)→(1,3)→(2,3)→(3,3)→(3,2)→(3,1)→(2,1)→(2,2) [8]. Push left: box (2,1)→(2,0) blue [1]. Win!
+L0045| Total: 4+1+7+4+1+8+1 = 26. Same length. Hmm.
+L0046| 
+L0047| Either route is about 26–27 moves. No problem.
+L0048| 
+L0049| Actually — wait, there's an even simpler idea! What about pushing the box down from (1,2) to (2,2) [white] — player at (0,2) white — the original move-43 push (blocked pre-switch). Post-switch… the player can stand on (0,2) white (no problem, white). The block at move 43: the reason was… the player landing on dark (1,2)?? Now, is that allowed? Post-switch, the player can stand on dark (via the checker). Can the player land on (1,2) via a push? Untested! If allowed: box (1,2)→(2,2) [white], player (1,2) dark. Then push the box (2,2)→(2,1) left: player at (2,3) — dark! Can the player be at (2,3) dark? The player is at (1,2) dark → (1,3)→(2,3) [2 moves, dark→dark]. Push left: box (2,2)→(2,1) white, player →(2,2) white [1]. Then push left: box (2,1)→(2,0) blue: player at (2,2) — already there! [1]. Win!
+L0050| Total: to (0,2): currently (3,1) checker → (2,1)→(2,2)→(0,2)?? (2,2)→(1,2) dark — white→dark blocked? Hmm. (2,2)→(2,3) dark. Ugh — to reach (0,2) from (3,1): (3,1)→(2,1)→(2,2)→(1,2)?? Dark blocked. →(2,2)→(2,3)?? Dark. (2,2) is a dead end except for (2,1), (2,4)?? No: (2,2) neighbors: (1,2) dark, (3,2) dark, (2,1) white, (2,3) dark. So (2,2) only connects to (2,1). And (0,2): neighbors (0,1), (0,3), (1,2) dark. So (0,2) is reachable via row 0: from (3,1): (3,0)→(2,0)→(2,1)→? (2,1) is a dead end… (0,2) via (0,1): from (3,1) to (0,1): (3,0)→(2,0)→(1,0)→(0,0)→(0,1): wait (2,0)→(1,0): (1,0) is white (box is still at (1,2)!) ✓. So: (3,1)→(3,0)→(2,0)→(1,0)→(0,0)→(0,1)→(0,2) [6]. Push down: box (1,2)→(2,2), player (1,2) [1, untested landing on dark via push]. (1,2)→(1,3) [1] →(2,3) [1]. Push left: box (2,2)→(2,1), player (2,2) [1]. Push left: box (2,1)→(2,0) blue [1]. Win!
+L0051| Total: 6+1+1+1+1+1 = 11 moves!! Much shorter — if push-landing onto dark is allowed post-switch.
+L0052| 
+L0053| Uncertainties for this route:
+L0054| (a) Checker→white (testing now — first move after this test: from (3,1) up to (2,1)).
+L0055| (b) Push-landing onto dark (player lands on (1,2) via a push): untested.
+L0056| (c) White→dark walking ((1,2)→(1,3)): both dark, so no problem (dark→dark is verified).
+L0057| 
+L0058| Actually wait — (b): if push-landing onto dark is blocked, fallback: box (2,2)→(2,1) needs the player at (2,3): the player is at (0,2)… hmm, the player is at (0,2) after the failed push? No — if the push is blocked, the player stays at (0,2), and the box stays at (1,2). Then the fallback is the route via (1,1).
+L0059| 
+L0060| Plan of action:
+L0061| 1. Now: test checker→white: ACTION1 (up) → (2,1).
+L0062| 2. Then update rules.py (the checker is a two-way door; dark→white blocked; white→dark? — hmm, wait: can the player enter dark from white after the switch? Unverified. If not, the dark region is only reachable via the checker.)
+L0063| 3. Plan → play.
+L0064| 
+L0065| Note: my current rules.py model is now significantly wrong (it models the dark as fully walkable once the switch is used). Once the data is in, I'll have to rebuild it.
+L0066| 

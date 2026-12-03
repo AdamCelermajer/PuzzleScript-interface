@@ -1,0 +1,119 @@
+# planner_loop r3 call 266 | move 177 | level 4 | 8250 thinking tokens | 118 lines
+L0001| Move 18 blocked: (1,5) → A2 → (2,5). Both dark! Why blocked?
+L0002| 
+L0003| (1,5): r1 = 2 2 2 1 2 2 2 2 2 2 2 → c5=2 dark ✓. (2,5): r2 = 2 1 2 1 2 1 2 2 2 1 1 → c5=1 white!!
+L0004| 
+L0005| Damn — r2c5 is white, not dark! I misread the board. Row 2: "2 1 2 1 2 1 2 2 2 1 1": c0=2, c1=1, c2=2, c3=1, c4=2, c5=1, c6=2, c7=2, c8=2, c9=1, c10=1. Yes! (2,5)=1 white.
+L0006| 
+L0007| So the player at (1,5) dark moving down to (2,5) white: dark→white = forbidden (bidirectional rule). That's the block.
+L0008| 
+L0009| I see, so to push box (2,4) leftward, the player needs to be at (2,5) — but (2,5) is white! A dark player can't step onto white (2,5). And a white player at (2,5) pushing box (2,4) [dark]: the step onto box tile (2,4) is white→dark = forbidden. So box (2,4) can't be pushed leftward either!!! (2,5) is white — a white player there can't push a dark box; a dark player can't stand at (2,5) in the first place.
+L0010| 
+L0011| Wait, can a white player even reach (2,5) in the first place? (2,5)'s neighbors: (1,5) dark, (3,5) white ✓, (2,4) [box], (2,6) dark. (3,5) ∈ Pocket B. So a white player in Pocket B could stand at (2,5) and… push box (2,4) leftward? R1: the step onto box tile (2,4) is white→dark → blocked. Yes, dead.
+L0012| 
+L0013| So box (2,4) is a dead position (can't move): up-push requires a dark player at (3,4) [white tile — can't stand… wait, (3,4) is white; to push box (2,4) up, player is at (3,4) and steps onto (2,4) dark: white→dark ✗]. Down-push: player (1,4) dark steps onto (2,4) dark ✓ — that pushes the box back down (reversing direction). Left: as shown, ✗. Right: player (2,3) white steps onto (2,4) dark ✗. So indeed, a box on dark (2,4) is only reversible (down) and otherwise frozen. My line has made a mistake: pushing the box to (2,4) is a one-way trap!
+L0014| 
+L0015| Damn. Alright, let me redo this properly. Key constraint (R1 + bidirectional): a box on a dark tile can only be pushed by a player on a dark/checker/pad tile adjacent in the push direction; a box on a white tile can only be pushed by a player on a white/checker/pad tile adjacent.
+L0016| 
+L0017| Positions adjacent to box (2,4): (1,4) dark, (3,4) white, (2,3) white, (2,5) white. Pusher family must match box family (dark): only (1,4) is dark → can only push down. Trap confirmed.
+L0018| 
+L0019| So avoid pushing box to (2,4). Redo plan. Current state: player (0,3) pad, box (4,3), checker (4,2).
+L0020| 
+L0021| The box's path must end at (0,3). Let me consider box routes where every intermediate box position has a matching-family pusher reachable in position.
+L0022| 
+L0023| Box is currently at (4,3) white. Its neighbors: (4,2) checker, (4,4) white, (3,3) white, (5,3) white.
+L0024| - Push right to (4,4): player (4,2) checker ✓.
+L0025| - Push up to (3,3): player (5,3) white — (5,3) ∈ Pocket B: reachable? Pocket B is only enterable via (4,2)→(4,3) [the box!] or via push-through or via the pad… currently sealed (the box blocks (4,3), pad→white is blocked). So no.
+L0026| - Push down to (5,3): player (3,3) ∈ Pocket B ✗ sealed.
+L0027| - Push left to (4,2): player (4,4) ∈ Pocket B ✗ sealed.
+L0028| 
+L0029| So first move: push right. Box (4,4) white, player (4,3) [in Pocket B].
+L0030| 
+L0031| Box (4,4) white; adjacent: (4,3) white [player's current position], (4,5) dark, (3,4) white, (5,4) white.
+L0032| - Up (3,4): player (5,4) white ✓ reachable within Pocket B: (4,3)→(5,3)→(5,4) ✓.
+L0033| - Down (5,4): player (3,4) white ✓: (4,3)→(3,3)→(3,4) ✓.
+L0034| - Right (4,5) dark: player (4,3) white steps onto (4,4) white ✓ (R1: step onto box tile (4,4) white — player white ✓). Box → (4,5) dark.
+L0035| - Left (4,3): player (4,5) dark — from Pocket B (4,4)… player is at (4,3): (4,3)→? To get to (4,5): (4,4) [box] ✗, Pocket B→dark is forbidden ✗. ✗.
+L0036| 
+L0037| Case A: box up to (3,4), player (4,4).
+L0038| Box (3,4) white; adjacent: (3,3) white, (3,5) white [sub-pocket, only enterable via (3,4) — the box! sealed], (2,4) dark, (4,4) white [player].
+L0039| - Up (2,4): player (4,4) steps onto (3,4) ✓ white. Box (2,4) dark — trap position (as shown: only down-push from (1,4) is possible… wait, (1,4) dark: player (1,4) can push down ✓; (2,3) white ✗, (2,5) white ✗, (3,4) white ✗ up-push. So (2,4) = dead end, except reversal. ✗ Avoid.
+L0040| - Left (3,3): player (3,5) ✗ (sealed sub-pocket: (3,5) reachable only via (3,4) — the box's current position; after the box moves… wait, after the box moves left to (3,3), the player must be at (3,5) to push. (3,5) is reachable via (3,6)←(3,5)←(3,4)?? No: (3,5)'s neighbors: (3,4) white, (3,6) white, (2,5) white!, (4,5) dark. Wait, (2,5) is white (r2c5=1)! (2,5)'s neighbors: (1,5) dark, (2,4) dark, (2,6) dark, (3,5) white. So (2,5) is a white tile adjacent to darks (1,5), (2,4), (2,6) and white (3,5). A white player could stand at (2,5) if they can get there: (3,5) or (2,6)?? Dark→? White player's path: from Pocket B: (3,4)→(3,5)→(2,5) ✓✓ — but (3,4) is the box's current position… if the box moves up to (2,4) first, (3,4) is freed: player (4,4)→(3,4)→(3,5)→(2,5) ✓!! Hmm, but box (2,4) is a trap. Alternative: after the box goes (3,4)→(3,3), the player needs to be at (3,5): route (4,4)→? (4,4)→(3,4) [box has left!] →(3,5) ✓!! Wait — pushing box (3,4) left to (3,3): player is at (3,5) before the push, and after the push the player is at (3,4). To make that push, the player must already be at (3,5): from where? Before this push, the player was at (4,4) (after pushing box up to (3,4)). (4,4)→(3,4) is the box ✗. (4,4)→(4,3)→(5,3)→(5,4)→? (5,4)→(4,4)… can't reach (3,5) other than via (3,4) [box], (2,5) [←(3,5)←(3,4) box, or (2,4)/(2,6)/(1,5) dark ✗], or (3,6) [←(3,5), or (3,7) dark, (2,6) dark, (4,6) dark ✗]. So (3,5) is sealed. ✗ Case A-left is dead.
+L0041| - Down (5,4): player (3,4): from (4,4): (4,4)→(4,3)→(3,3)→(3,4) ✓ white. Push: box (3,4)→(5,4)?? No — pushing box (3,4) down: player (3,4)?? The player has to be above the box: box (3,4), player (2,4) dark: (2,4) is dark: reachable from Pocket B? White→dark ✗. From the dark side: (2,4)'s neighbors (1,4) dark, (2,3) white, (2,5) white, (3,4) white. (2,4) ← (1,4) ← (0,4) ← (0,3) pad / (1,3)?? (0,4)←(0,3) pad: player can be on the pad (dark entry) →(0,4) dark ✓!! So a dark player can reach (2,4) via (1,4). So push box (3,4) down: player (2,4) dark steps onto (3,4) white: dark→white ✗ blocked (R1: step onto box tile (3,4) white from dark). ✗!!
+L0042| 
+L0043| Hmm!! Right — R1 checks the player's step onto the box's tile: dark player onto a white box tile = blocked. So a box on white can only be pushed by a white/checker/pad player. Box (3,4) white: pushers: up (2,4) dark ✗, down (5,4) white ✓ [player (5,4) pushes box up? No — wait: to push box (3,4) down, player must be at (2,4) [above]; to push up, player (5,4) below; to push left, player (3,5) sealed ✗; to push right, player (3,3) white ✓!!]
+L0044| - Push right (3,5): player (3,3) white steps onto (3,4) white ✓. Box (3,5) white. Player (3,4).
+L0045|   Box (3,5): pushers: up (2,5) white ✓!, down (4,5) dark ✗, left (3,4) white ✓ [player is there], right (3,6) white ✓.
+L0046|   - Push up (2,5): player (4,5) dark ✗. Wait, box (3,5) up → (2,5): player must be at (4,5) dark: dark→box tile (3,5) white ✗ blocked. Hmm, no: R1: player's step onto box tile (3,5): from (4,5) dark → (3,5) white: dark→white ✗ blocked. ✗.
+L0047|   - Push right (3,6): player (3,4) ✓ white→white. Box (3,6), player (3,5).
+L0048|     Box (3,6): pushers: up (2,6) dark ✗, down (4,6) dark ✗, left (3,5) white ✓, right (3,7) dark ✗. Dead end (only back). ✗.
+L0049|   - Push down: player (2,5) white: reachable? (2,5) ← (3,5) [box] or darks ✗. Player is at (3,4): (3,4)→(3,3)→… to (2,5): only via (3,5) [box] or (2,4)/(2,6)/(1,5) dark ✗. ✗ sealed.
+L0050|   So box (3,5): only moves are right (dead) / back. ✗ Case A is overall dead.
+L0051| 
+L0052| Case B: box down to (5,4), player (3,4) [Pocket B].
+L0053| Box (5,4) white; adjacent: (5,3) white, (5,5) dark, (4,4) white [player], (6,4) dark.
+L0054| - Up (4,4): player (6,4) dark ✗ (dark→white step onto (5,4)).
+L0055| - Down (6,4): player (4,4) white steps onto (5,4) white ✓. Box (6,4) dark. Player (5,4).
+L0056|   Box (6,4) dark: pushers: up (5,4) white ✗, down (7,4) dark ✓, left (6,3) white ✗, right (6,5) dark ✓.
+L0057|   - Down (7,4): player (5,4) white ✗ (white→dark onto box (6,4))… no wait: to push box (6,4) down, player is at (5,4) [above] and steps onto (6,4): white→dark ✗ blocked. ✗!! I'm confusing myself again. Push box (6,4) down: player must be at (5,4) (above the box) and move down: step onto box tile (6,4) dark: white→dark ✗. Blocked.
+L0058|   - Right (6,5): player (6,3) white ✗ (white→dark onto (6,4)).
+L0059|   - Left: player (6,5) dark: reachable? (6,5) ← (6,6) dark, (5,5) dark, (7,5) dark — from the dark side ✓ if the player is on the dark side. But the player is in Pocket B at (5,4) — sealed from dark, except via the pad: (5,4)→(5,3)→(4,3)→(3,3)→(2,3)→(1,3)→(0,3) pad →(0,2) dark ✓!! The player can leave Pocket B via the pad! (Entry onto the pad from white (1,3): free under H2 — untested but required.) So: the player exits Pocket B, goes around the dark side to (6,5): (0,2)→(1,2)→(2,2)→(3,2)→(4,2) checker →(5,2) dark →(6,2) dark →(7,2) dark →(7,3) dark →(7,4) dark →(7,5) dark →(6,5) dark ✓. Then push box (6,4) left to (6,3): player (6,5) dark steps onto (6,4) dark ✓. Box (6,3) white!, player (6,4) dark.
+L0060|     Box (6,3) white: pushers: up (7,3) dark ✗ (dark→white onto box), down (5,3) white ✓, left (6,2) dark ✗, right (6,4) dark ✓ [player is there!].
+L0061|     - Right (6,4): player (6,2) dark: from (6,4)?? The player is at (6,4) dark: (6,4)→(6,5)→(7,5)→(7,4)→(7,3)→(7,2)→(6,2) ✓ all dark. Push: box (6,3)→(6,4) dark, player (6,3) white.
+L0062|       Box (6,4) dark again… pushers: up (5,4) white ✗, down (7,4) dark ✓, left (6,3) white ✗, right (6,5) dark ✓.
+L0063|       - Down (7,4): player (5,4) white ✗.
+L0064|       - Right (6,5): player (6,3) white ✗ (white→dark onto box (6,4)).
+L0065|       Hmm, box (6,4) can only go down from (5,4) [white ✗]. Dead.
+L0066|     - Down (5,3): player (7,3) dark: dark→white onto box (6,3) ✗ blocked.
+L0067|     - Up: player (7,3): same ✗. Wait, box (6,3) up → (5,3): player is at (7,3) below: dark→white ✗.
+L0068|     So box (6,3): only right (to (6,4) dead) or back left (player (6,5) dark ✓: box (6,3)→(6,2) dark, player (6,3) white).
+L0069|     - Left (6,2): player (6,5) dark: (6,3)→(6,4)→(6,5)?? The player is at (6,3) white after the previous push… the player has to get to (6,5) via the dark side: (6,3) is white — white→dark ✗!! The player is at (6,3) white (after pushing the box right)… wait, no: box (6,3) pushed right to (6,4): the player moved (6,5)→(6,4). Then to push the box (6,4) left back to (6,3): player is at (6,5) again: (6,4) dark →(6,5) dark ✓. Box (6,3), player (6,4). To push box (6,3) left to (6,2): player (6,4)→(6,5)→? No: player must be at (6,4)?? Push left: player to the right of box: box (6,3), player (6,4) ✓ there! Push: player (6,4) dark steps onto (6,3) white: dark→white ✗ blocked!!! Aaargh.
+L0070| 
+L0071|     I see, box (6,3) white: left-push requires a player on (6,4) dark stepping onto white (6,3): ✗. So box (6,3) can only go back right. Case B-down is a full dead end. ✗
+L0072| 
+L0073| - Case B: box (5,4) left to (5,3): player (5,5) dark: from Pocket B? The player is at (3,4): via the pad route to the dark side… (5,5) dark ✓ reachable from the dark side (via (5,2)/(4,2) checker… wait, the checker (4,2) is empty ✓). Push: box (5,4)→(5,3), player (5,4) white.
+L0074|   Box (5,3) white; adjacent: (5,2) dark, (5,4) white [player], (4,3) white, (6,3) white.
+L0075|   - Up (4,3): player (6,3) white: from (5,4): (5,4)→(5,3)?? Box is there ✗. (5,4)→(4,4)→(4,3)?? Box's destination… player (5,4)→(4,4)→(4,3): (4,3) is the box's destination tile — the player can stand there before the push! Push box (5,3) up: player (6,3) must be below the box. To reach (6,3): (5,3) [box] ✗, (6,2) dark ✗, (6,4) dark ✗, (7,3) dark ✗. ✗ sealed.
+L0076|   - Down (6,3): player (4,3) white ✓: (5,4)→(4,4)→(4,3) ✓. Push: box (5,3)→(6,3), player (5,3) white.
+L0077|     Box (6,3) white: pushers: up (5,3) white ✓ [player is there!], down (7,3) dark ✗, left (6,2) dark ✗, right (6,4) dark ✗.
+L0078|     - Up (5,3): player (6,3)… no wait: to push box (6,3) up, player is at (7,3) below: dark ✗. The player is at (5,3) above: pushing down = back to (5,3)… no: push down: player (5,3) steps onto (6,3) white ✓, box (6,3)→(7,3) dark, player (6,3) white.
+L0079|       Box (7,3) dark: pushers: up (6,3) white ✗, down (8,3) white ✗ (white→dark onto (7,3)), left (7,2) dark ✓, right (7,4) dark ✓.
+L0080|       - Left (7,2): player (7,4) dark: from (6,3) white?? The player is at (6,3) white: white→dark ✗!! The player is trapped on the white at (6,3)… (6,3)'s neighbors: (5,3) white ✓, (6,2) dark ✗, (6,4) dark ✗, (7,3) [box]. The player (6,3)→(5,3)→(5,4)→(4,4)→(4,3)→(3,3)→(2,3)→(1,3)→(0,3) pad → dark side ✓. So the player can exit. Then dark side →(7,4) ✓. Push box (7,3) left: box (7,2), player (7,3) dark.
+L0081|         Box (7,2) dark: pushers: up (6,2) dark ✓, down (8,2) white ✗, left (7,1) white ✗, right (7,3) dark ✓ [player].
+L0082|         - Up (6,2): player (8,2) white ✗ (white→dark onto (7,2)).
+L0083|         - Right: back.
+L0084|         Dead.
+L0085|       - Right (7,4): player (7,2) dark ✓ reachable: dark side. Box (7,4), player (7,3).
+L0086|         Box (7,4) dark: pushers: up (6,4) dark ✓, down (8,4) white ✗, left (7,3) dark ✓, right (7,5) dark ✓.
+L0087|         - Up (6,4): player (8,4) white ✗.
+L0088|         - Right (7,5): player (7,3) ✓. Box (7,5), player (7,4).
+L0089|           Box (7,5): up (6,5) dark ✓ [player must be at (8,5) white ✗]… to push box (7,5) up: player (8,5) white ✗. Down (8,5) white: player (6,5) dark: dark→white onto (7,5) dark?? Step onto box tile (7,5) dark from (6,5) dark ✓!! Box (7,5)→(8,5) white, player (7,5) dark.
+L0090|           Box (8,5) white: pushers: up (7,5) dark ✗ (dark→white onto (8,5)). Others off-board / dark… left (8,4) white ✓: player (8,6) white: (8,6) ← (8,7) white, (7,6) dark. The player is at (7,5) dark: white→? The player (7,5)→(7,6) dark ✓ →? (8,6): (7,6) dark→(8,6) white ✗. From the dark side… (8,6)'s neighbors: (8,5) [box], (8,7) white, (7,6) dark. To reach (8,6): only via (8,7) ← (8,8) white ← (7,8) white ← (6,8)… a white chain from Pocket B?? (6,8) ← (5,8) ← (4,8) ← (4,7) ← (4,6)?? Dark. (4,7) white ← (4,6) dark ✗… hmm (4,7) ← (3,7) dark ✗, (5,7) dark ✗, (4,8) white. Pocket: {(4,7),(4,8),(5,8),(6,8),(7,8),(8,8),(8,7),(8,6),(8,5) [box],(8,4),(8,3),(8,2)…}: entry to this pocket: (4,7) ← (4,6)?? Dark ✗; (4,8) ← (4,9) white!! (4,9),(4,10),(3,9),(3,10),(2,9),(2,10),(5,9),(5,10),(6,9),(6,10),(7,9),(7,10),(8,9),(8,10) white — the right-side pocket: entry is… (2,9) ← (2,8) dark ✗, (1,9)?? r1c9=2 dark ✗; (3,10) ← (3,9) ✓; (2,10) ← (1,10) dark ✗; (4,9) ← (4,8) ✓ same pocket… entry: (5,9) ← (5,8)?? No wait (5,8) white ✓, (5,9) white ✓ same; (5,10) ← (5,9); (6,9),(6,10); (7,9),(7,10); (8,9),(8,10). And (4,8) ← (4,7) ← ? Dead. (3,9) ← (3,8) dark ✗, (2,9) ← (2,8) dark ✗. So the entire right-side white pocket {(4,7)...(4,10),(3,9),(3,10),(2,9),(2,10),(5,8..10),(6,8..10),(7,8..10),(8,2..10)} — wait (5,8),(6,8),(7,8),(8,8),(8,7),(8,6) are all connected to this: (5,8) ← (4,8) ✓, (8,8) ← (7,8) ✓, (8,2..7) ← (8,1) ✓, (8,1) ← (7,1) ← (6,1) ← (5,1) ← (4,1) ← (4,0)… the left pocket! So the bottom-right white pocket is the same as the left pocket (start pocket)! (4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)…→(8,8)→(7,8)→(6,8)→(5,8)→(4,8)→(4,7)→(4,9)→… all white and connected. Entry to this pocket from dark/checker: (4,0)/(4,1) ← (4,2) checker ✓, and (3,1) ← (3,2)?? Dark→white ✗. (8,2) ← (8,3)… so the start pocket is only entered via the checker (4,2)→(4,1), or by the player starting there. And it's connected to (8,5)!! So a white player in the start pocket can reach (8,5)/(8,6)/(8,7).
+L0091|         So: to push box (8,5) left to (8,4): player (8,6) white: from the start pocket ✓. But the player is currently at (7,5) dark — a white player would need to be… the player is one entity. If the player is on the dark side at (7,5), they can't get to (8,6) (dark→white ✗, except via the checker (4,2)→(4,1): checker→white ✓!! (4,2) checker → (4,1) white ✓!). So: player (7,5) dark → (7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2) checker →(4,1) white →(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)?? Box is at (8,5)… (8,4)→(8,5) is the box. Player must be at (8,6): (8,4) is a dead end… (8,3)→? (7,3) dark ✗. Hmm, (8,6): reachable via (8,7) ← (8,8) ← (7,8) ← (6,8) ← (5,8) ← (4,8) ← (4,9)?? No wait (4,8) ← (4,7) ✓ ← (4,9) ✓… the white pocket is all connected: (8,6) ← (8,7) ← (8,8) ← (7,8) ← (6,8) ← (5,8) ← (4,8) ← (4,9) ← (4,10) ← (3,10) ← (2,10) ← (2,9) ← (3,9) ← (4,9)… yes, all one white pocket, and (8,6) ∈ it, reachable from (4,1): (4,1)→(5,1)→(6,1)→(7,1)→(8,1)→(8,2)→(8,3)→(8,4)→(8,5)?? Box at (8,5)!! ✗. Alternate route: (8,1)→(8,2)→… the only path to (8,6) goes through (8,5) [box] or via the upper part: (4,1)→(3,1)→(2,1)→? (2,1) ← (2,2) dark ✗, (1,1) dark ✗. (3,1) ← (3,2) dark ✗. So the pocket's spine: from (4,1): down column 1 to (8,1), then along row 8 right to (8,4), blocked by box (8,5); the upper part (4,7),(4,8),(4,9),(4,10),(3,9),(3,10),(2,9),(2,10),(5,9..10),(6,9..10),(7,9..10),(8,9),(8,10) is reachable via (4,8) ← (5,8) ← (6,8) ← (7,8) ← (8,8) ← (8,9)… all via (8,8) ← (8,7) ← (8,6) ← (8,5) [box] ✗!! So with the box at (8,5), (8,6) is sealed. ✗ Dead end. This whole case B-down chain is a dead end.
+L0092| 
+L0093| I'm getting bogged down. This is exactly what plan() is for — but my model is finding a 161-move plan, which suggests the model thinks the win takes 161 moves. But wait — is that 161-move plan valid?? If the model's rules are correct, then the 161-move plan should work in reality. Let me verify the plan with a full simulation (I have a simulation harness). If my simulation can execute all 161 moves without a block and reach won()=True, then I should just play it! It's long, but I have about 615 actions left. 161 fits.
+L0094| 
+L0095| But first, let me reconsider whether there's a shorter route I'm missing… Actually, let me look at the 161-move plan — the first few actions are: ACTION3 ACTION2 ACTION2 ACTION2 ACTION2 ACTION4 ACTION1 ACTION4 ACTION2 ACTION3 ACTION2 ACTION4 ACTION1 ACTION3 ACTION3 …
+L0096| 
+L0097| 1. A3: (0,3)→(0,2) ✓.
+L0098| 2-5. A2×4: (1,2),(2,2),(3,2),(4,2) checker ✓.
+L0099| 6. A4: push box (4,3)→(4,4), player (4,3).
+L0100| 7. A1: (4,3)→(3,3).
+L0101| 8. A4: (3,3)→(3,4).
+L0102| 9. A2: (3,4)→(4,4)?? Box is at (4,4)!! A2 from (3,4) pushes box (4,4)→(5,4): player steps onto (4,4) white ✓ (from (3,4) white). Box (5,4) white.
+L0103| 10. A3: (4,4)→(4,3).
+L0104| 11. A2: (4,3)→(5,3).
+L0105| 12. A4: (5,3)→(5,4)?? Box is at (5,4)!! A4 from (5,3) pushes box (5,4)→(5,5) dark: player (5,3) white steps onto (5,4) white ✓. Box (5,5) dark, player (5,4) white.
+L0106| 13. A1: (5,4)→(4,4).
+L0107| 14. A3: (4,4)→(4,3).
+L0108| 15. A3: (4,3)→(4,2) checker.
+L0109| …
+L0110| 
+L0111| OK, so the plan first shuffles the box to (5,5) dark, then the player exits via the checker… interesting. Rather than tracing 161 moves by hand, let me just simulate in the harness. If it completes to won()=True, then I play it (it's self-evidently valid under the model; the model matches all 173 observations so far).
+L0112| 
+L0113| Actually, better: before committing to 161 actions, let me verify that the model's plan is truly the shortest and consistent. The harness will tell me. I'll also record the mid-state in case something in the real game differs (in which case I can re-plan from the actual board).
+L0114| 
+L0115| One concern: ACTION7/undo and RESET aren't in the plan — good, pure movement.
+L0116| 
+L0117| Let me simulate the plan.
+L0118| 

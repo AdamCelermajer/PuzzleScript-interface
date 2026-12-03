@@ -66,7 +66,7 @@ AGENTS: dict[str, dict[str, Any]] = {
                     "models": [{"id": m, "label": m} for m in ANTIGRAVITY_MODELS]},
     "bare": {"id": "bare", "label": "Bare tool loop", "providers": ["openrouter", "nanogpt"],
              "cli": "in-process chat completions + shell/read/write/view_image tools", "models": []},
-    "lean-loop": {"id": "lean-loop", "label": "Lean loop (ours)", "providers": ["openrouter", "vast"],
+    "lean-loop": {"id": "lean-loop", "label": "Lean loop (ours)", "providers": ["openrouter", "vast", "anthropic"],
                   "cli": "in-process streamed chat completions + read/write/edit/bash and the harness's tools",
                   "models": []},
 }
@@ -102,7 +102,9 @@ def resolve_model_for(agent: str, model: str) -> tuple[str, str]:
     if provider == "vast" and agent not in (*OPENCODE_AGENTS, "lean-loop"):
         raise AgentError("vast/<served-model-name> (self-hosted vLLM) runs on the opencode and lean-loop agents")
     if provider == "nanogpt" and agent == "lean-loop":
-        raise AgentError("lean-loop runs openrouter/<vendor>/<model> or vast/<served-model-name> ids")
+        raise AgentError("lean-loop runs openrouter/<vendor>/<model>, vast/<served-model-name> or anthropic/<model> ids")
+    if provider == "anthropic" and agent != "lean-loop":
+        raise AgentError("anthropic/<model> (the Claude API directly) runs on the lean-loop agent only")
     if provider not in API_PROVIDERS:
         raise AgentError(f"{agent} runs openrouter/<vendor>/<model> or nanogpt/<model> ids")
     return provider, native

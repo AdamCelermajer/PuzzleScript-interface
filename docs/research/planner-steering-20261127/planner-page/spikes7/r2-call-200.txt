@@ -1,0 +1,141 @@
+# planner_loop r2 call 200 | move 148 | level 4 | 8785 thinking tokens | 140 lines
+L0001| Found it — my "expected" sequence was wrong: step 12 was supposed to be ACTION4 (right) to move from (4,2) to (4,3), but I wrote A1 (up). The trace shows the robot is at (4,2) [tile 6, on the gate], and my A1 moved it back to (3,2). It's a typo in the test sequence, not a game-logic problem.
+L0002| 
+L0003| So the route is valid: (1,4) → ... → (4,2) → (4,3) [A4] → (3,3) [A1] → (2,3) [A1] → push A1 → victory.
+L0004| 
+L0005| Therefore under model F (strict symmetric push step), the level is solvable — so why did the BFS say "no solution"?! There must be a bug in the BFS itself. Both BFS runs gave "18500 boards." Let me think... 18,500 boards = robot 99 × box 99 ≈ 9,800... 18,500 > 9,800?! How can 18,500 distinct boards exist when the state is determined by (robot position, box position)?? Robot 99 positions × box 99 positions = 9,801. However, it's different if the board has other changing elements: the gate! The gate's tile value... no, the gate is static (4). The target 9 is static. Floors are static. Hmm — wait: 18,500 > 9,801. So the board isn't determined by (robot, box)! What else is changing? The target! When the robot stands on the target (0,3), the tile displays 5 (robot on dark) instead of 9 — so the "target" position is encoded... that's the robot's position. Hmm, no.
+L0006| 
+L0007| Oh, wait. Got it!!! The box's code changes when it lands: box 3 (W) lands on D → 8; lands on W → 3; lands on gate → 10. The box's position determines the code... (4,2) gate: box=10; (4,3): box=3... The code is a function of the position ✓. Robot code: a function of position: dark → 5, white → 7, gate → 6, target 9 → 5. Position → code ✓.
+L0008| 
+L0009| Hmm, so what are the 18,500 boards? Let me count: 99×99=9801, plus states where... hmm, 18500 ≈ 9801×2 - 102. Interesting: exactly 2×9801=19602; 18500 = 19602-1102. Or: the robot can be on the target (0,3): when the robot is at (0,3), the board has (0,3)=5 (no 9 visible) — but that's still 1 state per (robot, box). Hmm.
+L0010| 
+L0011| Wait, maybe the base of the `7` tile: when the robot is on a white target (0), it displays as 7 with an ambiguous base — this level has no 0 targets. Hmm.
+L0012| 
+L0013| Whatever — the count discrepancy suggests my "board = f(robot, box)" assumption is wrong in some way, but that doesn't explain the BFS failure. Let me just rerun the BFS with the corrected understanding and add debugging: specifically, track whether the pair (box (1,3), robot (1,4)) appears as a full board in seen. In the previous run, "critical in seen: False," and the critical was the (2,3) robot variant. Let me check both (1,4) and (2,3) variants in seen, and additionally print the total number of reachable distinct (box, robot) pairs.
+L0014| 
+L0015| Actually, hmm, wait: 18,500 boards. Let me compute the number of distinct pairs in the BFS. If it's ~9,800 pairs but 18,500 boards, then two boards share a pair — meaning the full board has additional degrees of freedom. What could they be? Let me think... Ah!!! I think I get it: `b2[pr][pc]=cb` — the robot's old cell becomes the base floor `cb`. If the robot is on a white target (0)... doesn't exist here. If the robot is on a gate: cb=4 → gate remains 4 ✓. On dark: cb=2 ✓. On white: cb=1 ✓. On target 9: cb=2?! — `_base(5)` = 2 — but (0,3) is a target tile (9)!! When the robot leaves (0,3), my code writes cb=2 (dark floor), not 9 (target)!!! The target gets destroyed!!!
+L0016| 
+L0017| That's it. In this level: when the robot walks onto the target (0,3) (displays 5), then leaves, the target should reappear (9), but my step code writes `b2[pr][pc]=cb` with cb=2 → the target is destroyed → the board with (0,3)=2 differs from the board with (0,3)=9 → extra states (18,500 boards!) and — decisively — once the robot leaves the target, the board has no 9 → different board → and in the route, the box needs to land on (0,3)=9 at the end... but after the robot crosses the target early in the walk (to reach (2,3)), the target becomes 2 (dark floor) — and the final box push "lands on 2" → the box just sits on dark floor (8) → no win (the box remains)!!! And even worse, the "winning" board requires the target's existence.
+L0018| 
+L0019| In the actual game: when the robot stands on the target and then leaves, the target reappears (the target is part of the floor, not a consumable). I've seen this in past levels: a robot-on-blue tile (7) — "the base is ambiguous" — and when the robot leaves, the blue target reappears. So the correct code: when the robot leaves a tile, write back the base floor, where the base of a robot tile 5/7 sitting on a target is the target (9 or 0), not a plain floor.
+L0020| 
+L0021| That is, the robot tile encodes (base) ∈ {1, 2, 4, 9, 0}: 5 = robot on dark (2) or on dark target (9)?? — wait, robot on dark target 9: displays as 5 (same as robot on dark) — ambiguous! And 7 = robot on white (1) or on white target (0) — ambiguous! My _base heuristic: for 7: base 0 only if no other targets are visible; for 5: I assumed base is always 2 — but if the only target is 9 and the robot displays as 5 on it... hmm, in this level the only target is 9. If the robot is on (0,3) displaying 5, is the base 9? By analogy with the 7 heuristic: base = 9 only if no other 9s are visible... (there's only one 9 target in this level).
+L0022| 
+L0023| So the base restoration: `_base` for robot tile 5: normally 2; but if the robot is standing on a target... How do we know the robot is on a target? Heuristic: target count = 0 visible targets and the robot's tile is 5 → maybe on a 9 target; if 7 → maybe on a 0 target. But in this level: while the robot is on (0,3), visible 9 count = 0 → robot's base = 9 ✓. When the robot is elsewhere (5 at (5,5)), visible 9 count = 1 → base = 2 ✓.
+L0024| 
+L0025| So: `_base(5, targets)` = 9 if targets==0 else 2. Similarly `_base(7, targets)` = 0 if targets==0 else 1. Note: if the board has both 0 and 9 targets... the heuristic gets ambiguous; use: 5 → 9 if no 9 visible (and... if 9 is visible then base is 2); 7 → 0 if no 0 visible, else 1. Better to count separately per target type!
+L0026| 
+L0027| And the BFS's 18,500 boards = states where the target was destroyed vs not... whatever, with the fix the state space returns to ~9,800 and the route should complete.
+L0028| 
+L0029| Also the auto-checker: does my rules.py currently predict all 121 moves with the buggy target-restoration? `_base(5)` = always 2 → in past levels, when the robot left a target tile... if a past move had the robot leave a target, my rules would predict the floor as 2/1 instead of 0/9 → the checker should have flagged it. It didn't → no past move had the robot leave a target. And move 20's "verification" (7 with base 0 when no other blues are visible) — that was the robot on the last target... and when it left? Apparently no such move happened (or the checker would have caught it).
+L0030| 
+L0031| So update rules.py:
+L0032| 1. `_base(t, other_targets)` → per type: for 5: base = 9 if no 9 visible, else 2; for 7: base = 0 if no 0 visible, else 1.
+L0033| 
+L0034| Wait, carefully: the current heuristic is "other_targets = count of all targets (0/9)." If a level has two 9 targets and the robot stands on one: visible 9 count = 1 → base = 2 (wrong — the robot is on a 9). The old heuristic had the same flaw (for 7 with multiple 0s). It's a heuristic; no problem.
+L0035| 
+L0036| But hmm, one more subtle point: the robot's base is also used for the walking zone check from that position: a robot standing on target 9 has zone D (9 ∈ D) — same zone as 2. And on 0: zone W — same as 1. So the zone behavior is identical; the only difference is the tile written when the robot leaves (9 vs 2, 0 vs 1). And the box landing check: the target is in WALK and gets absorbed — no problem.
+L0037| 
+L0038| 2. The push step rule: still undetermined! Evidence:
+L0039|    - Move 33 (old): W-robot → D-box cell: blocked.
+L0040|    - Action 147 (now): D-robot (4,5) → W-box (4,4): blocked.
+L0041|    - All other past pushes: same-zone or via gate, with the box landing cross-zone: OK.
+L0042|    So the push step is symmetrically strict: zok(robot_base, box_cell). That's model F. And model F + fixed target restoration is probably solvable (the 20-move plan is dead, but the long route works: box (4,4)→(5,4)→(6,4)→(6,3)→(7,3)→(7,4)→...→(7,8)→(6,8)→(5,8)→(4,8)→(3,8)→(3,9)→(2,9)→(1,9)→(1,8)→...→(1,4)→(1,3)→(0,3) target).
+L0043| 
+L0044| Wait, but the earlier "strict" BFS (the first one, from the gate position) also had the same target bug (rcode/_base wrote 2 when leaving (0,3)) — and concluded "no solution." With the target fix, the long route might work... but the long route requires the robot to cross (0,3) multiple times (in the segment where the robot walks from (1,5) D to (1,10) D... it goes via row 0 crossing the target). With the bug, each crossing destroys the target → dead end → "no solution." With the fix, the route is valid.
+L0045| 
+L0046| So the real rule set (model F + target persistence):
+L0047| - Walking: zones, G bridges; the target is walkable and reappears.
+L0048| - Push step: strict zok(robot_base, box_cell) [W↔D both directions blocked].
+L0049| - Box landing: any walkable tile (0, 1, 2, 4, 9); landing on a target → absorbed.
+L0050| 
+L0051| Let me update rules.py accordingly and rerun the checker. Then fix the long route's path and BFS in my head, plan, and play.
+L0052| 
+L0053| Current actual state (after 148 actions):
+L0054| ```
+L0055| row0: 2 2 2 9 2 2 2 2 2 2 2
+L0056| row1: 2 2 2 1 2 2 2 2 2 2 2
+L0057| row2: 2 1 2 1 2 1 2 2 2 1 1
+L0058| row3: 2 1 2 1 1 1 1 2 2 1 1
+L0059| row4: 1 1 4 1 3 2 2 1 1 1 1
+L0060| row5: 2 1 2 1 1 5 2 2 1 1 1
+L0061| row6: 2 1 2 1 2 2 2 2 1 1 1
+L0062| row7: 2 1 2 2 2 2 2 2 1 1 1
+L0063| row8: 2 1 1 1 1 1 1 1 1 1 1
+L0064| ```
+L0065| The box (3) is at (4,4), the robot (5) is at (5,5).
+L0066| 
+L0067| Long route (under F + target persistence):
+L0068| Phase 1: The robot (5,5) D → the white pocket to (5,4):
+L0069| (5,5)→(5,6)→(5,7)→(6,7)→(7,7)→(7,6)→(7,5)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→(4,2)G→(4,3)W→(5,3)W→(5,4)W.
+L0070| Moves: A4, A4, A2, A3, A3, A3, A3, A1, A1, A1, A1, A1, A1, A4, A1, A4.
+L0071| Let me verify each step: (5,5)D A4→(5,6)D ✓; A4→(5,7)D ✓; A2→(6,7)D ✓; A3→(6,6)D ✓; A3→(6,5)D ✓; A3→(6,4)D ✓; A3→(6,3)?? — (6,3) is white (1)! D→W blocked!!!
+L0072| 
+L0073| Oops. (6,3) is white. The dark route via (6,4): (6,4)→(6,3) white ✗. Alternative dark route from (5,7): (5,7)→(6,7)→(7,7)→(7,6)→(7,5)→(7,4)→(7,3)→(7,2)→(6,2)→(5,2)→gate. Let me redo: (5,5) A4→(5,6), A4→(5,7), A2→(6,7), A2→(7,7), A3→(7,6), A3→(7,5), A3→(7,4), A3→(7,3), A3→(7,2), A1→(6,2), A1→(5,2), A1→(4,2)G, A4→(4,3)W, A2→(5,3)W, A4→(5,4)W.
+L0074| Verify: (5,5)D→(5,6)D ✓→(5,7)D ✓→(6,7)D ✓→(7,7)D ✓→(7,6)D ✓→(7,5)D ✓→(7,4)D ✓→(7,3)D ✓→(7,2)D ✓→(6,2)D ✓→(5,2)D ✓→(4,2)G ✓→(4,3)W ✓→(5,3)W ✓→(5,4)W ✓. 16 moves.
+L0075| Verify dark tiles: (5,6)=2 ✓, (5,7)=2 ✓, (6,7)=2 ✓, (7,7)=2 ✓, (7,6)=2 ✓, (7,5)=2 ✓, (7,4)=2 ✓, (7,3)=2 ✓, (7,2)=2 ✓, (6,2)=2 ✓, (5,2)=2 ✓. ✓ all dark.
+L0076| 
+L0077| Phase 2: Push the box down: box (4,4) W: push down: the robot needs to be at (3,4) W. The robot is at (5,4): (5,4)→(4,4)?? Box. (5,4)→(5,3)→(4,3)→(3,3)→(3,4) ✓ white. Moves: A3, A1, A1, A4. Robot (3,4).
+L0078| Push: A2: box (4,4)→(5,4), robot (3,4)→(4,4). [Push step W→W ✓]
+L0079| 
+L0080| Phase 3: The box (5,4) W → (6,4) D: push down: the robot is already at (4,4) W ✓. A2: box (5,4)→(6,4) D (landing D OK), robot (4,4)→(5,4).
+L0081| 
+L0082| Phase 4: Box (6,4) D → left (6,3) W: the robot is at (6,5) D: the robot (5,4) W → path: (5,4)→(5,5)?? D ✗ walking. (5,4)→(5,3)→(4,3)→(4,2)G→(5,2)D→(6,2)D→(7,2)D→(7,3)D→(7,4)D→(7,5)D→(7,6)D→(7,7)D→(6,7)D→(6,6)D→(6,5)D ✓.
+L0083| Moves: A3 ((5,4)→(5,3)), A1 (→(4,3)), A1 (→(4,2)), A2 (→(5,2)), A2 (→(6,2)), A2 (→(7,2)), A4 (→(7,3)), A4 (→(7,4)), A4 (→(7,5)), A4 (→(7,6)), A4 (→(7,7)), A1 (→(6,7)), A3 (→(6,6)), A3 (→(6,5)).
+L0084| Then A3: push box (6,4)→(6,3) W: robot (6,5)D→(6,4)D ✓ [D→D push step ✓, landing W ✓]. Robot (6,4).
+L0085| 
+L0086| Phase 5: Box (6,3) W → down (7,3) D: the robot is at (5,3) W: robot (6,4)D→(6,5)D→(6,6)→(6,7)→(7,7)→(7,6)→(7,5)→(7,4)→(7,3)?? D... wait (7,3) is the box's landing spot (empty now, the box moves to (7,3)). Hmm: the robot needs (5,3) W: path: (6,4)D→(6,5)D→(6,6)D→(6,7)D→(7,7)D→(7,6)D→(7,5)D→(7,4)D→(7,3)D (empty now ✓)→(7,2)D→(6,2)D→(5,2)D→(4,2)G→(4,3)W→(5,3)W ✓.
+L0087| Moves: A4, A4, A4, A2, A3, A3, A3, A3, A3, A1, A1, A1, A4, A2.
+L0088| Verify: (6,4) A4→(6,5) ✓; A4→(6,6) ✓; A4→(6,7) ✓; A2→(7,7) ✓; A3→(7,6) ✓; A3→(7,5) ✓; A3→(7,4) ✓; A3→(7,3) ✓ (empty: the box is still at (6,3)); A3→(7,2) ✓; A1→(6,2) ✓; A1→(5,2) ✓; A1→(4,2) ✓; A4→(4,3) ✓; A2→(5,3) ✓.
+L0089| Then A2: push box (6,3)→(7,3) D: robot (5,3)W→(6,3)W ✓ [W→W, landing D ✓]. Robot (6,3).
+L0090| 
+L0091| Phase 6: Box (7,3) D → right along row 7: (7,4), (7,5), (7,6), (7,7): the robot at (7,2) D: path: (6,3)W→(5,3)W→(4,3)W→(4,2)G→(5,2)D→(6,2)D→(7,2)D.
+L0092| Moves: A1 ((6,3)→(5,3)), A1 (→(4,3)), A1 (→(4,2)), A2 (→(5,2)), A2 (→(6,2)), A2 (→(7,2)).
+L0093| Then A4 ×4: push the box (7,3)→(7,4)→(7,5)→(7,6)→(7,7): each push step D→D ✓. The robot ends at (7,6).
+L0094| 
+L0095| Phase 7: Box (7,7) D → right (7,8) W: the robot is already at (7,6) D ✓. A4: push: D→D step ✓, landing W ✓. Box (7,8) W, robot (7,7) D.
+L0096| 
+L0097| Phase 8: Box (7,8) W → up (6,8) W: the robot is at (8,8) W: path: (7,7)D→(7,6)D→(7,5)D→(7,4)D→(7,3)D→(7,2)D→(6,2)D→(5,2)D→(4,2)G→(4,1)W→(5,1)W→(6,1)W→(7,1)W→(8,1)W→(8,2)W→...→(8,8)W.
+L0098| Moves: A3, A3, A3, A3, A3, A1, A1, A1, A4?? Wait (4,2)→(4,1) is A3 (left). Let me list them: (7,7) A3→(7,6), A3→(7,5), A3→(7,4), A3→(7,3), A3→(7,2), A1→(6,2), A1→(5,2), A1→(4,2) [G], A3→(4,1) [W], A2→(5,1), A2→(6,1), A2→(7,1), A2→(8,1), A4→(8,2), A4→(8,3), A4→(8,4), A4→(8,5), A4→(8,6), A4→(8,7), A4→(8,8).
+L0099| Then A1: push box (7,8)→(6,8): robot (8,8)W→(7,8)W ✓. Robot (7,8).
+L0100| Then A1: push box (6,8)→(5,8): robot (7,8)W→(6,8)W ✓. Robot (6,8).
+L0101| Then A1: push box (5,8)→(4,8): robot (6,8)→(5,8) ✓. Robot (5,8).
+L0102| 
+L0103| Phase 9: Box (4,8) W → up (3,8) D: the robot is already at (5,8) W ✓ (directly below). A1: push: W→W ✓, landing D ✓. Box (3,8) D, robot (4,8) W.
+L0104| 
+L0105| Phase 10: Box (3,8) D → right (3,9) W: the robot is at (3,7) D: path: (4,8)W→(4,9)W→(4,10)W→(5,10)W→(6,10)W→(7,10)W→(8,10)W→(8,9)W→(8,8)W→(8,7)W→(8,6)W→(8,5)W→(8,4)W→(8,3)W→(8,2)W→(8,1)W→(7,1)W→(6,1)W→(5,1)W→(4,1)W→(4,2)G→(3,2)D→(2,2)D→(1,2)D→(1,1)D→(1,0)D→(0,0)D→(0,1)D→(0,2)D→(0,3)D [target! reappears after leaving]→(0,4)D→(0,5)D→(0,6)D→(0,7)D→(1,7)D→(2,7)D→(3,7)D.
+L0106| Moves: A4 ((4,8)→(4,9)), A4 (→(4,10)), A2 (→(5,10)), A2 (→(6,10)), A2 (→(7,10)), A2 (→(8,10)), A3 (→(8,9)), A3 (→(8,8)), A3 (→(8,7)), A3 (→(8,6)), A3 (→(8,5)), A3 (→(8,4)), A3 (→(8,3)), A3 (→(8,2)), A3 (→(8,1)), A1 (→(7,1)), A1 (→(6,1)), A1 (→(5,1)), A1 (→(4,1)), A3 (→(4,2)), A1 (→(3,2)), A1 (→(2,2)), A1 (→(1,2)), A3 (→(1,1)), A3 (→(1,0)), A1 (→(0,0)), A4 (→(0,1)), A4 (→(0,2)), A4 (→(0,3)), A4 (→(0,4)), A4 (→(0,5)), A4 (→(0,6)), A4 (→(0,7)), A2 (→(1,7)), A2 (→(2,7)), A2 (→(3,7)).
+L0107| Then A4: push box (3,8)→(3,9): robot (3,7)D→(3,8)D ✓ [D→D, landing W ✓]. Box (3,9) W, robot (3,8) D.
+L0108| 
+L0109| Phase 11: Box (3,9) W → up (2,9) W: the robot is at (4,9) W: path: (3,8)D→(2,8)D→(1,8)D→(1,9)D→(1,10)D→(0,10)D→(0,9)D→(0,8)D→(0,7)D→(0,6)D→(0,5)D→(0,4)D→(0,3)D→(0,2)D→(0,1)D→(0,0)D→(1,0)D→(1,1)D→(1,2)D→(2,2)D→(3,2)D→(4,2)G→(4,1)W→(5,1)W→(6,1)W→(7,1)W→(8,1)W→(8,2)W→...→(8,10)W→(7,10)W→(6,10)W→(5,10)W→(4,10)W→(4,9)W.
+L0110| Moves: A1 ((3,8)→(2,8)), A1 (→(1,8)), A4 (→(1,9)), A4 (→(1,10)), A1 (→(0,10)), A3 (→(0,9)), A3 (→(0,8)), A3 (→(0,7)), A3 (→(0,6)), A3 (→(0,5)), A3 (→(0,4)), A3 (→(0,3)), A3 (→(0,2)), A3 (→(0,1)), A3 (→(0,0)), A2 (→(1,0)), A4 (→(1,1)), A4 (→(1,2)), A2 (→(2,2)), A2 (→(3,2)), A2 (→(4,2)), A3 (→(4,1)), A2 (→(5,1)), A2 (→(6,1)), A2 (→(7,1)), A2 (→(8,1)), A4×9 (→(8,10)), A1 (→(7,10)), A1 (→(6,10)), A1 (→(5,10)), A1 (→(4,10)), A3 (→(4,9)).
+L0111| Then A1: push box (3,9)→(2,9): robot (4,9)W→(3,9)W ✓. Box (2,9) W, robot (3,9) W.
+L0112| 
+L0113| Phase 12: Box (2,9) W → up (1,9) D: the robot is already at (3,9) W ✓. A1: push: W→W ✓, landing D ✓. Box (1,9) D, robot (2,9) W.
+L0114| 
+L0115| Phase 13: Box (1,9) D → left (1,8) D: the robot is at (1,10) D: path: (2,9)W→(3,9)W→(4,9)W→(4,10)W→(5,10)W→(6,10)W→(7,10)W→(8,10)W→(8,9)W→(8,8)W→(8,7)W→(8,6)W→(8,5)W→(8,4)W→(8,3)W→(8,2)W→(8,1)W→(7,1)W→(6,1)W→(5,1)W→(4,1)W→(4,2)G→(3,2)D→(2,2)D→(1,2)D→(1,1)D→(1,0)D→(0,0)D→(0,1)D→(0,2)D→(0,3)D→(0,4)D→(0,5)D→(0,6)D→(0,7)D→(0,8)D→(0,9)D→(0,10)D→(1,10)D.
+L0116| Moves: A2 ((2,9)→(3,9)), A2 (→(4,9)), A4 (→(4,10)), A2 (→(5,10)), A2 (→(6,10)), A2 (→(7,10)), A2 (→(8,10)), A3 (→(8,9)), A3 (→(8,8)), A3 (→(8,7)), A3 (→(8,6)), A3 (→(8,5)), A3 (→(8,4)), A3 (→(8,3)), A3 (→(8,2)), A3 (→(8,1)), A1 (→(7,1)), A1 (→(6,1)), A1 (→(5,1)), A1 (→(4,1)), A3 (→(4,2)), A1 (→(3,2)), A1 (→(2,2)), A1 (→(1,2)), A3 (→(1,1)), A3 (→(1,0)), A1 (→(0,0)), A4 (→(0,1)), A4 (→(0,2)), A4 (→(0,3)), A4 (→(0,4)), A4 (→(0,5)), A4 (→(0,6)), A4 (→(0,7)), A4 (→(0,8)), A4 (→(0,9)), A4 (→(0,10)), A2 (→(1,10)).
+L0117| Then A3: push box (1,9)→(1,8): robot (1,10)D→(1,9)D ✓. Box (1,8) D, robot (1,9) D.
+L0118| Then A3: push (1,8)→(1,7): robot (1,9)→(1,8) ✓. Box (1,7) D, robot (1,8).
+L0119| Then A3: push (1,7)→(1,6): robot (1,8)→(1,7) ✓. Box (1,6) D, robot (1,7).
+L0120| Then A3: push (1,6)→(1,5): robot (1,7)→(1,6) ✓. Box (1,5) D, robot (1,6).
+L0121| Then A3: push (1,5)→(1,4): robot (1,6)→(1,5) ✓. Box (1,4) D, robot (1,5).
+L0122| 
+L0123| Phase 14: Box (1,4) D → left (1,3) W: the robot is at (1,5) D ✓ (already there). A3: push: D→D ✓, landing W ✓. Box (1,3) W, robot (1,4) D.
+L0124| 
+L0125| Phase 15: Box (1,3) W → up (0,3) target: the robot is at (2,3) W: path: (1,4)D→(0,4)D→(0,3)D→(0,2)D→(0,1)D→(0,0)D→(1,0)D→(1,1)D→(1,2)D→(2,2)D→(3,2)D→(4,2)G→(4,3)W→(3,3)W→(2,3)W.
+L0126| Moves: A1 ((1,4)→(0,4)), A3 (→(0,3)), A3 (→(0,2)), A3 (→(0,1)), A3 (→(0,0)), A2 (→(1,0)), A4 (→(1,1)), A4 (→(1,2)), A2 (→(2,2)), A2 (→(3,2)), A2 (→(4,2)), A4 (→(4,3)), A1 (→(3,3)), A1 (→(2,3)).
+L0127| Then A1: push box (1,3)→(0,3) target: robot (2,3)W→(1,3)W ✓. Box absorbed → win!!!
+L0128| 
+L0129| Total: about 16+4+1+14+1+14+1+6+4+1+21+3+1+34+2+16+5+1+14+1 ≈ 175 moves. The budget is 800-148=652 remaining. OK, plenty. But a long sequence — one wrong move and it's over. Instead of typing 175 actions, let me fix rules.py (target persistence + strict symmetric push) and use the planner to get the exact move list. The planner will find an optimal (shorter) route under the fixed rules.
+L0130| 
+L0131| So now let me update rules.py:
+L0132| 1. `_base`: 5 → 9 if no 9 visible, else 2; 7 → 0 if no 0 visible, else 1.
+L0133| 2. Push step: strict `zok(cb, target)` (revert to strict — remove the D→W exception).
+L0134| 3. Box landing: any WALK tile (no landing-zone check).
+L0135| 4. When the robot leaves a cell, restore the base (including 9/0) — handled by _base.
+L0136| 
+L0137| Also, `won()`: no boxes. And the planner... the planner's step returns the board; ACTION7/RESET → None. No problem.
+L0138| 
+L0139| One more check — the auto-checker: after the update, all 121 moves must be predicted correctly. The strict push step + target restoration should match everything (past pushes were all same-zone/gate; there's no move where the robot leaves a target).
+L0140| 

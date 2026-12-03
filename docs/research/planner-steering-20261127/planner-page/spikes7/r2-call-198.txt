@@ -1,0 +1,131 @@
+# planner_loop r2 call 198 | move 148 | level 4 | 3377 thinking tokens | 130 lines
+L0001| "win boards in seen: 18500" — all the boards I saw are winning boards?! In other words, `all(t not in BOXBASE for t in b)` — wait, `for t in b` iterates over ROWS (lists), not tiles! `t not in BOXBASE` when t is a list → always True → every board is a "winning board." Bug in my check (both in this script and probably in the earlier BFS too… no wait, the earlier BFS was using `def won(b): return all(t not in BOXBASE for row in b for t in row)` — that was correct. Hmm.
+L0002| 
+L0003| But this script's pair state check is useful: all states in the route are reachable, including the final (1,3),(1,4). So the win should be reachable — from state 22 (box (1,3) W, robot (1,4) D), the next push: robot to (2,3), then push up → box to target → win.
+L0004| 
+L0005| So the earlier BFS that concluded "no solution" had a bug. Which one? The BFS in the previous message ("BFS from current: NO SOLUTION, boards=18500") used:
+L0006| 
+L0007| ```python
+L0008| def won(b): return all(t not in BOXBASE for row in b for t in row)
+L0009| ```
+L0010| That's correct… and stepF was identical… wait, in that script the stepF I used was:
+L0011| 
+L0012| ```python
+L0013| def stepF(b,a):
+L0014|     pr,pc=fr(b); dr,dc=DELTA[a]; nr,nc=pr+dr,pc+nc   # ← bug! pc+nc instead of pc+dc!
+L0015| ```
+L0016| 
+L0017| That's it. The "BFS from current: NO SOLUTION" script had the `pc+nc` bug (which I later discovered as an UnboundLocalError in the test script — I fixed it in the test, but the "BFS from current" script was run before that… no wait. Let me re-verify: the "BFS from current" script was the one that printed "7 A3 False ... BFS from current: NO SOLUTION, boards=18500". That script defined `nr,nc=pr+dr,pc+nc`. When dc≠0: nc = pc + nc (undefined!) → should be UnboundLocalError… but for vertical moves (A1/A2, dc=0): nr,nc = pr+dr, pc+nc → UnboundLocalError on nc… but it didn't crash!
+L0018| 
+L0019| Hmm, actually in Python: `nr,nc=pr+dr,pc+nc` — the right-hand side is evaluated first: `pc+nc` where nc is not yet assigned → UnboundLocalError. Except… when dc=0, no — the expression is always evaluated. So how did it run?? Ah wait — that script's stepF is:
+L0020| 
+L0021| ```python
+L0022| def stepF(b,a):
+L0023|     pr,pc=fr(b); dr,dc=DELTA[a]; nr,nc=pr+dr,pc+dc
+L0024| ```
+L0025| 
+L0026| Let me re-read what I actually wrote in that message… What I wrote was: `pr,pc=fr(b); dr,dc=DELTA[a]; nr,nc=pr+dr,pc+dc` — hmm, I need to verify. In the "BFS from current" script (the one that printed NO SOLUTION), the line was `nr,nc=pr+dr,pc+dc` — I think that script was correct, and the bug was only in the subsequent test script. Let me look at the actual output of that script: the robot's route test failed at "7 A3 False" — the robot moves: A4 (5,5)→(5,6) ✓, A4 (5,6)→(5,7) ✓, A2 (5,7)→(6,7) ✓, A3 (6,7)→(6,6) ✓, A3 (6,6)→(6,5) ✓, A3 (6,5)→(6,4) ✓, A3 (6,4)→(6,3): (6,3) is white (1): walking D→W is blocked → "7 A3 False" ✓ correct behavior (my route was sloppy, (6,3) is white). So that stepF was working correctly for walking. And BFS concluded no solution, boards=18500.
+L0027| 
+L0028| But now, the pair state analysis (using the fixed stepF) shows that all states in the route are reachable, including (box (1,3), robot (1,4))!! From there, the robot goes to (2,3) and pushes up → win. So the win is reachable. Contradicts the earlier "NO SOLUTION."
+L0029| 
+L0030| The difference between the two BFS scripts: the earlier one started from `board0` = current state — the same. stepF — I need to diff them carefully. The earlier one:
+L0031| 
+L0032| ```python
+L0033| def stepF(b,a):
+L0034|     pr,pc=fr(b); dr,dc=DELTA[a]; nr,nc=pr+dr,pc+dc
+L0035|     if not(0<=nr<H and 0<=nc<W): return b,False
+L0036|     t=b[nr][nc]
+L0037|     targets=sum(1 for row in b for x in row if x in (0,9))
+L0038|     cb={5:2,6:4,7:(0 if targets==0 else 1)}[b[pr][pc]]
+L0039|     if t in BOXBASE:
+L0040|         if not zok(cb,t): return b,False
+L0041|         x,y=nr+dr,nc+dc
+L0042|         ...
+L0043| ```
+L0044| 
+L0045| Hmm wait, actually the earlier script was exactly like this (I copied it). The only difference: this time the `won` check is buggy (all boards are "winning" — 18500/18500 "winning" boards is proof), and the pair state extraction. The earlier BFS used the correct won()… and concluded no solution. But pair states shows the winning state is reachable!
+L0046| 
+L0047| Oh, wait. I got it!!! In the current script: `pairstates.add((fb(nb),fr(nb)))` — only added when `fb(nb) is not None`. And "win boards in seen: 18500" — the won check is iterating over rows, so it's broken. So this script doesn't prove the win is reachable — it just shows the (1,3),(1,4) state is reachable. From there, the robot needs to go to (2,3) — walking: (1,4) D → (0,4) D → (0,3) D (target) → (0,2) → (0,1) → (0,0) → (1,0) → (1,1) → (1,2) → (2,2) → (3,2) → (4,2) G → (4,3) W → (3,3) W → (2,3) W ✓. All legal. Then push up: robot (2,3) W → box (1,3) W: W→W ✓; box → (0,3) = 9: `b2[x][y]=bey if bey in (0,9) else bcode(bey)` → 9 ✓ box vanishes. Win.
+L0048| 
+L0049| So the win is reachable. The earlier BFS that said "NO SOLUTION" must have had a real bug. Let me diff them… Earlier script's won(): `def won(b): return all(t not in BOXBASE for row in b for t in row)` ✓ correct. Earlier script's stepF: I need to check the `x,y=nr+dr,nc+dc` line — I wrote `x,y=nr+dr,nc+dc` ✓…
+L0050| 
+L0051| Hmm, wait, actually let me re-read the earlier script's BFS loop:
+L0052| 
+L0053| ```python
+L0054| from collections import deque
+L0055| start=tuple(map(tuple,board0)); seen={start}
+L0056| dq=deque([(board0,())])
+L0057| sol=None
+L0058| while dq:
+L0059|     b,path=dq.popleft()
+L0060|     if won(b): sol=path; break
+L0061|     for a in DELTA:
+L0062|         nb,ok=stepF(b,a)
+L0063|         k=tuple(map(tuple,nb))
+L0064|         if k in seen: continue
+L0065|         seen.add(k)
+L0066|         dq.append((nb,path+(a,)))
+L0067| print('BFS from current:', 'SOLVED len %d'%len(sol) if sol else 'NO SOLUTION, boards=%d'%len(seen))
+L0068| ```
+L0069| 
+L0070| This is correct. And in that script, stepF returned (b, False) on block and (b2, True) on success… let me look at the exact code of that stepF… What I wrote in that message was:
+L0071| 
+L0072| ```python
+L0073| def stepF(b,a):
+L0074|     pr,pc=fr(b); dr,dc=DELTA[a]; nr,nc=pr+dr,pc+dc
+L0075|     if not(0<=nr<H and 0<=nc<W): return b,False
+L0076|     t=b[nr][nc]
+L0077|     targets=sum(1 for row in b for x in row if x in (0,9))
+L0078|     cb={5:2,6:4,7:(0 if targets==0 else 1)}[b[pr][pc]]
+L0079|     if t in BOXBASE:
+L0080|         if not zok(cb,t): return b,False
+L0081|         x,y=nr+dr,nc+dc
+L0082|         if not(0<=x<H and 0<=y<W): return b,False
+L0083|         bey=b[x][y]
+L0084|         if bey not in WALK: return b,False
+L0085|         b2=[row[:] for row in b]
+L0086|         b2[x][y]=bey if bey in (0,9) else bcode(bey)
+L0087|         b2[nr][nc]=rcode(BOXBASE[t]); b2[pr][pc]=cb
+L0088|         return b2,True
+L0089|     if t in WALK and zok(cb,t):
+L0090|         b2=[row[:] for row in b]
+L0091|         b2[pr][pc]=cb; b2[nr][nc]=rcode(t)
+L0092|         return b2,True
+L0093|     return b,False
+L0094| ```
+L0095| 
+L0096| And the robot's route test in that same script used the same stepF and produced reasonable output… so the BFS is correct, and it says "no win state is reachable," but the pair state script says the (1,3),(1,4) state is reachable…
+L0097| 
+L0098| Wait, the pair state script's BFS: it also had `stepF` — let me check its won/termination condition: it ran until dq was empty, with no cap. seen = 18500 boards. The earlier BFS's seen = 18500 boards. Same state space. If (box (1,3), robot (1,4)) is in the earlier BFS's seen, then from that board the next action is… the earlier BFS explores all continuations from all seen boards (full BFS). If the win is reachable, it should be found. Unless the earlier BFS's stepF differs from the pair state script's stepF. Let me diff them in my head…
+L0099| 
+L0100| Earlier: `if t in BOXBASE: if not zok(cb,t): return b,False` — same.
+L0101| `b2[x][y]=bey if bey in (0,9) else bcode(bey)` — same.
+L0102| `b2[nr][nc]=rcode(BOXBASE[t])` — same.
+L0103| Walking: same.
+L0104| 
+L0105| fr/bfb: same. zone/zok/rcode/bcode: same.
+L0106| 
+L0107| Hmm, hmm. Both BFSs explored 18500 boards. The pair state script adds pair states only when fb(nb) is not None — the final win board (box absorbed, no box) contributes no pair state. But the (1,3),(1,4) state is in the pair state script's pairstates. Was it in the earlier BFS's seen? Both explored the same graph (if stepF is the same) → yes.
+L0108| 
+L0109| Then in the earlier BFS: pop the board with box (1,3) robot (1,4); for each action: the robot's walk to (0,4)… eventually the board with the robot at (2,3), box at (1,3): pop; action A1: push: t = box at (1,3) = 3; cb = robot (2,3) tile 7 → targets: is 9 in the board? Yes (at (0,3)): targets=1 → cb=1 (W). zok(1, 3): both W ✓. x,y = (0,3). bey = 9 ∈ WALK ✓. b2[0][3]=9 (bey is in (0,9)) → box vanishes. b2[1][3]=rcode(1)=7. b2[2][3]=1. Return b2,True. k=tuple... is it in seen? A new board (target 9 remains, robot 7 at (1,3)) — the board has no box tile → won() is True → sol found!!
+L0110| 
+L0111| So the earlier BFS should have found it. But it printed "NO SOLUTION, boards=18500." So the earlier stepF must have been different. Ahhh wait. I just remembered — in the "BFS from current" script, the first line of stepF was:
+L0112| 
+L0113| `pr,pc=fr(b); dr,dc=DELTA[a]; nr,nc=pr+dr,pc+nc`
+L0114| 
+L0115| Let me scroll up and look at the actual text of that message… What I wrote was:
+L0116| 
+L0117| ```python
+L0118| def stepF(b,a):
+L0119|     # walk zone-restricted (G bridges); push-step STRICT zone check; box lands anywhere walkable
+L0120|     pr,pc=fr(b); dr,dc=DELTA[a]; nr,nc=pr+dr,pc+nc
+L0121| ```
+L0122| 
+L0123| Hmm, I really can't remember whether it was `pc+dc` or `pc+nc`. The robot's route test in that script: moves A4,A4,A2,A3,A3,A3,A3 — output "1 A4 True, 2 A4 True, 3 A2 True, 4 A3 True, 5 A3 True, 6 A3 True, 7 A3 False." If the line were `nr,nc=pr+dr,pc+nc` (buggy), then A4 (dc=1): nc = pc + nc → nc is unbound → UnboundLocalError → crash. It didn't crash. So the line must have been `pc+dc` (correct). Hmm.
+L0124| 
+L0125| OK, another thought — maybe the bug is in the robot's base computation for the `7` tile: `cb={5:2,6:4,7:(0 if targets==0 else 1)}[b[pr][pc]]`. targets = count of (0,9) in the board. In the current level: (0,3) has target 9 → targets=1 → base for robot 7 = 1 (W) ✓. No problem.
+L0126| 
+L0127| Hmm, what about `zok(cb,t)`: cb could be 1 (W), and t is box 3 (W) ✓.
+L0128| 
+L0129| Let me stop guessing: let me re-run the exact earlier BFS script with debug: check whether the specific board (box (1,3)=3, robot (2,3)=7, everything else same) is in seen, and what A1 does from there.
+L0130| 

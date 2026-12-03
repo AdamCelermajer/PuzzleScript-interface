@@ -207,7 +207,10 @@ def serve(monkeypatch, served=None, error=None):
     import urllib.error
     calls = []
 
-    def urlopen(url, timeout):
+    def urlopen(request, timeout):
+        url = getattr(request, "full_url", request)
+        if hasattr(request, "get_header"):  # the key, which a server started with --api-key requires
+            assert request.get_header("Authorization") == "Bearer unused"
         calls.append(url)
         if error:
             raise urllib.error.URLError(error)

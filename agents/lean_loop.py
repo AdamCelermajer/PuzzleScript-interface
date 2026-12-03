@@ -42,6 +42,11 @@ caller sets on the session before ``start()`` (as ``agentic.play`` does with ``t
   passes ``thinking_fail_limit``, and a history over the model's context (HTTP 400) whose summary failed
   twice; there the summary, never the over-long step, is what is tried again. A summary asked for while the
   history holds only the system prompt costs no call: ``then()``'s text simply follows as a user message.
+- ``summary_tools`` (true): a summary call offers the tools (tool_choice auto), so the model may update its
+  files first; ``summary_refused_tools`` (``do``) are answered with a refusal, so the board does not change; the
+  summary is its first reply without a tool call (at most ``SUMMARY_STEPS`` tool steps), and these steps are
+  dropped with the history. Off (``LEAN_LOOP_SUMMARY_TOOLS=0``): one call with tool_choice none, as before
+  2 Dec 2026, when Qwen's tool calls in that call were dropped by vLLM and left the summary empty.
 - ``thinking_fail_limit`` (0 = off): stop reading a reply once its thinking exceeds this many tokens
   (estimated at 5 characters per token, so a cut is never early) and end the turn with an error that
   starts ``thinking_over_limit``.
@@ -100,6 +105,8 @@ DEFAULT_SUMMARY_PROMPT = (
     "Your context is full. Write a short summary for yourself to continue from: what you have learned about "
     "the game's rules and goal, the current state, and what you were trying. No planning and no move search.")
 SUMMARY_HEAD = "Summary of the session so far:\n"
+SUMMARY_STEPS = 12  # tool steps a summary may take before its text (summary_tools)
+SUMMARY_REFUSED = "Not during the summary: write the summary first; the game goes on after it."
 SAVED_IMAGE = re.compile(r"\[image saved as ([^\]/\\]+)\]")  # agents/recorder.py IMAGE_NOTE
 
 
@@ -108,7 +115,8 @@ def _flag(value: str) -> bool:
 
 
 SWITCHES = {"temperature": float, "top_p": float, "top_k": int, "max_tokens": int, "keep_thinking": int,
-            "keep_images": int, "shell": _flag, "context_limit": int, "thinking_fail_limit": int}
+            "keep_images": int, "shell": _flag, "context_limit": int, "thinking_fail_limit": int,
+            "summary_tools": _flag}
 
 
 def _function(name: str, description: str, properties: dict, required: list[str]) -> dict[str, Any]:
@@ -256,6 +264,8 @@ class LeanLoopSession(CliSession):
     shell = True
     context_limit = 160_000
     thinking_fail_limit = 0
+    summary_tools = True
+    summary_refused_tools = ("do",)  # answered with SUMMARY_REFUSED during a summary: the board stays as then() saw it
     max_attempts = 6
     retry_wait = 2.0  # seconds before the first retry, doubled each time (at most 30 s)
     request_timeout = 900.0
@@ -281,8 +291,15 @@ class LeanLoopSession(CliSession):
         elif self.provider == "vast":
             self._key = "unused"
             upstream = (os.environ.get("VAST_LLM_BASE_URL") or VAST_BASE_URL).rstrip("/") + "/chat/completions"
+        elif self.provider == "anthropic":  # the Claude API directly: agents/lean_loop_anthropic.py
+            from agents.lean_loop_anthropic import ANTHROPIC_URL
+            try:
+                self._key = provider_key("anthropic")
+            except ProviderError as exc:
+                raise AgentError(str(exc)) from None
+            upstream = ANTHROPIC_URL
         else:
-            raise AgentError(f"lean-loop runs openrouter/... and vast/... models, not {self.provider}")
+            raise AgentError(f"lean-loop runs openrouter/..., vast/... and anthropic/... models, not {self.provider}")
         self.api_url = self.record_calls(upstream)
         self.session_id = f"lean-loop-{self.private.name}"
         self.shell_env = {key: value for key, value in os.environ.items()
@@ -306,11 +323,14 @@ class LeanLoopSession(CliSession):
             "endpoint": upstream, "system_prompt": "the harness's, exactly as given",
             "sampling": {"temperature": self.temperature, "top_p": self.top_p, "top_k": self.top_k,
                          "max_tokens": self.max_tokens},
-            "effort_sent": EFFORT_SENT[self.effort],
+            "effort_sent": self.effort if self.provider == "anthropic" else EFFORT_SENT[self.effort],
             "switches": {"keep_thinking": self.keep_thinking, "keep_images": self.keep_images, "shell": self.shell,
-                         "context_limit": self.context_limit, "thinking_fail_limit": self.thinking_fail_limit},
+                         "context_limit": self.context_limit, "thinking_fail_limit": self.thinking_fail_limit,
+                         "summary_tools": self.summary_tools},
             "tools": [tool["function"]["name"] for tool in self.tools],
         }
+        if self.provider == "anthropic":  # the API refuses sampling settings; thinking is adaptive
+            self.manifest_extra["sampling"] = {"max_tokens": self.max_tokens, "thinking": "adaptive, summarized"}
 
     @staticmethod
     def _game_spec(tool: dict[str, Any]) -> dict[str, Any]:
@@ -472,14 +492,12 @@ class LeanLoopSession(CliSession):
             history = self.messages
             while True:
                 try:
-                    reply = self._call(self._view(history + [{"role": "user", "content": prompt}]), deadline, raw,
-                                       tool_choice="none", kind="summary")
+                    summary = self._summary_reply(emit, history, prompt, deadline, raw)
                     break
                 except _ContextFull:
                     history = _newer_half(history)
                     if history is None:
                         raise
-            summary = reply["content"].strip()
             if not summary:
                 raise AgentError("the context summary came back without text")
         except (_Timeout, ThinkingOverLimit):
@@ -509,6 +527,30 @@ class LeanLoopSession(CliSession):
         emit("summary", text=summary, prompt_tokens=before, messages_replaced=replaced, number=self.summaries,
              reason=reason)
         return False
+
+    def _summary_reply(self, emit, history: list[dict[str, Any]], prompt: str, deadline: float, raw: Path) -> str:
+        """The summary's text. With ``summary_tools`` the model may use its tools first (e.g. to update its files;
+        ``summary_refused_tools`` are answered with a refusal) and the summary is its first reply without a tool
+        call; these steps are not kept, as the history is replaced. Without it, one call with tool_choice none."""
+        messages = history + [{"role": "user", "content": prompt}]
+        if not self.summary_tools:
+            return self._call(self._view(messages), deadline, raw, tool_choice="none", kind="summary")["content"].strip()
+        for _ in range(SUMMARY_STEPS):
+            reply = self._call(self._view(messages), deadline, raw, kind="summary")
+            messages.append(reply)
+            if not reply.get("tool_calls"):
+                return reply["content"].strip()
+            media: list[dict[str, Any]] = []
+            for call in reply["tool_calls"]:
+                name = str(call["function"].get("name") or "")
+                output, picture = ((SUMMARY_REFUSED, None) if name in self.summary_refused_tools
+                                   else self._run_tool(emit, call, deadline))
+                messages.append({"role": "tool", "tool_call_id": call["id"], "content": output, "name": name})
+                if picture is not None:
+                    media.append(picture)
+            if media:
+                messages.append({"role": "user", "content": [{"type": "text", "text": MEDIA_NOTE}, *media]})
+        raise AgentError(f"the context summary took {SUMMARY_STEPS} tool steps without its text")
 
     # -- what is sent --------------------------------------------------------------
     def _view(self, messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -581,6 +623,9 @@ class LeanLoopSession(CliSession):
     def _call(self, messages: list[dict[str, Any]], deadline: float, raw: Path, tool_choice: str = "auto",
               kind: str = "step") -> dict[str, Any]:
         """One model call, streamed; transient failures are retried while nothing has been received."""
+        if self.provider == "anthropic":
+            from agents import lean_loop_anthropic
+            return lean_loop_anthropic.call(self, messages, deadline, raw, tool_choice, kind)
         self._sequence += 1
         payload = json.dumps(self._body(messages, tool_choice)).encode("utf-8")
         retries: list[str] = []

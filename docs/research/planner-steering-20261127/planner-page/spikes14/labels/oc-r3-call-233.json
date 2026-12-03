@@ -1,0 +1,16 @@
+{"file": "oc-r3-call-233.txt",
+ "summary": "The turn checks its played batches against plan's 157-action string, re-counts the string at length, then hand-simulates the remaining moves, finds the crate ending at (0,4) instead of (0,3), and ends by deciding to re-run plan from the current board.",
+ "segments": [
+  {"l0": 1, "l1": 24, "label": "HAND_PLANNING", "note": "checks batches 8-9 against predictions"},
+  {"l0": 25, "l1": 33, "label": "RULES", "note": "questions floor rule after apparent block"},
+  {"l0": 34, "l1": 455, "label": "HAND_PLANNING", "note": "re-tokenizes plan string and recounts"},
+  {"l0": 456, "l1": 488, "label": "OTHER", "note": "decides plan grouping is authoritative"},
+  {"l0": 489, "l1": 499, "label": "OTHER", "note": "lists remaining plan groups"},
+  {"l0": 500, "l1": 558, "label": "HAND_PLANNING", "note": "simulates moves 81-83, floor contradiction"},
+  {"l0": 559, "l1": 602, "label": "HAND_PLANNING", "note": "rechecks grouping and first moves"},
+  {"l0": 603, "l1": 632, "label": "OTHER", "note": "weighs options, decides to read rules.py"},
+  {"l0": 633, "l1": 688, "label": "HAND_PLANNING", "note": "hand-simulates crate route, moves 81-100"},
+  {"l0": 689, "l1": 721, "label": "OTHER", "note": "decides to stop simulating, play batch 9"},
+  {"l0": 722, "l1": 956, "label": "HAND_PLANNING", "note": "hand-simulates moves 81-157, crate ends (0,4)"},
+  {"l0": 957, "l1": 982, "label": "OTHER", "note": "decides to re-run plan from board"}
+ ]}

@@ -38,3 +38,14 @@ class RecordedEnv:
         assert row["action"] == name, (self.index, row["action"], name)
         self.index += 1
         return frame(row["after"])
+
+
+def step_once(code: str, board: list, action: str = "ACTION1") -> dict:
+    """rules.py's step(board, action) run through the worker's check task: {"ok", "boards": [the board after it]}
+    (no board when step returned None or raised), or the worker's error."""
+    from harnesses.planner import rules
+    move = {"i": 1, "action": action, "before": board, "after": [[-1]], "level_up": False}  # never the prediction
+    result = rules.check(code, [move], seconds=5)
+    if not result.get("ok"):
+        return result
+    return {"ok": True, "boards": [item["predicted"] for item in result["mismatches"]]}

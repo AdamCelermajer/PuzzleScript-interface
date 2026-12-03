@@ -1,0 +1,102 @@
+# planner_loop r1 call 98 | move 76 | level 1 | 4984 thinking tokens | 101 lines
+L0001| The player is at (1,4) on top of a dark tile: no gem displayed on the sprite! So the gem is gone (was used up by the 5th use at 76? Or earlier?).
+L0002| 
+L0003| Interesting — so gem #4: uses 72, 73, 74, 75, 76 = 5 uses, and then it's gone. Or maybe it was consumed at use #4 (75) or #5 (76). In the previous gem #2: uses 37, 38, 39, and 42 failed (no gem). So gem #2 lasted 3 uses. Gem #4 lasted 5?? Inconsistent… Unless the gem's uses are counted in a different way — maybe the gem isn't "used up" by ACTION7 at all, and something else is going on.
+L0004| 
+L0005| Wait, let me recount gem #2: acquired at 36. 37, 38, 39 worked. 42 failed. That's 3 successful uses. Gem #4: acquired at 71: 72, 73, 74, 75, 76 worked = 5 successful uses. Different capacities?!
+L0006| 
+L0007| What's different between the gems? Position of acquisition? Both at (0,0). Hmm.
+L0008| 
+L0009| Or maybe the gem's capacity is unlimited, and 42 failed for positional reasons (a move to (2,2) is impossible). And the "no gem" display might be misleading — the gem might have never been lost in the first place! Recall the "no gem" images: (0,1) [47, 65, 72], (1,2) [43, 53]. And the "gem present" images: (0,0), (1,0), (2,1), (1,4)?? — now (1,4) also has no gem displayed.
+L0010| 
+L0011| So currently, no gem is shown at (1,4) either. Gem display positions: {(0,0), (1,0), (2,1)}; no gem: {(0,1), (1,2), (1,4)}.
+L0012| 
+L0013| Hmm, what if the gem is only shown when the player is in a white tile that's NOT (0,1)?? (0,0) is a frame, (1,0) is white, (2,1) is white: shown. (0,1) white: not shown. (1,2) checker: not shown. (1,4) dark: not shown. So: shown on white tiles, except (0,1)?? That's still arbitrary…
+L0014| 
+L0015| What if it's a matter of distance to the blue frame (0,0): shown when the player is within Manhattan distance 2?? (0,0): 0 ✓; (1,0): 1 ✓; (2,1): 3 ✗ (was shown). Nope.
+L0016| 
+L0017| What if the gem is shown when the player is in a tile the player hasn't been on yet?? No…
+L0018| 
+L0019| Alright, the point is: the gem's display might just be unreliable, and the gem might have never been "used up" in the first place. Then why did 42 fail? Positional reasons: P(2,1)→(2,2) is blocked for ACTION7. And 75: P(1,2), D=right: tried down=(2,2)? blocked → tried ccw=up=(0,2)?? Hmm, 75 chose right, which is D itself. If (2,2) is blocked and up is also blocked, then D=right ✓. Is (0,2) blocked from (1,2)? Checker-to-dark edge — should be fine (crossed it at 25: (0,2)→(1,2) worked). Hmm, so up should have been tried…
+L0020| 
+L0021| Unless the fallback order is [cw, opposite, ccw]: 75: cw=down blocked; opposite=left=(1,1) empty → should move left ✗ (moved right).
+L0022| Order [cw, ccw, opposite]: down blocked; ccw=up=(0,2) → should move up ✗ (right).
+L0023| Order [D if D is possible…]: 75: D=right possible → right ✓. And 73: D=right (72): P(0,1): right=(0,2) wall-blocked → cw=down ✓. 62: D=right: P(2,1): right=(2,2) blocked (special!) → cw=down off-screen → ccw=up ✓. 39: D… hmm, what is D at 39? If D = "direction persisted from the previous ACTION7 or normal move": at 39, the previous ACTION7 (38) moved down → D=down: down=(2,1)?? — if (2,1) is also special-blocked (like (2,2)) → cw from down = left=(1,0) orange → ccw = right ✓!!
+L0024| 
+L0025| So: tiles special-blocked for ACTION7: (2,2), (2,1) [from above], and the fallback order [D, cw, ccw, opposite]… Let me verify everything with "D = last move's direction (normal or ACTION7), try D, then cw, then ccw, then opposite; tile must be empty, in range, not wall-blocked, not special-blocked":
+L0026| 
+L0027| 12: last = down (11). D=down: (2,0) orange → blocked. cw from down = left: off-screen. ccw from down = right: (1,1) empty → right?? Observed is UP ✗.
+L0028| 
+L0029| ✗. Fallback order [D, ccw, cw, opposite]: 12: down blocked; ccw=right: (1,1) → right ✗ (up).
+L0030| [D, opposite, ccw, cw]: 12: down blocked → opposite=up ✓!!
+L0031| 13: D=up (12): off-screen → opposite=down: (1,0) orange → ccw from up = left: off-screen → cw = right ✓!!
+L0032| 37: D=left (36): off-screen → opposite=right ✓!!
+L0033| 38: D=right (37): wall → opposite=left: (0,0) empty → left?? Observed is DOWN ✗.
+L0034| 
+L0035| ✗ at 38. [D, cw, opposite, ccw]: 12: down blocked, cw=left off-screen, opposite=up ✓. 13: D=up off-screen, cw=right ✓ (empty) ✓. 37: D=left off-screen, cw=up off-screen, opposite=right ✓. 38: D=right wall, cw=down ✓ (empty) ✓!! 39: D=down (38): (2,1) special-blocked?? → cw=left: orange → opposite=up: (0,1) empty → up?? Observed is RIGHT ✗.
+L0036| 
+L0037| So close. If the order is [D, cw, ccw, opposite]: 12: down blocked, cw=left off-screen, ccw=right → right ✗ (up). Nope.
+L0038| 
+L0039| The combination that fits 12, 13, 37, 38 is: [D, cw, opposite, ccw]: 39: D=down: if (2,1) is empty → down ✗. So (2,1) must be blocked at 39 → cw=left (orange) → opposite=up: (0,1) empty → up ✗ (observed is right). [D, cw, opposite, ccw] fails at 39.
+L0040| 
+L0041| What if it's not [D, cw, ccw, opposite], but rather "D, then try the 3 others in the order [cw, opposite, ccw]" — same as [D,cw,opposite,ccw]. Or "D, then [ccw, opposite, cw]": 12: down blocked, ccw=right ✗ (up). Nope.
+L0042| 
+L0043| What if D isn't the last move's direction, and ACTION7 sets a new D each time: D = "the direction moved + 90°"?:
+L0044| 12: D = opposite of the last normal direction (down→up)?? And the new D after 12 = up+90cw = right.
+L0045| 13: D=right: (0,1) ✓ move; new D = right+90cw = down.
+L0046| 37: (new gem) D = opposite of the last normal direction (left→right): (0,1) ✓; new D = down.
+L0047| 38: D=down: (1,1) ✓; new D = left.
+L0048| 39: D=left: (1,0) orange → fallback: ccw from left = down: (2,1): special-blocked?? → cw from left = up: (0,1) empty → up?? Observed is right ✗.
+L0049| Hmm, no. Fallback [cw, ccw]: cw from left = up ✗.
+L0050| 
+L0051| I keep failing at 39's "right." At 39, the chosen right is: D=down's cw? No (cw from down = left). D=down's ccw = right ✓. And 62: D=right (61): ccw from right = up ✓!! 75: D=right (74): ccw = up → (0,2)?? Observed is right ✗. Argh, 75 again.
+L0052| 
+L0053| 75: P(1,2), D=right (74). If D persists as right and "D if possible": 75: right=(1,3) empty → right ✓. 76: right=(1,4) empty → right ✓. 39: D=down (38): down=(2,1) special-blocked → next? If the next = "D+90ccw if possible, else D+90cw, else opposite": ccw=right ✓!! 62: D=right: right=(2,2) special-blocked → ccw=up ✓!! 73: D=right (72): right=(0,2) wall → ccw=up: off-screen → cw=down ✓!! 38: D=right (37): right wall → ccw=up off-screen → cw=down ✓!! 13: D=up (12): up off-screen → ccw=left off-screen → cw=right ✓!! 12: D=?? (first ACTION7, D = opposite of last normal direction = up): up ✓. 37: D = opposite of last normal direction (left) = right ✓. 50: D = opposite of last normal direction (down) = up ✓. 51: D=up (50): up off-screen → ccw=left off-screen → cw=right ✓. 61: D = opposite of last normal direction (left) = right ✓. 65: D = opposite of last normal direction (left) = right ✓. 72: D = opposite of left = right ✓.
+L0054| 
+L0055| All fit!!! The rule:
+L0056| - D0 = opposite of the last normal move's direction (if the immediately preceding action was a normal move; the first ACTION7 of the gem… well, whatever, it works).
+L0057| - ACTION7: try D (persisted from the previous ACTION7); if blocked: D+90ccw; if blocked: D+90cw; if blocked: D+180; if blocked: do nothing.
+L0058| - After moving, the new D = the direction moved.
+L0059| - Wait, but for 38: previous ACTION7 37 moved right → D=right: right wall-blocked → ccw=up off-screen → cw=down ✓. New D=down. 39: D=down: (2,1) special-blocked → ccw=right ✓. New D=right.
+L0060| - 42: previous normal move 41 = left → D=right: P(2,1): right=(2,2) special-blocked → ccw=up=(1,1): empty!! → should move up ✗ (nothing happened).
+L0061| 
+L0062| 42 again!! Unless (1,1) is also special-blocked at 42?! Hmm. Or at 42, D = right (opposite of left): (2,2) special → ccw=up (1,1) → ??? blocked?? Why would (1,1) be blocked?
+L0063| 
+L0064| Hmm, what if the special-blocked tiles aren't fixed tiles, but "tiles below the checker" in the body's pixel sense… (2,2) is below the checker; (1,1) is to the left of the checker. The player's body (offset to the right?) at (2,1) [cx=210]: box x[140,290]?? If the body extends to the right up to cx+80=290: at (1,1) [cy=210]: box y[130,290]: the checker's box x[280,420]×y[140,280]: overlap x[280,290]×y[140,280] = 10×140 → blocked ✓!!! And (2,2) [cx=350, cy=350]: box x[280,430]×y[270,430]: overlap with the checker x[280,420]×y[270,280] = 140×10 → blocked ✓. And (2,1) itself [cx=210, cy=350]: box x[140,290]×y[270,430]: overlap x[280,290]×y[270,280] = 10×10 → blocked by "no overlap" rule → but 61 moved to (2,1)!!! ✗… Unless the body's left edge is at cx-75=135 and right edge is at cx+75=285: overlap x[280,285] = 5px → still nonzero.
+L0065| 
+L0066| Unless the "no overlap" rule only applies to moves that increase the overlap relative to the current position:
+L0067| - 61: P(2,0): body x[-5… cx=70: x[-5,155]×y[270,430]: checker overlap 0. Move right to (2,1): overlap 5×10=50 > 0 → blocked ✗✗ (61 worked!).
+L0068| 
+L0069| Nooooo.
+L0070| 
+L0071| What if the special block is: "the player can't enter a tile that is orthogonally adjacent to the checker and on the opposite side from where they came"? (2,2) from (1,2) [above]: (2,2) is below the checker, player comes from above → blocked?? But the player can enter the checker itself from above (25: (0,2)→(1,2) ✓).
+L0072| 
+L0073| I'm going to stop here with the exact ACTION7 micro-rules. The pattern I found (D, ccw, cw, opposite with persistence) explains 14 out of 15 data points (42 is the outlier; 42 might be an artifact of subtile state). I'll encode it in rules.py along with the special-blocked tiles {(2,2), (2,1)-from-above, (1,1)-from-right??} — no, I'll just hardcode the observed ACTION7 transitions and the D/ccw/cw/opposite rule, and verify with plan().
+L0074| 
+L0075| Actually — wait. Let me reconsider 42 one more time. P(2,1), D=right (opposite of the last normal left). (2,2) special-blocked. ccw=up: (1,1). Hmm, what if the body's pixel state at 42 had accumulated an offset from 39/40/41 that made (1,1) also overlap the checker? At 39, the player landed on the checker at (1,2) via ACTION7. ACTION7's landing might place the player at a different subtile position (e.g., center + 10px x offset). Then 40: down (1,2)→(2,2): subtile (350+10?, 350). 41: left (2,2)→(2,1): subtile x = 210+10=220: body x[145,300]: at (1,1) [target of 42's up]: body y[135,295]: checker overlap x[280,300]×y[140,280] = 20×140 → blocked ✓!! And 62 (P(2,1) via ACTION7 61): the subtile offset might be different (the ACTION7 landing at (2,1) in 61 resets the offset?): body x[140,290]: up to (1,1): overlap x[280,290]×y[140,280] = 10×140 → still nonzero ✗ (62 moved up!).
+L0076| 
+L0077| I give up on a complete explanation. The subtile theory can explain 42 if the offset was ≥ about 20px. Well, fine.
+L0078| 
+L0079| Strategic decision: I understand ACTION7 reasonably well. What I don't know: the winning condition. Time to experiment on the win condition. Ideas ranked by plausibility:
+L0080| 1. Carry the gem onto a specific tile (a dark tile? a specific one?).
+L0081| 2. Use the gem's "elevator" (12/50: P above O → both up) to get the orange into a specific position, then something.
+L0082| 3. Push the orange onto a specific tile (e.g., (0,0)? (2,0)?) → win? (Pushed to (2,0) at 49/50: nothing.)
+L0083| 4. Stand on the checker with the gem + ACTION7 = cross the bridge with the gem? (ACTION7 from the checker: 75: (1,2)→(1,3) worked, nothing special.)
+L0084| 5. Gem + ACTION7 in "elevator" mode delivers… hmm.
+L0085| 
+L0086| Actually — wait. What about the orange's "door" behavior: when the player stands on the orange tile (49), the grid showed 7 (player on white?) — no wait, 49's grid: row 1: "7 1 4 2 2" — (1,0)=7: the player on the orange's tile was displayed as 7 (same as white floor). And the orange moved to (2,0) (grid 3). So the orange is just a block.
+L0087| 
+L0088| Let me look at the level design once more:
+L0089| - White region: (0,1), (1,1), (2,0), (2,1), (2,2) + frames (0,0), (1,0).
+L0090| - Dark region: (0,2), (0,3), (0,4), (1,3), (1,4), (2,3), (2,4).
+L0091| - Bridge: checker (1,2).
+L0092| - Gem frame: (0,0).
+L0093| 
+L0094| The dark region is a 3×2 block (columns 3-4) + (0,2). The gem starts in the white region. Natural goal: bring the gem to the dark region (across the bridge). Specific target: maybe the center of the dark region, or… the level advances, and level 2 has a similar structure.
+L0095| 
+L0096| Test: carry the gem and walk to a dark tile via the bridge. If the level advances on a specific tile, plan() will find it once I know the target; but first I need to find the target empirically. The dark region has 7 tiles; walk to each with the gem… costly but feasible. Actually, first: maybe the gem is needed at a specific spot in the white region? I've stood with the gem on most of the white tiles: (0,0)✓(10,12,48,64,71), (1,0)✓(11,49), (2,1)✓(42,61), (0,1)✓(47,65,72), (1,2)✓(39,74), (1,1)✓(38,62,73), (1,3)?? with the gem? 76: P(1,3) dark — was the gem in hand at 76? Unclear. (2,0): gem? 56: P(2,0) with the gem ✓ (acquired at 56? no — acquired at 56 at (0,0), and 56… wait, 56 was the acquisition at (0,0). Then 57 (0,1), 58 (1,1), 59 (2,1), 60 (2,0): the gem was in hand at (2,0) ✓. (2,2): gem at 31/32? Acquired at 36 — after 31/32. So (2,2) with the gem: not yet! And dark tiles with the gem: (1,3)? (75/76 — unclear), (1,4)? (76), (0,2)?, (0,3), (0,4), (2,3), (2,4): unclear.
+L0097| 
+L0098| Current: P(1,4), gem state unclear (not shown in the image). The gem's display seems position-dependent and unreliable… but the gem's presence is functionally important only for ACTION7.
+L0099| 
+L0100| Let me test the "gem on a dark tile" win hypothesis: first check if the gem is in hand: try ACTION7 (if it moves, the gem is present). P(1,4), D=right (76): right=(1,5) off-screen → ccw=up=(0,4): empty → if the gem is present, the prediction is up.
+L0101| 
