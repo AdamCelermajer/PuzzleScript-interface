@@ -113,7 +113,7 @@ MATRIX = {"harnesses": [{"id": "agentic"}, {"id": "agentic", "options": {"driver
 def test_harnesses_endpoint_lists_the_registry(tmp_path):
     with client(tmp_path) as api:
         listing = {f["id"]: f for f in api.get("/api/workbench/harnesses").json()["harnesses"]}
-    assert set(listing) == {"agentic", "avo", "harness2", "planner_loop", "planner_check"}
+    assert set(listing) == {"agentic", "avo", "harness2", "planner"}
     assert {o["name"] for o in listing["agentic"]["options"]} == {"max_steps", "driver", "memento", "restore_context", "carry_moves", "turn_timeout",
                                                                    "temperature", "hide_budget", "start", "stop_after_levels", "start_level", "one_level"}
     assert listing["avo"]["optimizer"] is True and listing["agentic"]["optimizer"] is False
