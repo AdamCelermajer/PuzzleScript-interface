@@ -29,7 +29,13 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
+from urllib.parse import urlsplit
 
+from agents import control
+
+HOLD_STATUS = {404, 408, 425, 429, 500, 502, 503, 504}  # a self-hosted server that is down, starting or full
+HOLD_RETRY_SECONDS = 15
+KEEP_ALIVE = b": waiting for the model server\n\n"  # an SSE comment: clients ignore it, their read timer restarts
 HOP_HEADERS = {"host", "content-length", "connection", "accept-encoding", "transfer-encoding", "keep-alive"}
 SECRET_HEADERS = ("authorization", "api-key", "x-api-key", "cookie", "token", "secret", "chatgpt-account-id")
 IMAGE_NOTE = "[image saved as {}]"
@@ -185,9 +191,13 @@ class CallRecorder:
     the first call. ``turn`` and ``session`` give the agent turn and session id of each call."""
 
     def __init__(self, directory: Path, *, turn: Callable[[], int], session: Callable[[], str] = lambda: "",
-                 upstream: str = "") -> None:
+                 upstream: str = "", hold: Path | None = None) -> None:
         self.directory = Path(directory)
         self.upstream = upstream
+        # The run folder whose control.json this recorder obeys: streamed calls are held while the run is paused
+        # or the (self-hosted) server is unreachable, instead of failing (agents/control.py). None: no holding.
+        self.hold = hold
+        self.gave_up = ""
         self.turn, self.session = turn, session
         self.count = 0
         self._lock = threading.Lock()
@@ -231,20 +241,70 @@ class CallRecorder:
         received = bytearray()
         status, error = 0, ""
         response = None
+        url = self.upstream.rstrip("/") + handler.path
+        holds: list[dict] = []
+        headers_sent = False
+        holding = self.hold is not None and _streamed(body)
         try:
-            request = urllib.request.Request(self.upstream.rstrip("/") + handler.path, data=body, headers=headers,
-                                             method=handler.command)
-            try:
-                response = urllib.request.urlopen(request, timeout=900)
-            except urllib.error.HTTPError as exc:
-                response = exc
+            outage_since, last_failure = None, ""
+            while True:
+                if holding:
+                    settings = control.read(self.hold)
+                    if settings["state"] == "pause":  # held until resumed
+                        since = time.monotonic()
+                        while control.read(self.hold)["state"] == "pause":
+                            headers_sent = _keep_alive(handler, headers_sent)
+                            time.sleep(HOLD_RETRY_SECONDS)
+                        holds.append(_hold_entry("pause", number, since, "paused by agents.control"))
+                    if settings["endpoint"]:
+                        parts = urlsplit(settings["endpoint"])
+                        url = f"{parts.scheme}://{parts.netloc}" + handler.path
+                    if self.gave_up:
+                        raise RuntimeError(self.gave_up)
+                request = urllib.request.Request(url, data=body, headers=headers, method=handler.command)
+                failure = ""
+                try:
+                    response = urllib.request.urlopen(request, timeout=900)
+                except urllib.error.HTTPError as exc:
+                    if holding and exc.code in HOLD_STATUS:
+                        failure, response = f"HTTP {exc.code}", None
+                        exc.close()
+                    else:
+                        response = exc
+                except (urllib.error.URLError, OSError) as exc:  # unreachable, refused, timed out
+                    if not holding:
+                        raise
+                    failure = f"{type(exc).__name__}: {exc}"
+                if response is not None:
+                    break
+                # The self-hosted server is down or starting (a spot GPU gone, a cold start): wait and try again.
+                now = time.monotonic()
+                outage_since, last_failure = outage_since or now, failure
+                limit = control.read(self.hold)["max_outage_minutes"] * 60
+                if now - outage_since > limit:
+                    holds.append(_hold_entry("outage", number, outage_since, failure, gave_up=True))
+                    self.gave_up = (f"the model server was unreachable for {limit / 60:g} minutes "
+                                    f"(last: {failure}); the run gives up")
+                    raise RuntimeError(self.gave_up)
+                headers_sent = _keep_alive(handler, headers_sent)
+                time.sleep(HOLD_RETRY_SECONDS)
+            if outage_since:
+                holds.append(_hold_entry("outage", number, outage_since, last_failure))
             status = response.status if hasattr(response, "status") else response.code
-            handler.send_response(status)
-            for key, value in response.headers.items():
-                if key.lower() not in HOP_HEADERS:
-                    handler.send_header(key, value)
-            handler.send_header("Connection", "close")
-            handler.end_headers()
+            if not headers_sent:
+                handler.send_response(status)
+                for key, value in response.headers.items():
+                    if key.lower() not in HOP_HEADERS:
+                        handler.send_header(key, value)
+                handler.send_header("Connection", "close")
+                handler.end_headers()
+            elif status >= 400:  # the stream already began with keep-alive lines: the error as a stream event
+                text = response.read().decode("utf-8", errors="replace")
+                received += text.encode("utf-8")
+                handler.wfile.write(f"data: {json.dumps({'error': {'message': f'HTTP {status}: {text[:500]}'}})}\n\n"
+                                    .encode("utf-8"))
+                handler.wfile.flush()
+                return
             while True:
                 chunk = response.read1(65536) if hasattr(response, "read1") else response.read(65536)
                 if not chunk:
@@ -254,22 +314,28 @@ class CallRecorder:
                 handler.wfile.flush()
         except Exception as exc:  # the CLI sees a failed call (or closed it early); the record says why
             error = f"{type(exc).__name__}: {exc}"
-            if not status:
-                try:
+            try:
+                if headers_sent:
+                    handler.wfile.write(f"data: {json.dumps({'error': {'message': error[:500]}})}\n\n".encode("utf-8"))
+                    handler.wfile.flush()
+                elif not status:
                     handler.send_error(502, error[:200])
-                except OSError:
-                    pass
+            except OSError:
+                pass
         finally:
             if response is not None:  # a client that closed early closes the upstream too, so it stops
                 try:
                     response.close()
                 except Exception:
                     pass
+            for entry in holds:
+                control.log_hold(self.hold, entry)
             self._save(number, handler, headers, body, bytes(received), status, error, started,
-                       time.monotonic() - clock)
+                       time.monotonic() - clock, url, holds)
 
     def _save(self, number: int, handler: BaseHTTPRequestHandler, headers: dict[str, str], body: bytes | None,
-              received: bytes, status: int, error: str, started: datetime, seconds: float) -> None:
+              received: bytes, status: int, error: str, started: datetime, seconds: float, url: str = "",
+              holds: list[dict] | None = None) -> None:
         stem = f"{number:04d}"
         images: list[str] = []
 
@@ -292,14 +358,47 @@ class CallRecorder:
                     sent = plain.decode("utf-8", errors="replace")
         record = {"call": number, "turn": self.turn(), "session": self.session(),
                   "started": started.strftime("%Y-%m-%dT%H:%M:%S.%fZ"), "seconds": round(seconds, 2),
-                  "method": handler.command, "url": self.upstream.rstrip("/") + handler.path, "status": status,
+                  "method": handler.command, "url": url or self.upstream.rstrip("/") + handler.path, "status": status,
                   "error": error or None,
                   "headers": {k: v for k, v in headers.items() if not any(s in k.lower() for s in SECRET_HEADERS)},
                   "request": sent, "images": images, "response": assemble(received),
                   "response_raw": f"{stem}.response.txt"}
+        if holds:  # time the call waited for a resume or for the server (agents/control.py)
+            record["held"] = holds
         (self.directory / f"{stem}.response.txt").write_bytes(received)
         (self.directory / f"{stem}.json").write_text(json.dumps(record, indent=1, ensure_ascii=False),
                                                      encoding="utf-8")
+
+
+def _streamed(body: bytes | None) -> bool:
+    """A streamed chat request (JSON with "stream": true): the only kind a recorder holds."""
+    if not body:
+        return False
+    try:
+        request = json.loads(body)
+    except ValueError:
+        return False
+    return isinstance(request, dict) and request.get("stream") is True
+
+
+def _keep_alive(handler: BaseHTTPRequestHandler, headers_sent: bool) -> bool:
+    """Open the reply as an event stream (once) and send one keep-alive line; True."""
+    if not headers_sent:
+        handler.send_response(200)
+        handler.send_header("Content-Type", "text/event-stream")
+        handler.send_header("Cache-Control", "no-cache")
+        handler.send_header("Connection", "close")
+        handler.end_headers()
+    handler.wfile.write(KEEP_ALIVE)
+    handler.wfile.flush()
+    return True
+
+
+def _hold_entry(kind: str, call: int, since: float, why: str, gave_up: bool = False) -> dict:
+    seconds = time.monotonic() - since
+    end = datetime.now(timezone.utc)
+    return {"kind": kind, "call": call, "seconds": round(seconds, 1), "why": why, "gave_up": gave_up,
+            "until": end.strftime("%Y-%m-%dT%H:%M:%SZ")}
 
 
 # ---------------------------------------------------------------- one view of any dialect

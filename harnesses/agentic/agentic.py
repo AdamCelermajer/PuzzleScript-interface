@@ -49,6 +49,7 @@ from harnesses.agentic import agent_files, prompt as baseline_prompt
 from harnesses.agentic.continuation import (carry_over, check_parent_config, load_moves, recorded_parent,
                                             release_withheld, restore_folder, restore_game, withhold)
 from harnesses.agentic.session import REPORT_SECONDS, TRANSIENT
+from agents import control
 from agents.registry import AGENT_IDS, create_session
 
 RPC_DIR = ".game"
@@ -374,6 +375,9 @@ def play(env, output_dir: Path, *, agent: str, model: str, effort: str, provider
                 raise ValueError(f"{agent} cannot set a temperature")
             new.temperature = temperature
         new.game_tools = baseline_prompt.game_tools("agent", new, str(server.script))
+        # agents.control stop: the turn ends after its current step (a caller's own stop_check, if any, still counts)
+        own = new.stop_check
+        new.stop_check = lambda: control.stopped(output_dir) or bool(own and own())
         new.start(workspace, baseline_prompt.system_prompt("agent", bool(new.game_tools), str(server.script)), model,
                   effort, "player", output_dir, provider=provider)
         new.turn_number = turn_number  # raw/turn-<n>.jsonl keeps counting across sessions
@@ -401,7 +405,7 @@ def play(env, output_dir: Path, *, agent: str, model: str, effort: str, provider
         session = open_session()
         instruction = (RESTART_PROMPT.format(**status(), observation=server._status()) if server.actions
                        else baseline_prompt.first_message(server.shown_budget, start_level, server.frame))
-        while not server.finished and turns < max_turns and idle < IDLE_TURNS:
+        while not server.finished and turns < max_turns and idle < IDLE_TURNS and not control.stopped(output_dir):
             used = len(server.actions)
             remaining = None if server.deadline is None else max(1.0, server.deadline - time.monotonic())
             result = _turn(session, instruction, remaining)
@@ -426,12 +430,14 @@ def play(env, output_dir: Path, *, agent: str, model: str, effort: str, provider
             failed_in_a_row = 0
             idle = 0 if moved else idle + 1
             instruction = CONTINUE_PROMPT.format(**status())
-        reason = server.reason if server.finished else ("agent_idle" if idle >= IDLE_TURNS else "turn_budget_exhausted")
+        reason = server.reason if server.finished else (
+            "stopped" if control.stopped(output_dir) else "agent_idle" if idle >= IDLE_TURNS else "turn_budget_exhausted")
         error = ""
         # Missing reports leave the rollout's score intact; the coach then sees no world_model.md.
         server.closed = True
-        _turn(session, baseline_prompt.REPORT_PROMPT.format(reason=reason, levels=server.frame.levels_completed,
-                                                            total=server.frame.win_levels), REPORT_SECONDS)
+        if reason != "stopped":  # a stopped run asks for no report (no more model calls)
+            _turn(session, baseline_prompt.REPORT_PROMPT.format(reason=reason, levels=server.frame.levels_completed,
+                                                                total=server.frame.win_levels), REPORT_SECONDS)
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
         reason = "error"

@@ -112,6 +112,25 @@ the first call). All three are lean-loop's; other agents declare none. OpenCode 
 `hasattr`) without declaring the capability; the planner harness checks the capability and calls
 `restore_conversation`.
 
+## Run control (spot GPUs, pause, stop)
+
+Runs on a self-hosted model (`vast/...`: our vLLM on Modal or vast.ai) survive the model server going away and
+can be controlled while they run. Every call already goes through the call recorder, so the recorder does it:
+
+- a streamed call that finds the server unreachable (refused, timed out, 404/429/5xx) waits and retries every 15 s,
+  sending SSE keep-alive comments so the agent does not time out; when the server is back the call goes through
+  and the run goes on, with the same conversation. A GPU that dies mid-reply costs one failed turn, which the
+  harness retries. Each hold is logged in the run's `outages.jsonl` and in the call's record (`held`);
+- after `max_outage_minutes` (default 60) the call fails, and the run's later calls fail at once, so the run ends;
+- OpenCode's start-up check of the server (`/v1/models`) waits the same way.
+
+`uv run python -m agents.control status|pause|resume|stop [RUN_DIR ...]`, `... endpoint URL [RUN_DIR ...]` and
+`... max-outage MINUTES [RUN_DIR ...]` write the run folder's `control.json` (no RUN_DIR: every run whose container
+is running). `pause` holds the next model call until `resume` (with no calls a Modal server scales to zero by
+itself); `stop` ends the agent's turn after its current step and the run with reason `stopped` and no end report;
+`endpoint` moves the run's calls to another server from the next call (e.g. a new spot GPU). Runs on API
+providers (OpenRouter, NanoGPT) are not held.
+
 ## Logs (every session)
 
 `<analysis>/agent_events.jsonl` (schema `agent-event-v1`: message, reasoning,

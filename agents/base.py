@@ -313,8 +313,11 @@ class CliSession:
         self.private = Path(tempfile.mkdtemp(prefix=f"{self.agent_id}-", dir=private_root()))
         self._own_private = True
         self.env = self.base_env()
+        # A self-hosted model's calls are held while the run is paused or the server is unreachable (a spot GPU
+        # gone, a cold start) instead of failing; the run folder's control.json says how (agents/control.py).
         self.recorder = CallRecorder(self.analysis_dir / "calls", turn=lambda: self.turn_number,
-                                     session=lambda: self.session_id)
+                                     session=lambda: self.session_id,
+                                     hold=self.analysis_dir if str(model).startswith("vast/") else None)
         self.recorder_url = self.recorder.start()
         try:
             self.prepare()

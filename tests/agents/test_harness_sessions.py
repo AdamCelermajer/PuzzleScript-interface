@@ -241,7 +241,12 @@ def test_opencode_vast_declares_endpoint_limits_thinking_and_records_them(tmp_pa
     assert command[command.index("-m") + 1] == "vast/q3.8-27b-fp8"
 
 
-def test_opencode_vast_fails_fast_when_the_endpoint_is_down_or_serves_another_model(tmp_path, monkeypatch):
+def test_opencode_vast_waits_for_the_endpoint_then_fails_or_refuses_another_model(tmp_path, monkeypatch):
+    # An unreachable server is waited for up to the run's max outage (agents/control.py), then the start fails.
+    from agents import control
+    monkeypatch.setattr("agents.opencode.HOLD_RETRY_SECONDS", 0.01)
+    (tmp_path / "a" / "analysis").mkdir(parents=True)
+    control.write(tmp_path / "a" / "analysis", max_outage_minutes=0.002)
     serve(monkeypatch, error="connection refused")
     with pytest.raises(AgentError, match="SSH tunnel"):
         started("opencode", tmp_path / "a", "vast/q3.8-27b-fp8")

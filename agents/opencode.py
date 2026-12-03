@@ -17,14 +17,17 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 from uuid import uuid4
 import urllib.request
 from pathlib import Path
 from typing import Any, Sequence
 
+from agents import control
 from agents.base import CliSession, AgentError, add_usage, usage_record
 from agents.lean_loop import SUMMARY_ATTEMPTS, SUMMARY_HEAD, SUMMARY_REFUSED
 from agents.model_provider import VAST_BASE_URL
+from agents.recorder import HOLD_RETRY_SECONDS
 
 WEB_TOOLS = ("webfetch", "websearch", "codesearch")
 # opencode-lean also removes these: skills, a to-do list and sub-agents are coding-assistant features.
@@ -55,9 +58,9 @@ QWEN_SAMPLING = {"temperature": 1.0, "top_p": 0.95, "top_k": 20}
 # OpenCode sends no effort for "qwen" ids either (--variant is a no-op), so OpenRouter gets it in the body.
 
 
-def vast_model(native_model: str) -> dict[str, Any]:
+def vast_model(native_model: str, endpoint: str = "") -> dict[str, Any]:
     """The self-hosted endpoint and the weights behind the served name (vLLM ``/v1/models``)."""
-    endpoint = (os.environ.get("VAST_LLM_BASE_URL") or VAST_BASE_URL).rstrip("/")
+    endpoint = (endpoint or os.environ.get("VAST_LLM_BASE_URL") or VAST_BASE_URL).rstrip("/")
     try:
         # The key OpenCode sends too ("unused"): a server started with --api-key (Modal) refuses a request without it.
         request = urllib.request.Request(f"{endpoint}/models", headers={"Authorization": "Bearer unused"})
@@ -298,12 +301,26 @@ class OpenCodeSession(CliSession):
             self._server.join(timeout=5)
         super().close()
 
+    def served_vast_model(self) -> dict[str, Any]:
+        """``vast_model`` at the run's endpoint (control.json may name another server), waiting while the server
+        is unreachable, up to the run's max outage (agents/control.py): a spot GPU may be gone, a Modal server
+        may be starting."""
+        since = time.monotonic()
+        while True:
+            settings = control.read(self.analysis_dir)
+            try:
+                return vast_model(self.native_model, settings["endpoint"])
+            except AgentError as exc:
+                if "unreachable" not in str(exc) or time.monotonic() - since > settings["max_outage_minutes"] * 60:
+                    raise
+            time.sleep(HOLD_RETRY_SECONDS)
+
     def prepare(self) -> None:
         self.binary = shutil.which("opencode") or "opencode"
         instructions = self.private / "SYSTEM_PROMPT.md"
         instructions.write_text(self.system_prompt, encoding="utf-8")
         config = self.private / "opencode.json"
-        served = vast_model(self.native_model) if self.provider == "vast" else None
+        served = self.served_vast_model() if self.provider == "vast" else None
         listed = True if served else image_input(self.provider, self.native_model)
         base_url = self.record_calls(served["endpoint"] if served else {"openrouter": OPENROUTER_BASE_URL,
                                                                         "nanogpt": NANOGPT_BASE_URL}[self.provider])
