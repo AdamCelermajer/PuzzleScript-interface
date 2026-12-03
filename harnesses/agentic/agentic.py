@@ -376,7 +376,7 @@ def play(env, output_dir: Path, *, agent: str, model: str, effort: str, provider
             new.temperature = temperature
         new.game_tools = baseline_prompt.game_tools("agent", new, str(server.script))
         # agents.control stop: the turn ends after its current step (a caller's own stop_check, if any, still counts)
-        own = new.stop_check
+        own = getattr(new, "stop_check", None)
         new.stop_check = lambda: control.stopped(output_dir) or bool(own and own())
         new.start(workspace, baseline_prompt.system_prompt("agent", bool(new.game_tools), str(server.script)), model,
                   effort, "player", output_dir, provider=provider)
