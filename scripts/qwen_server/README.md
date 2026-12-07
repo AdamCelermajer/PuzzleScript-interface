@@ -2,7 +2,9 @@
 
 Replaces the Modal server (`scripts/modal/vllm_qwen.py`, stopped on 7 Dec 2026: too expensive). One machine serves
 Qwen3.8 27B FP8 with vLLM v0.31.0 and the flags of the 3 Dec Modal server, word for word (`serve.sh`; a test checks
-it). This PC reaches it through an SSH tunnel at `localhost:18100`, where runs look for `vast/` models:
+it), except the runs served at once, which follow the GPU memory: 6 on 80 GB as on Modal, 8 on 94 GB (H100 NVL), 12 on
+135 GB or more (H200, B200). This PC reaches it through an SSH tunnel at `localhost:18100`, where runs look for `vast/`
+models:
 
 - model `vast/q3.8-27b-fp8`, as before;
 - `VAST_LLM_BASE_URL` in `.env` unset, or `http://host.docker.internal:18100/v1` (the tools warn otherwise).

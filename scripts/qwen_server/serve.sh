@@ -1,7 +1,8 @@
 #!/bin/bash
 # On a rented GPU machine (vast.ai or Nebius): download Qwen3.8 27B FP8 and serve it with vLLM v0.31.0 on
-# 127.0.0.1:18000 with the flags of the 3 Dec Modal server (scripts/modal/vllm_qwen.py): 6 sequences, 262,144
-# context, FP8 KV cache, MTP 2, xhigh thinking; tensor parallel over all GPUs when there are several.
+# 127.0.0.1:18000 with the flags of the 3 Dec Modal server (scripts/modal/vllm_qwen.py): 262,144 context, FP8 KV
+# cache, MTP 2, xhigh thinking; tensor parallel over all GPUs when there are several. Only the runs served at once
+# depend on the GPU memory: 6 on 80 GB as on Modal, 8 on 94 GB, 12 on 135 GB or more.
 # This PC reaches it through an SSH tunnel (localhost:18100). Safe to run again: the download resumes and a running
 # server is replaced. Run as root.
 #   QWEN_ROOT  folder for the weights and logs (default /workspace)
@@ -21,6 +22,18 @@ flock 9  # one copy at a time (vast.ai also runs this at each container start)
 gpus=$(nvidia-smi -L | wc -l)
 [ "$gpus" -ge 1 ] || { echo "no GPU found" >&2; exit 1; }
 nvidia-smi --query-gpu=index,name,memory.total,driver_version --format=csv,noheader
+
+# Runs served at once, by the GPUs' memory together (MiB): what their contexts need together in the KV cache. On 3 Dec
+# 6 runs on one 80 GB H100 (room for about 1.3M tokens) held at most 1.1M tokens together; 94 GB has room for about
+# 1.7M tokens, 141 GB for about 3M.
+runs_at_once() {
+    if [ "$1" -ge 135000 ]; then echo 12  # H200 141 GB, B200 180 GB
+    elif [ "$1" -ge 90000 ]; then echo 8  # H100 NVL 94 GB, RTX PRO 6000 96 GB
+    else echo 6; fi                       # H100 and A100 80 GB, as on Modal
+}
+memory=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits | awk '{total += $1} END {print total}')
+seqs=$(runs_at_once "$memory")
+echo "serving $seqs runs at a time ($memory MiB of GPU memory)"
 
 if [ "${VLLM:-}" = docker ]; then
     if ! command -v docker >/dev/null; then  # Nebius GPU images have the NVIDIA container toolkit, not Docker
@@ -66,10 +79,11 @@ aria2c --input-file="$WEIGHTS.list" --dir="$WEIGHTS" --continue=true --auto-file
     --timeout=60 --connect-timeout=30 --uri-selector=adaptive --summary-interval=120 --console-log-level=warn --file-allocation=none
 echo "download took $(($(date +%s) - start)) s: $(du -sh "$WEIGHTS" | cut -f1)"
 
-# The Modal server's flags, word for word (scripts/modal/vllm_qwen.py COMMAND), with this machine's address.
+# The Modal server's flags, word for word (scripts/modal/vllm_qwen.py COMMAND), with this machine's address and runs
+# at once.
 ARGS=(--served-model-name q3.8-27b-fp8 --host 127.0.0.1 --port "$PORT"
       --api-key unused
-      --max-model-len 262144 --max-num-seqs 6 --gpu-memory-utilization 0.95 --kv-cache-dtype fp8
+      --max-model-len 262144 --max-num-seqs "$seqs" --gpu-memory-utilization 0.95 --kv-cache-dtype fp8
       --enable-chunked-prefill --max-num-batched-tokens 8192
       --enable-prefix-caching --mamba-cache-mode align --enable-prompt-tokens-details
       --enable-auto-tool-choice --tool-call-parser qwen3_coder --reasoning-parser qwen3

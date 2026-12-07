@@ -5,6 +5,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -45,13 +47,27 @@ def test_the_server_has_the_modal_servers_flags_word_for_word():
     serve = (FOLDER / "serve.sh").read_text(encoding="utf-8")
     args = serve[serve.index("ARGS=("):serve.index(")\nif")]
     for index, word in enumerate(words):
-        if not word.startswith("--") or word in ("--host", "--port"):  # this machine listens on 127.0.0.1:18000
+        # this machine listens on 127.0.0.1:18000 and serves as many runs at once as its GPU memory holds
+        if not word.startswith("--") or word in ("--host", "--port", "--max-num-seqs"):
             continue
         value = words[index + 1] if index + 1 < len(words) and not words[index + 1].startswith("--") else None
         expected = word if value is None else f"{word} {value if value[0] != '{' else repr(value)}"
         assert expected.replace('"', "'") in args.replace('"', "'"), expected
     assert "--served-model-name q3.8-27b-fp8 --host 127.0.0.1" in args
+    assert '--max-num-seqs "$seqs"' in args
     assert "--tensor-parallel-size" not in args  # added only on a machine with several GPUs
+
+
+@pytest.mark.skipif(not shutil.which("bash"), reason="needs bash")
+def test_the_runs_at_once_follow_the_gpu_memory():
+    serve = (FOLDER / "serve.sh").read_text(encoding="utf-8").replace("\r\n", "\n")
+    function = serve[serve.index("runs_at_once() {"):serve.index("\n}\n", serve.index("runs_at_once() {")) + 3]
+    # H100, H100 NVL, 4x RTX 5090, H200, B200. The script goes in on stdin as bytes: on Windows, arguments lose their
+    # quotes and text-mode pipes add CRs.
+    for memory_mib, runs in ((81559, 6), (95830, 8), (130428, 8), (143771, 12), (183359, 12)):
+        done = subprocess.run(["bash", "-s"], input=f"{function}runs_at_once {memory_mib}\n".encode(),
+                              capture_output=True, check=True)
+        assert (done.stdout.decode().strip(), done.stderr) == (str(runs), b""), memory_mib
 
 
 OFFER = {"id": 7, "num_gpus": 1, "gpu_name": "RTX PRO 6000 S", "dph_total": 1.40, "min_bid": 0.45, "geolocation": "CZ"}
