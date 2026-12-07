@@ -45,7 +45,7 @@ def entry(spec: dict, resume: bool, results: Path, parent: Path) -> list[str]:
         if options.get("start"):
             argv += ["--harness-dir", str(results / START), "--start", options["start"]]
         if spec.get("continued_from"):
-            argv += ["--continue-from", str(parent)]
+            argv += ["--continue-from", str(parent)] + (["--restore-context"] if options.get("restore_context") else [])
         return argv + level_argv(options) + hide
     argv = ["harnesses.agentic.run", "--notes", "--agent", spec["agent"], "--model", spec["model"],
             "--effort", spec["effort"], "--game-id", spec["game_id"], "--backend-url", spec["backend_url"],
@@ -84,10 +84,10 @@ def check(options: dict) -> None:
             raise ValueError(f"--temperature must be a number, not {options['temperature']!r}") from None
     if options["one_level"] and options["stop_after_levels"]:
         raise ValueError("--one-level already ends the game after one level; leave --stop-after-levels at 0")
-    if options["carry_moves"] and options["restore_context"]:
+    if options["carry_moves"] and options["restore_context"] and options["driver"] != "agent":
         raise ValueError("--carry-moves and --restore-context are two ways of continuing; choose one")
-    if options["restore_context"] and options["driver"] != "controller":
-        raise ValueError("--restore-context applies only to --driver controller")
+    if options["restore_context"] and options["driver"] == "agent" and not options["carry_moves"]:
+        raise ValueError("with --driver agent, --restore-context goes with --carry-moves (the same game and conversation)")
     if options["memento"] and options["driver"] != "controller":
         raise ValueError("--memento applies only to --driver controller (one action per call)")
     if options["driver"] != "agent" and options["start"]:
@@ -164,7 +164,8 @@ AGENTIC = Harness(
         Option("memento", "bool", False, "controller driver: a fresh session every turn with the same system "
                "prompt and folder; the agent is told it forgets everything but its folder (notes/)"),
         Option("restore_context", "bool", False, "with a continued run: carry on the parent's recorded "
-               "conversation, its files and its action count, instead of a new session told the history"),
+               "conversation, its files and its action count, instead of a new session told the history "
+               "(driver agent: together with carry_moves)"),
         Option("carry_moves", "bool", False, "with a continued run: the same board, files and move count (the "
                "budget stays the parent's), in a new conversation; for a run that stopped early"),
         Option("turn_timeout", "int", 1800, "controller driver: seconds one turn may take before the run fails",

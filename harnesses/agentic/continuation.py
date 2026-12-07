@@ -96,15 +96,16 @@ def load_parent(directory: str | Path) -> tuple[dict, list[dict]]:
     return result, history
 
 
-def load_moves(directory: str | Path) -> list[dict]:
+def load_moves(directory: str | Path, max_steps: int | None = None) -> list[dict]:
     """The moves of a run that stopped early for any reason (a crash, a hang, failed turns); a run that
-    finished its game (won, or reached its level target) has none left to play."""
+    finished its game (won, or reached its level target) has none left to play. ``max_steps``: the continued
+    run's action budget (default: the parent's)."""
     root = Path(directory).resolve()
     if not (root / "run_config.json").is_file():
         raise ValueError(f"{root} is not an agentic run (no run_config.json)")
     history = _history(root)
     config = json.loads((root / "run_config.json").read_text(encoding="utf-8"))
-    if history and (history[-1]["after"]["state"] == "WIN" or len(history) >= config["max_steps"]):
+    if history and (history[-1]["after"]["state"] == "WIN" or len(history) >= (max_steps or config["max_steps"])):
         raise ValueError("The parent has no moves left to play")
     if (root / WITHHELD).is_file():
         raise ValueError("The parent reached its level target (its last move is still withheld): no moves left to play")
@@ -253,6 +254,91 @@ def last_context(parent: str | Path) -> dict:
             return {"call": call.get("call"), "messages": messages, "directory": found[1],
                     "images": root, "usage": before["response"].get("usage")}
     raise ValueError("The parent has no complete answer followed by another request")
+
+
+RESUMED = "resume_context.json"  # the conversation a resumed run started from
+TOOL_STOPPED = "Error: the run stopped before this tool call finished."
+MEDIA_NOTE = "Attached media from tool result:"  # agents/opencode_restore.py
+
+
+def _inline(message: dict, calls: Path) -> dict:
+    """``message`` with every picture the recorder saved by name put back inline, so the context stands alone."""
+    content = message.get("content")
+    if not isinstance(content, list):
+        return message
+    parts = []
+    for part in content:
+        found = re.search(r"\[image saved as ([^\]/\\]+)\]", str((part.get("image_url") or {}).get("url", ""))) \
+            if isinstance(part, dict) else None
+        if found and (calls / found[1]).is_file():
+            data = base64.b64encode((calls / found[1]).read_bytes()).decode()
+            mime = "image/jpeg" if found[1].lower().endswith((".jpg", ".jpeg")) else "image/png"
+            part = {**part, "image_url": {**part["image_url"], "url": f"data:{mime};base64,{data}"}}
+        parts.append(part)
+    return {**message, "content": parts}
+
+
+def _tool_results(root: Path) -> dict[str, dict]:
+    """Every tool call's final state in OpenCode's events (raw/turn-N.jsonl), by call id."""
+    states: dict[str, dict] = {}
+    for path in sorted((root / "raw").glob("turn-*.jsonl")):
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            if '"tool_use"' not in line:
+                continue
+            try:
+                part = json.loads(line).get("part") or {}
+            except ValueError:
+                continue
+            if part.get("callID"):
+                states[str(part["callID"])] = part.get("state") or {}
+    return states
+
+
+def resume_context(parent: str | Path) -> dict:
+    """The conversation exactly as the run left it: the request of its last complete answer, that answer, and
+    the results of the answer's tool calls (the moves they played are on record), from OpenCode's events; every
+    picture inline. A tool call with no recorded result gets ``TOOL_STOPPED`` (lean-loop records no results by call id,
+    so its last answer's results are all ``TOOL_STOPPED``; the moves stay on record). A run that stopped before its
+    first complete answer gives back the conversation it was itself resumed from (``RESUMED``)."""
+    root = Path(parent).resolve()
+    calls = []
+    for path in sorted((root / "calls").glob("[0-9][0-9][0-9][0-9].json")):
+        call = json.loads(path.read_text(encoding="utf-8"))
+        if call.get("method") == "POST":
+            calls.append(call)
+    for call in reversed(calls):
+        response = call.get("response") or {}
+        messages = (call.get("request") or {}).get("messages") or []
+        if (call.get("error") or response.get("error") or response.get("finish_reason") not in ("tool_calls", "stop")
+                or not (call.get("request") or {}).get("tools")  # e.g. OpenCode's title call: not the player
+                or "context summarization" in json.dumps(messages[:1])[:400]):
+            continue
+        content = messages[0].get("content")
+        system = content if isinstance(content, str) else " ".join(str(p.get("text", "")) for p in content)
+        found = re.search(r"Working directory: (/\S+)", system)  # OpenCode names it; lean-loop does not
+        tool_calls = [{"id": c.get("id"), "type": "function",
+                       "function": {"name": c.get("name"), "arguments": c.get("arguments") or "{}"}}
+                      for c in response.get("tool_calls") or []]
+        answer = {"role": "assistant", "content": response.get("content") or "",
+                  **({"reasoning_content": response["reasoning"]} if response.get("reasoning") else {}),
+                  **({"tool_calls": tool_calls} if tool_calls else {})}
+        tail, pictures = [answer], []
+        states = _tool_results(root) if tool_calls else {}
+        for tool_call in tool_calls:
+            state = states.get(str(tool_call["id"])) or {}
+            output = (state.get("output") if state.get("status") == "completed"
+                      else f"Error: {state.get('error')}" if state.get("status") == "error" else TOOL_STOPPED)
+            tail.append({"role": "tool", "tool_call_id": tool_call["id"], "content": str(output or "")})
+            pictures += [a["url"] for a in state.get("attachments") or []
+                         if isinstance(a, dict) and str(a.get("url", "")).startswith("data:image/")]
+        if pictures:  # as OpenCode sends a tool's pictures: one user message after the results
+            tail.append({"role": "user", "content": [{"type": "text", "text": MEDIA_NOTE}] + [
+                {"type": "image_url", "image_url": {"url": url}} for url in pictures]})
+        return {"call": call.get("call"), "messages": [_inline(m, root / "calls") for m in messages] + tail,
+                "directory": found[1] if found else None, "usage": response.get("usage")}
+    if (root / RESUMED).is_file():
+        return json.loads((root / RESUMED).read_text(encoding="utf-8"))
+    raise ValueError(f"{root} has no complete model answer to resume from")
 
 
 def history_prompt(history: list[dict]) -> str:

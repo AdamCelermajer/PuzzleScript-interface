@@ -21,7 +21,9 @@ Never search for moves in your thinking: don't trace paths, try move sequences o
 ```
 
 - No hook after tool calls and no summary at a new level: a full context is left to the agent (OpenCode's own
-  compaction). Runs cannot be continued.
+  compaction).
+- A run can be stopped, steered and resumed (`agents.control`, see `agents/README.md`): a resumed run goes on with
+  the same board, move count, files and conversation; `check_tool` still tests every move, the parent's too.
 
 Changes from 26 Nov: the tool names (do, check, plan -> do_tool, check_tool, planner_tool), the planner_tool
 description ("Returns the actions to play with do_tool, in order, ..."), the last paragraph (was "Do not search for

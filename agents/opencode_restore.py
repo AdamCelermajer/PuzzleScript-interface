@@ -26,8 +26,12 @@ def _text(content: Any) -> str:
 
 
 def _attachment(part: dict, images: Path) -> dict | None:
-    """A tool's picture: the recorder saved it next to the call and left its name in the request."""
-    found = SAVED_IMAGE.search(str((part.get("image_url") or {}).get("url", "")))
+    """A tool's picture: the recorder saved it next to the call and left its name in the request, or the
+    request carries it inline (a ``data:`` URL)."""
+    url = str((part.get("image_url") or {}).get("url", ""))
+    if url.startswith("data:") and ";base64," in url:
+        return {"type": "file", "mime": url[5:url.index(";")], "filename": "image", "url": url}
+    found = SAVED_IMAGE.search(url)
     if not found or not (images / found[1]).is_file():
         return None
     raw = (images / found[1]).read_bytes()
@@ -87,8 +91,9 @@ def session_export(messages: list[dict], *, session_id: str, directory: str, pro
             calls = message.get("tool_calls") or []
             details = {"openrouter": {"reasoning_details": message["reasoning_details"]}} if message.get("reasoning_details") else None
             parts: list[dict] = [{"type": "step-start", "id": new_id("prt"), **base}]
-            if message.get("reasoning"):
-                parts.append({"type": "reasoning", "text": str(message["reasoning"]), "time": {"start": stamp, "end": stamp},
+            reasoning = message.get("reasoning") or message.get("reasoning_content")  # vLLM: reasoning_content
+            if reasoning:
+                parts.append({"type": "reasoning", "text": str(reasoning), "time": {"start": stamp, "end": stamp},
                               **({"metadata": details} if details else {}), "id": new_id("prt"), **base})
             if _text(message.get("content")):
                 parts.append({"type": "text", "text": _text(message.get("content")), "time": {"start": stamp, "end": stamp},

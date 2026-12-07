@@ -251,7 +251,7 @@ def launch(argv: list[str]) -> int:
     try:
         if resume:
             harness.check_restart(spec, output)
-        elif output.exists() and any(output.iterdir()):
+        elif output.exists() and any(path.name != "steer" for path in output.iterdir()):  # steer: a message waiting
             raise ValueError("The output directory already holds a run; use a new --output-dir"
                              + (" (or --resume)" if harness.restart == "resume" else ""))
         if continue_from:

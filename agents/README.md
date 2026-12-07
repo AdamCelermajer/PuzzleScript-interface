@@ -112,24 +112,39 @@ the first call). All three are lean-loop's; other agents declare none. OpenCode 
 `hasattr`) without declaring the capability; the planner harness checks the capability and calls
 `restore_conversation`.
 
-## Run control (spot GPUs, pause, stop)
+## Run control: stop, steer, resume
 
-Runs on a self-hosted model (`vast/...`: our vLLM on Modal or vast.ai) survive the model server going away and
-can be controlled while they run. Every call already goes through the call recorder, so the recorder does it:
+Three commands (`agents/control.py`); time limits, spot GPUs and budgets are rules for when to call them.
 
-- a streamed call that finds the server unreachable (refused, timed out, 404/429/5xx) waits and retries every 15 s,
-  sending SSE keep-alive comments so the agent does not time out; when the server is back the call goes through
-  and the run goes on, with the same conversation. A GPU that dies mid-reply costs one failed turn, which the
-  harness retries. Each hold is logged in the run's `outages.jsonl` and in the call's record (`held`);
-- after `max_outage_minutes` (default 60) the call fails, and the run's later calls fail at once, so the run ends;
-- OpenCode's start-up check of the server (`/v1/models`) waits the same way.
+```
+uv run python -m agents.control stop            [RUN_DIR ...]
+uv run python -m agents.control steer TEXT      [RUN_DIR ...]
+uv run python -m agents.control resume RUN_DIR  [--message TEXT] [--max-steps N] [--endpoint URL] [--dry-run]
+uv run python -m agents.control status          [RUN_DIR ...]
+```
 
-`uv run python -m agents.control status|pause|resume|stop [RUN_DIR ...]`, `... endpoint URL [RUN_DIR ...]` and
-`... max-outage MINUTES [RUN_DIR ...]` write the run folder's `control.json` (no RUN_DIR: every run whose container
-is running). `pause` holds the next model call until `resume` (with no calls a Modal server scales to zero by
-itself); `stop` ends the agent's turn after its current step and the run with reason `stopped` and no end report;
-`endpoint` moves the run's calls to another server from the next call (e.g. a new spot GPU). Runs on API
-providers (OpenRouter, NanoGPT) are not held.
+No RUN_DIR: every run whose container is running.
+
+- **stop** writes `control.json` in the run folder; the agent's turn ends after its current step, the run with reason
+  `stopped` and no end report.
+- **steer** puts TEXT in the run's `steer/` folder; the player sees `[note from the operator] TEXT` once, under the
+  next tool result (agents with `after_tool`: OpenCode through its after-tool plugin, lean-loop) or with the next
+  turn's instruction, whichever comes first. Each shown note is logged in `steer.jsonl` (when, and where).
+- **resume** continues a stopped, failed or killed run in a new folder next to it (`<name>-resumeN`, its
+  `run_config.json` names the parent) through `agents.launch --continue-from`: the same harness, agent, model and
+  options; the game replayed to the same board and move count; the player's files; and the conversation as the run
+  left it (`harnesses/agentic/continuation.py` `resume_context`): the request of the last complete answer, that
+  answer and its tool results (from OpenCode's events, pictures included), imported as OpenCode's own session in
+  a folder at the same path. The first message is the usual between-turns one ("The game is not finished: ...")
+  plus `--message`. `--max-steps` sets a new budget (a run that ran out of moves can go on); `--endpoint` another
+  self-hosted server. Harnesses: `planner`, and `agentic` with `--driver agent`. lean-loop records no tool results
+  by call id, so its last answer's results come back as "the run stopped before this tool call finished".
+
+Also, for self-hosted models (`vast/...`) only: a streamed call that finds the server unreachable (refused, timed
+out, 404/429/5xx) waits and retries every 15 s with SSE keep-alives, up to `max_outage_minutes` (default 60), then
+fails and the run ends (resume it later); OpenCode's start-up check (`/v1/models`) waits the same way, which covers a
+Modal cold start. Holds are logged in `outages.jsonl` and in the call's record (`held`). `pause`/`unpause` hold the
+next model call; `endpoint URL` and `max-outage MINUTES` change those settings in `control.json`.
 
 ## Logs (every session)
 

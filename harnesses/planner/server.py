@@ -15,6 +15,7 @@ import json
 from pathlib import Path
 
 from harnesses.agentic.agentic import GAME_CLI as BASE_CLI, GameServer
+from harnesses.agentic.continuation import load_moves
 from harnesses.planner import rules
 from game.grid import last_grid
 
@@ -125,11 +126,15 @@ def plan_text(result: dict) -> str:
 
 
 class PlannerServer(GameServer):
-    def __init__(self, env, workspace: Path, output_dir: Path, max_steps: int, *args, **kwargs) -> None:
-        kwargs.pop("parent", None)  # no continuation
-        super().__init__(env, workspace, output_dir, max_steps, *args, **kwargs)
+    def __init__(self, env, workspace: Path, output_dir: Path, max_steps: int, max_wall_seconds: float = 0,
+                 stop_after_levels: int = 0, hide_budget: bool = False, parent: Path | None = None) -> None:
+        super().__init__(env, workspace, output_dir, max_steps, max_wall_seconds, stop_after_levels, hide_budget, parent)
         self.script.write_text(GAME_CLI, encoding="utf-8")  # the baseline's game.py, plus check and plan
-        self.moves: list[dict] = []
+        # check_tool tests every move so far, a resumed run's earlier moves too (transitions.jsonl holds them all)
+        self.moves: list[dict] = [
+            {"i": row["action_index"], "action": row["action"], "before": row["before"]["grid"],
+             "after": row["after"]["grid"], "level_up": row["after"]["levels_completed"] > row["before"]["levels_completed"]}
+            for row in (load_moves(parent, max_steps) if parent is not None else [])]
         self.calls = {"check": 0, "plan": 0}
         self.log = self.output / "planner_calls.jsonl"
 

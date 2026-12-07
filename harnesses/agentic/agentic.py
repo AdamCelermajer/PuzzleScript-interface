@@ -46,8 +46,8 @@ from game.types import FrameData, GameAction, GameState
 from game.grid import last_grid
 from harnesses import levels, world_model
 from harnesses.agentic import agent_files, prompt as baseline_prompt
-from harnesses.agentic.continuation import (carry_over, check_parent_config, load_moves, recorded_parent,
-                                            release_withheld, restore_folder, restore_game, withhold)
+from harnesses.agentic.continuation import (RESUMED, carry_over, check_parent_config, load_moves, recorded_parent,
+                                            release_withheld, restore_folder, restore_game, resume_context, withhold)
 from harnesses.agentic.session import REPORT_SECONDS, TRANSIENT
 from agents import control
 from agents.registry import AGENT_IDS, create_session
@@ -135,7 +135,7 @@ class GameServer:
             self.script.write_text(GAME_CLI, encoding="utf-8")
             self.frame: FrameData = env.reset()
             if parent is not None:  # the same game: the parent's moves count and stay on record
-                history = load_moves(parent)
+                history = load_moves(parent, max_steps)
                 self.frame = restore_game(env, self.frame, history)
                 self.actions = [item["action"] for item in history]
                 carry_over(parent, output_dir, history)
@@ -351,12 +351,22 @@ def _turn(session, instruction: str, timeout: float | None):
 def play(env, output_dir: Path, *, agent: str, model: str, effort: str, provider: str, max_steps: int,
          max_wall_seconds: float, harness_dir: Path | None, max_turns: int | None = None,
          stop_after_levels: int = 0, start_level: int = 1, hide_budget: bool = False,
-         temperature: float | None = None, parent: Path | None = None) -> dict:
+         temperature: float | None = None, parent: Path | None = None, restore_context: bool = False) -> dict:
     """``env`` already opens at ``start_level``; ``stop_after_levels`` counts from it. ``max_turns`` None:
-    ``turn_limit(max_steps)``."""
+    ``turn_limit(max_steps)``. ``restore_context`` (with ``parent``): the conversation goes on as the parent left
+    it (continuation.resume_context), in a folder at the parent's path, so every path in it still holds."""
     output_dir.mkdir(parents=True, exist_ok=True)
     max_turns = max_turns or turn_limit(max_steps)
-    workspace = Path(tempfile.mkdtemp(prefix="agent-player-"))
+    context = resume_context(parent) if restore_context and parent is not None else None
+    if context is not None and context.get("directory"):
+        workspace = Path(context["directory"])
+        if workspace.exists() and any(workspace.iterdir()):
+            raise ValueError(f"{workspace} (the parent's folder) is not empty")
+        workspace.mkdir(parents=True, exist_ok=True)
+    else:
+        workspace = Path(tempfile.mkdtemp(prefix="agent-player-"))
+    if context is not None:
+        (output_dir / RESUMED).write_text(json.dumps(context), encoding="utf-8")
     try:
         if harness_dir is not None:
             shutil.copytree(harness_dir, workspace, dirs_exist_ok=True)
@@ -368,7 +378,7 @@ def play(env, output_dir: Path, *, agent: str, model: str, effort: str, provider
         shutil.rmtree(workspace, ignore_errors=True)
         raise
 
-    def open_session(turn_number: int = 0):
+    def open_session(turn_number: int = 0, restored: dict | None = None):
         new = create_session(agent)
         if temperature is not None:
             if not hasattr(new, "temperature"):
@@ -378,8 +388,21 @@ def play(env, output_dir: Path, *, agent: str, model: str, effort: str, provider
         # agents.control stop: the turn ends after its current step (a caller's own stop_check, if any, still counts)
         own = getattr(new, "stop_check", None)
         new.stop_check = lambda: control.stopped(output_dir) or bool(own and own())
+        if "after_tool" in getattr(new, "capabilities", ()):  # agents.control steer: shown under the next tool result
+            def after_tool(name: str, arguments: dict, output: str, own_hook=getattr(new, "after_tool", None)):
+                texts = [own_hook(name, arguments, output) if own_hook else "",
+                         control.take_steers(output_dir, f"under the {name} result after move {len(server.actions)}")]
+                return "\n\n".join(text for text in texts if text) or None
+            new.after_tool = after_tool
         new.start(workspace, baseline_prompt.system_prompt("agent", bool(new.game_tools), str(server.script)), model,
                   effort, "player", output_dir, provider=provider)
+        if restored is not None:
+            if hasattr(new, "restore_context"):
+                new.restore_context(restored["messages"], output_dir, restored.get("usage"))
+            elif hasattr(new, "restore_conversation"):
+                new.restore_conversation(restored["messages"], output_dir)
+            else:
+                raise ValueError(f"{agent} cannot restore a recorded conversation")
         new.turn_number = turn_number  # raw/turn-<n>.jsonl keeps counting across sessions
         return new
 
@@ -402,10 +425,14 @@ def play(env, output_dir: Path, *, agent: str, model: str, effort: str, provider
     reason, error = "error", "interrupted"  # replaced when play ends or fails
     failed_turns: list[dict] = []
     try:
-        session = open_session()
-        instruction = (RESTART_PROMPT.format(**status(), observation=server._status()) if server.actions
+        session = open_session(restored=context)
+        instruction = (CONTINUE_PROMPT.format(**status()) if context is not None  # as after any turn
+                       else RESTART_PROMPT.format(**status(), observation=server._status()) if server.actions
                        else baseline_prompt.first_message(server.shown_budget, start_level, server.frame))
         while not server.finished and turns < max_turns and idle < IDLE_TURNS and not control.stopped(output_dir):
+            steer = control.take_steers(output_dir, f"with the instruction of turn {turns + 1}")
+            if steer:
+                instruction += "\n\n" + steer
             used = len(server.actions)
             remaining = None if server.deadline is None else max(1.0, server.deadline - time.monotonic())
             result = _turn(session, instruction, remaining)
@@ -512,6 +539,8 @@ def main(argv: list[str] | None = None) -> None:
                         help="Do not tell the player how many actions it has; the limit still applies.")
     parser.add_argument("--continue-from", type=Path, default=None,
                         help="A run that stopped early: the same board, files and move count, in a new conversation.")
+    parser.add_argument("--restore-context", action="store_true",
+                        help="With --continue-from: the parent's conversation goes on as it left it.")
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args(argv)
     if args.start_level < 1:
@@ -525,7 +554,7 @@ def main(argv: list[str] | None = None) -> None:
                 "model": args.model, "reasoning_effort": args.effort, "game_id": args.game_id,
                 "start_level": args.start_level, "stop_after_levels": args.stop_after_levels,
                 "provider": args.provider, "agent": args.agent, "driver": "agent"})
-            load_moves(args.continue_from)
+            load_moves(args.continue_from, args.max_steps)
         except (OSError, ValueError) as exc:
             raise SystemExit(f"error: {exc}") from exc
     output.mkdir(parents=True, exist_ok=True)
@@ -538,6 +567,7 @@ def main(argv: list[str] | None = None) -> None:
         "start": args.start or None, "stop_after_levels": args.stop_after_levels or None,
         "start_level": args.start_level, "hide_budget": args.hide_budget, "temperature": args.temperature,
         "continuation_from": recorded_parent(output, args.continue_from) if args.continue_from else None,
+        "restore_context": bool(args.continue_from and args.restore_context),
     }, indent=2), encoding="utf-8")
     env = None
     try:  # a level beyond the game's last one, or a game service without start levels
@@ -546,7 +576,8 @@ def main(argv: list[str] | None = None) -> None:
                       provider=args.provider, max_steps=args.max_steps, max_wall_seconds=args.max_wall_seconds,
                       harness_dir=args.harness_dir, max_turns=args.max_turns or None,
                       stop_after_levels=args.stop_after_levels, start_level=args.start_level,
-                      hide_budget=args.hide_budget, temperature=args.temperature, parent=args.continue_from)
+                      hide_budget=args.hide_budget, temperature=args.temperature, parent=args.continue_from,
+                      restore_context=args.restore_context)
     except (ValueError, RuntimeError) as exc:
         write_error(output, exc)
         raise SystemExit(f"error: {exc}") from exc
