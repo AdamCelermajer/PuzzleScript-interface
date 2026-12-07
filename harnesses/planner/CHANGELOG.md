@@ -10,6 +10,7 @@ One line per version: what changed, where its code is now, and the runs that use
 | 2 Dec | planner_loop | the summary may use tools (do refused); no-planning prompt line; on lean-loop and OpenCode (after-tool plugin) | `archive/planner-loop-20261203/` | `output/planner_loop/20261202-react-vs-opencode-*` |
 | 3 Dec | planner_loop | plan as A* with an optional `h(board)` (h = 0: uniform cost, same plan lengths) | `archive/planner-loop-20261203/` | none |
 | 3 Dec | planner_check | experiment: post hook against check_tool (renamed tools), and the 26 Nov setup plus level summaries | `archive/planner-check-20261203/` | `output/planner_check/20261203-planner-check-*` |
-| 3 Dec | **planner (current)** | the 26 Nov planner (breadth-first search, check tool, no summary, no hook) with the tools renamed (do_tool, check_tool, planner_tool), the planner_tool description "Returns the actions to play with do_tool, in order", and the stricter last paragraph | `harnesses/planner/` | none yet |
+| 3 Dec | planner | the 26 Nov planner (breadth-first search, check tool, no summary, no hook) with the tools renamed (do_tool, check_tool, planner_tool), the planner_tool description "Returns the actions to play with do_tool, in order", and the stricter last paragraph | `harnesses/planner/` before 7 Dec | none |
+| 7 Dec | **planner (current)** | the system prompt approved on 3 Dec replaces the rule-file paragraph and the stricter last paragraph: learning the rules is the job, the three tools, rules.py, a four-step way of playing, no routes in the thinking | `harnesses/planner/` | none yet |
 
 Kept for later, in `archive/planner-loop-20261203/`: the post-hook check, the level summaries and the A* plan.

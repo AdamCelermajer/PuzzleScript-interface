@@ -43,9 +43,11 @@ def fake_model(monkeypatch, script: list) -> list[dict]:
 
 def test_the_prompt_and_the_three_tools():
     assert prompt.SYSTEM_PROMPT.startswith("You are playing an unknown puzzle game.")
-    assert "Play with do_tool.\n\nYou also have two tools that use a rule file" in prompt.SYSTEM_PROMPT
-    assert "check_tool tests rules.py on every move so far." in prompt.SYSTEM_PROMPT
-    assert prompt.SYSTEM_PROMPT.endswith("The only moves you choose yourself are single moves to test a rule.")
+    assert "its files.\n\nYour main job is to learn the game's rules: make rules.py predict every move." in \
+        prompt.SYSTEM_PROMPT
+    assert "\n2. After every change to rules.py, call check_tool and fix what it reports.\n" in prompt.SYSTEM_PROMPT
+    assert prompt.SYSTEM_PROMPT.endswith("Don't work out routes in your thinking: finding routes is planner_tool's job.")
+    assert "Never search for moves" not in prompt.SYSTEM_PROMPT and "Play with do_tool" not in prompt.SYSTEM_PROMPT
     assert [t["name"] for t in prompt.TOOLS] == ["do_tool", "check_tool", "planner_tool"]
     assert "Returns the actions to play with do_tool, in order, or why there are none." in prompt.TOOLS[2]["description"]
 

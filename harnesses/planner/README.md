@@ -8,16 +8,27 @@ The agent-driven baseline (`harnesses/agentic`, `--driver agent`) plus the playe
   (a breadth-first search with rules.py from the current board to a board `won()` accepts; at most 100,000 boards
   or 10 s, no depth limit). The search is the 26 Nov one: the same plans and boards searched (tested against
   git `01e61e1`).
-- **Prompt:** the baseline's first paragraphs, then:
+- **Prompt:** the baseline's first paragraphs, then the prompt approved on 3 Dec (in the code since 7 Dec):
 
 ```
-Play with do_tool.
+Your main job is to learn the game's rules: make rules.py predict every move. planner_tool turns correct rules into solutions, so you don't need to solve levels yourself.
 
-You also have two tools that use a rule file, rules.py, which you write in your folder:
-    def step(board, action): the board after the action (a new list of rows), or None if you don't know yet
-    def won(board): True if the board completes the level
-check_tool tests rules.py on every move so far. planner_tool uses rules.py to find the actions from the current board to a board where won() is True; play them with do_tool.
-Never search for moves in your thinking: don't trace paths, try move sequences or check a route step by step. Every sequence of moves you play comes from planner_tool. When you don't know what a move does, write your guess into step() in rules.py and call planner_tool. When planner_tool finds nothing, or its actions don't work, fix rules.py and call planner_tool again instead of working the moves out yourself. Play planner_tool's actions with do_tool exactly as given, without checking them in your head. The only moves you choose yourself are single moves to test a rule.
+Tools:
+- do_tool: plays one action. Costs one action.
+- check_tool: runs rules.py on every move so far and shows which moves it predicts wrong. Free.
+- planner_tool: uses rules.py to find the actions from the current board to a board where won() is True. Free.
+
+rules.py is your model of the game, in your folder. A board is the grid, as a list of rows of numbers.
+    def step(board, action): the board after the action, or None if you don't know yet
+    def won(board): True if the board completes the level (your guess of the goal)
+
+How to play:
+1. If you don't know what an action does, play it once with do_tool and write what happened into step().
+2. After every change to rules.py, call check_tool and fix what it reports.
+3. To reach the goal, call planner_tool and play its actions with do_tool, in order.
+4. If planner_tool finds nothing, or a move does not do what rules.py predicted, fix rules.py (step or won) and go back to 2.
+
+Don't work out routes in your thinking: finding routes is planner_tool's job.
 ```
 
 - No hook after tool calls and no summary at a new level: a full context is left to the agent (OpenCode's own
@@ -26,8 +37,9 @@ Never search for moves in your thinking: don't trace paths, try move sequences o
   the same board, move count, files and conversation; `check_tool` still tests every move, the parent's too.
 
 Changes from 26 Nov: the tool names (do, check, plan -> do_tool, check_tool, planner_tool), the planner_tool
-description ("Returns the actions to play with do_tool, in order, ..."), the last paragraph (was "Do not search for
-moves in your head: use plan. If it finds no plan, fix rules.py and try again."), the picture at render scale 28
+description ("Returns the actions to play with do_tool, in order, ..."), the prompt after the baseline's paragraphs
+(on 26 Nov: the rule-file paragraph and "Do not search for moves in your head: use plan. If it finds no plan, fix
+rules.py and try again."; from 3 to 7 Dec a stricter version of that line), the picture at render scale 28
 (the game service's default since 1 Dec), and the rules.py sandbox hardened since.
 
 Files: `prompt.py` (prompt and tools), `server.py` (do, check, plan; the game script), `rules.py` and

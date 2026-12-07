@@ -1,7 +1,7 @@
 """planner: the agent-driven baseline plus the player's own rules.py, as on 26 Nov 2026 (OpenCode): do_tool,
-check_tool and planner_tool (a breadth-first search with rules.py), the 26 Nov prompt with the tools renamed and a
-stricter last paragraph. No summary at a new level, no hook after tool calls. A stopped or failed run can be
-resumed (agents.control resume)."""
+check_tool and planner_tool (a breadth-first search with rules.py), with the system prompt of 3 Dec (learning the
+rules is the job; a four-step way of playing). No summary at a new level, no hook after tool calls. A stopped or
+failed run can be resumed (agents.control resume)."""
 from __future__ import annotations
 
 import json
