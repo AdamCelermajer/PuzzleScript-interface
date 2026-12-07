@@ -10,7 +10,7 @@ reconstructed: false
 ## Did
 - Added three commands to `agents.control`: `stop` (the run ends after its current step), `steer "TEXT"` (shown once as "[note from the operator] TEXT" under the next tool result or with the next instruction, logged in `steer.jsonl`) and `resume`.
 - `resume` continues a stopped, crashed or killed run in a new `<name>-resumeN` folder: the game replayed to the same board and move count, the player's files restored, the conversation rebuilt from `calls/` and OpenCode's tool events and loaded with `opencode import`. `--max-steps` raises the budget, `--endpoint` moves the run to another GPU, `--message` adds a note.
-- Works for `planner` and agent-driven `agentic`. The 3 Dec pause and hold code stays; its old `resume` is now `unpause`.
+- Works for `planner` and agent-driven `agentic` (planner runs through `agentic.play`). Only planner was run end to end; for agentic only the launch command was checked, with a dry run. The 3 Dec pause and hold code stays; its old `resume` is now `unpause`.
 ## Found
 - Tests: 744 passed, 4 skipped.
 - Free checks on real OpenCode in Docker with a fake model: a small planner run stopped and resumed through `agents.control` carried its conversation exactly, and each note was shown once.
